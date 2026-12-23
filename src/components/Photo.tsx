@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderOpen, ImageDown } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
+import { ColorField } from "@/components/ColorField";
 import { Message, type MessageContent } from "@/components/Message";
+import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
 import { VersionList } from "@/components/VersionList";
 import {
@@ -15,10 +17,10 @@ import {
   type Item,
   type Place,
 } from "@/lib/backend";
-import { cssColor, hexColor, parseHex, SCREEN_H, SCREEN_W } from "@/lib/screen";
+import { cssColor } from "@/lib/color";
+import { SCREEN_H, SCREEN_W } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
-import { Input } from "@/shadcn/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shadcn/ui/select";
 
 interface Selected {
@@ -48,8 +50,6 @@ export function Photo({ saves }: { saves: number }) {
   const [place, setPlace] = useState<Place | null>(null);
   /** null: the color of the wallpaper. */
   const [color, setColor] = useState<Color | null>(null);
-  /** What is typed in the color field, until it is a color. */
-  const [typed, setTyped] = useState<string | null>(null);
   const [ownWidth] = useState(screenWidth);
   const [width, setWidth] = useState(ownWidth);
   const [busy, setBusy] = useState(false);
@@ -93,11 +93,6 @@ export function Photo({ saves }: { saves: number }) {
     setMessage(null);
     setSaved(null);
     void show(item, false);
-  };
-
-  const pickColor = (next: Color | null) => {
-    setColor(next);
-    setTyped(null);
   };
 
   const save = async () => {
@@ -145,39 +140,21 @@ export function Photo({ saves }: { saves: number }) {
         <p className="text-sm text-muted-foreground">{t("photo.hint")}</p>
         <section className="space-y-2">
           <h2 className="text-sm font-medium">{t("photo.color")}</h2>
-          <div className="flex gap-2">
-            <input
-              type="color"
-              aria-label={t("photo.color")}
-              className="h-8 w-12 shrink-0 cursor-pointer rounded-lg border bg-transparent p-0.5"
-              value={hexColor(shown)}
-              disabled={busy}
-              onChange={(e) => pickColor(parseHex(e.target.value))}
-            />
-            <Input
-              aria-label={`${t("photo.color")}, #RRGGBB`}
-              className="font-mono"
-              spellCheck={false}
-              value={typed ?? hexColor(shown)}
-              disabled={busy}
-              onChange={(e) => {
-                setTyped(e.target.value);
-                const next = parseHex(e.target.value);
-                if (next) setColor(next);
-              }}
-              onBlur={() => setTyped(null)}
-            />
-          </div>
-          <Button variant="outline" size="sm" disabled={busy || !color} onClick={() => pickColor(null)}>
+          <ColorField color={shown} disabled={busy} onColor={setColor} />
+          <Button variant="outline" size="sm" disabled={busy || !color} onClick={() => setColor(null)}>
             {t("photo.wallpaperColor")}
           </Button>
         </section>
         <section className="space-y-2">
           <h2 className="text-sm font-medium">{t("photo.position")}</h2>
+          <PlaceButtons
+            place={busy ? null : place}
+            width={selected?.details.width ?? 0}
+            center={selected?.details.center ?? 0}
+            onPlace={setPlace}
+            onReset={() => setPlace(old ?? null)}
+          />
           <p className="text-xs text-muted-foreground">{t("photo.positionHint")}</p>
-          <Button variant="outline" size="sm" disabled={busy || !moved} onClick={() => old && setPlace(old)}>
-            {t("photo.reset")}
-          </Button>
         </section>
         <section className="space-y-2">
           <h2 className="text-sm font-medium">{t("photo.size")}</h2>

@@ -3,7 +3,7 @@ import { FolderOpen, ImageOff, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Message, type MessageContent } from "@/components/Message";
 import { backend, pictureUrl, problemText, type Wallpaper } from "@/lib/backend";
-import { cssColor } from "@/lib/screen";
+import { cssColor } from "@/lib/color";
 import { useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Input } from "@/shadcn/ui/input";

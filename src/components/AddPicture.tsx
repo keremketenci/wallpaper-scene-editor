@@ -24,7 +24,8 @@ import {
 } from "@/lib/backend";
 import { autoLabel, knownSpelling, slug } from "@/lib/names";
 import { Retouched } from "@/lib/retouch";
-import { CHECK_COLOR, cssColor } from "@/lib/screen";
+import { cssColor } from "@/lib/color";
+import { CHECK_COLOR } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Checkbox } from "@/shadcn/ui/checkbox";

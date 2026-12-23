@@ -20,8 +20,9 @@ import {
   type Place,
   type Point,
 } from "@/lib/backend";
+import { cssColor } from "@/lib/color";
 import { Retouched } from "@/lib/retouch";
-import { CHECK_COLOR, cssColor } from "@/lib/screen";
+import { CHECK_COLOR } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Input } from "@/shadcn/ui/input";

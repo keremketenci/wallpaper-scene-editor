@@ -119,6 +119,18 @@ fn asset_name(key: &str) -> String {
     format!("characters/{character}/{}", rest.replace('/', "_"))
 }
 
+/// A place as part of a file name, such as `left120_y540_zoom45.2`: how far the middle of the
+/// character (`center` pixels right of the middle of its picture) is from the middle of the screen.
+fn place_name(place: Place, center: f64) -> String {
+    let off = (place.x + center * place.scale - cutout::SCREEN.0 / 2.0).round() as i64;
+    let side = match off {
+        0 => "middle".to_owned(),
+        1.. => format!("right{off}"),
+        _ => format!("left{}", -off),
+    };
+    format!("{side}_y{}_zoom{:.1}", place.y.round() as i64, place.scale * 100.0)
+}
+
 /// Folder name for a typed name: small letters, digits and "-".
 pub fn slug(text: &str) -> String {
     let mut out = String::new();
@@ -492,15 +504,20 @@ impl Project {
         small(v, w.place_of(v)?)
     }
     /// Saves the screen as a picture for the Windows desktop: one character on a plain color, no
-    /// clock or other things. The same choice replaces its old picture.
+    /// clock or other things. Only exactly the same choice replaces its old picture.
     pub fn save_photo(&self, key: &str, place: Place, color: [u8; 3], width: u32) -> Result<PathBuf> {
         let v = self.version(key)?;
         let width = width.clamp(640, 7680);
-        let photo = cutout::photo(&cutout::open(&v.picture())?, place, color, width);
+        let picture = cutout::open(&v.picture())?;
+        let photo = cutout::photo(&picture, place, color, width);
+        let center = cutout::mass_center(&cutout::alpha(&picture)) - f64::from(picture.width()) / 2.0;
         let folder = self.root.join("photos");
         fs::create_dir_all(&folder).at(&folder)?;
         let [r, g, b] = color;
-        let name = format!("{}_{r:02x}{g:02x}{b:02x}_{width}x{}.png", key.replace('/', "_"), photo.height());
+        let name = format!(
+            "{}_{r:02x}{g:02x}{b:02x}_{}_{width}x{}.png",
+            key.replace('/', "_"), place_name(place, center), photo.height(),
+        );
         let path = folder.join(name);
         photo.save(&path)?;
         Ok(path)
@@ -867,6 +884,14 @@ mod tests {
         assert_eq!(slug("Sitting (can raised)"), "sitting-can-raised");
         assert_eq!(slug("  İstanbul Çılgın ŞÖĞÜ! "), "istanbul-cilgin-sogu");
         assert_eq!(slug("???"), "");
+    }
+
+    #[test]
+    fn places_in_file_names() {
+        let name = |x, scale| place_name(Place { x, y: 540.4, scale }, 50.0);
+        assert_eq!(name(940.0, 0.4), "middle_y540_zoom40.0"); // 50 * 0.4 = 20 to the right
+        assert_eq!(name(820.0, 0.4), "left120_y540_zoom40.0");
+        assert_eq!(name(960.0, 0.452), "right23_y540_zoom45.2");
     }
 
     #[test]

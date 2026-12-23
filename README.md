@@ -101,12 +101,12 @@ Do not change a wallpaper here and in the Wallpaper Engine editor at the same ti
 
 ## Photo for the Windows desktop
 Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:
-1. Pick the character and the background color. You see the photo the way it will be saved: only the character and the background, without clock, media display and smoke.
-2. If you like, drag the character or use the mouse wheel. This changes only the photo, not the wallpaper.
+1. Pick the character and the background color. Colors can be picked with the mouse, taken from the screen, or pasted as `#7a2038` or `122, 32, 56`. You see the photo the way it will be saved: only the character and the background, without clock, media display and smoke.
+2. If you like, move or resize the character, with the same grid and buttons as on the page **Characters**. This changes only the photo, not the wallpaper, and the grid is not saved.
 3. Press **Save photo**, then **Show in folder**.
 4. Right-click the photo and choose **Set as desktop background**.
 
-Photos are PNG files in the folder `photos` of the wallpaper. The size fits your screen; 1920x1080, 2560x1440 and 3840x2160 can be chosen. Saving the same character, color and size again replaces the old photo.
+Photos are PNG files in the folder `photos` of the wallpaper. The size fits your screen; 1920x1080, 2560x1440 and 3840x2160 can be chosen. The color and the position are part of the file name, for example `..._7a2038_left120_y540_zoom45.2_1920x1080.png`, so photos with the character in the middle and further left are kept next to each other. Only saving exactly the same again replaces a photo.
 
 ## Good pictures
 | Background | Result |

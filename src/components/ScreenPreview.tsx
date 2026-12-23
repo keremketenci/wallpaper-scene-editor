@@ -14,7 +14,7 @@ interface ScreenPreviewProps {
   center: number;
   place: Place | null;
   background: string;
-  /** Only the character and the background, without grid and other things on the screen. */
+  /** Without the clock and other things on the screen. */
   plain?: boolean;
   onPlace: (place: Place) => void;
 }
@@ -30,9 +30,7 @@ const SNAP = 8;
 export function ScreenPreview(props: ScreenPreviewProps) {
   const { image, width, height, center, place, background, plain = false, onPlace } = props;
   const { t } = useTranslation();
-  const { settings } = useSettings();
-  const { gridColumns } = settings;
-  const grid = settings.grid && !plain;
+  const { grid, gridColumns } = useSettings().settings;
   const { overview } = useProject();
   const extras = (!plain && overview?.extras) || [];
   const canvas = useRef<HTMLCanvasElement>(null);

@@ -188,14 +188,20 @@
     "color": "Background color",
     "wallpaperColor": "Color of the wallpaper",
     "position": "Position and size",
-    "positionHint": "Drag the character or use the mouse wheel. This only changes the photo, not the wallpaper.",
-    "reset": "Like in the wallpaper",
+    "positionHint": "This changes only the photo, not the wallpaper. The grid is not saved in the photo.",
     "size": "Size",
     "thisScreen": "{{size}} (this screen)",
     "save": "Save photo",
     "saving": "Saving…",
     "saved": "Saved as {{name}} in the folder photos. In that folder, right-click it and choose \"Set as desktop background\".",
     "folder": "Show in folder"
+  },
+  "color": {
+    "choose": "Choose a color",
+    "fromScreen": "Pick a color from the screen",
+    "copy": "Copy {{name}}",
+    "area": "Saturation and brightness",
+    "hue": "Hue"
   },
   "problems": {
     "unexpected": "Something unexpected went wrong. {{detail}}",

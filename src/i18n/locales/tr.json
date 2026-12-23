@@ -188,14 +188,20 @@
     "color": "Arka plan rengi",
     "wallpaperColor": "Wallpaper'ın rengi",
     "position": "Konum ve boyut",
-    "positionHint": "Karakteri sürükle ya da fare tekerleğini kullan. Bu yalnızca fotoğrafı değiştirir, wallpaper'ı değiştirmez.",
-    "reset": "Wallpaper'daki gibi",
+    "positionHint": "Bu yalnızca fotoğrafı değiştirir, wallpaper'ı değiştirmez. Izgara fotoğrafa kaydedilmez.",
     "size": "Boyut",
     "thisScreen": "{{size}} (bu ekran)",
     "save": "Fotoğrafı kaydet",
     "saving": "Kaydediliyor…",
     "saved": "photos klasörüne {{name}} adıyla kaydedildi. O klasörde sağ tıklayıp \"Masaüstü arka planı olarak ayarla\"yı seç.",
     "folder": "Klasörde göster"
+  },
+  "color": {
+    "choose": "Renk seç",
+    "fromScreen": "Ekrandan renk al",
+    "copy": "{{name}} kopyala",
+    "area": "Doygunluk ve parlaklık",
+    "hue": "Renk tonu"
   },
   "problems": {
     "unexpected": "Beklenmeyen bir hata oldu. {{detail}}",
