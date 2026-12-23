@@ -63,6 +63,7 @@ pub fn run() {
             commands::edit_version,
             commands::recut,
             commands::save_edit,
+            commands::save_photo,
             commands::remove_version,
             commands::show_folder,
         ])

@@ -6,6 +6,7 @@ import { AppUpdateBanner, AppUpdateProvider } from "@/components/AppUpdate";
 import { Characters } from "@/components/Characters";
 import { ConfirmProvider } from "@/components/Confirm";
 import { EnlargerProvider, useEnlarger, Welcome } from "@/components/Enlarger";
+import { Photo } from "@/components/Photo";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { Wallpapers } from "@/components/Wallpapers";
 import { ProjectProvider, useProject } from "@/project/ProjectContext";
@@ -71,6 +72,7 @@ function Editor() {
   const { t } = useTranslation();
   const { overview, error, closeWallpaper } = useProject();
   const [selected, setSelected] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
 
   return (
     <Tabs defaultValue="add" className="h-dvh gap-0 select-none">
@@ -84,18 +86,27 @@ function Editor() {
         <TabsList>
           <TabsTrigger value="add">{t("tabs.add")}</TabsTrigger>
           <TabsTrigger value="characters">{t("tabs.characters")}</TabsTrigger>
+          <TabsTrigger value="photo">{t("tabs.photo")}</TabsTrigger>
         </TabsList>
       </Header>
       {error && (
         <p className="border-b bg-destructive/10 px-4 py-2 text-sm text-destructive select-text">{error}</p>
       )}
       <main className="min-h-0 flex-1">
-        {/* Both stay alive, so switching tabs does not lose unfinished work */}
+        {/* All stay alive, so switching tabs does not lose unfinished work */}
         <TabsContent value="add" keepMounted className="h-full data-hidden:hidden">
           <AddPicture onAdded={setSelected} />
         </TabsContent>
         <TabsContent value="characters" keepMounted className="h-full data-hidden:hidden">
-          <Characters selectedKey={selected} onSelect={setSelected} />
+          <Characters
+            selectedKey={selected}
+            onSelect={setSelected}
+            saves={saves}
+            onSaved={() => setSaves((n) => n + 1)}
+          />
+        </TabsContent>
+        <TabsContent value="photo" keepMounted className="h-full data-hidden:hidden">
+          <Photo saves={saves} />
         </TabsContent>
       </main>
     </Tabs>

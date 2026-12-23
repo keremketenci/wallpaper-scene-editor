@@ -301,6 +301,36 @@ pub fn part_of(big: &RgbImage, crop: [i64; 4], to: (u32, u32)) -> RgbImage {
     mask::lanczos_rgb(big, [x, y, w, h], to)
 }
 
+/// The screen, `width` pixels wide: a picture at its place on a plain color.
+pub fn photo(im: &RgbaImage, place: Place, color: [u8; 3], width: u32) -> RgbImage {
+    let k = f64::from(width) / SCREEN.0;
+    let mut screen = RgbImage::from_pixel(width, round(SCREEN.1 * k) as u32, Rgb(color));
+    // One pixel of the picture on the screen, and the corner of the picture
+    let n = place.scale * k;
+    let (w, h) = (f64::from(im.width()), f64::from(im.height()));
+    let (left, top) = (place.x * k - w * n / 2.0, (SCREEN.1 - place.y) * k - h * n / 2.0);
+    // Only the visible part is resized
+    let visible = |start: f64, size: f64, end: u32| (start.round().max(0.0), (start + size * n).round().min(end.into()));
+    let ((x0, x1), (y0, y1)) = (visible(left, w, screen.width()), visible(top, h, screen.height()));
+    if x1 <= x0 || y1 <= y0 {
+        return screen;
+    }
+    let part = |from: f64, to: f64, start: f64, size: f64| {
+        let first = ((from - start) / n).clamp(0.0, size);
+        (first, ((to - start) / n).clamp(first, size) - first)
+    };
+    let ((x, across), (y, down)) = (part(x0, x1, left, w), part(y0, y1, top, h));
+    let shown = mask::lanczos_rgba(im, [x, y, across, down], ((x1 - x0) as u32, (y1 - y0) as u32));
+    for (px, py, over) in shown.enumerate_pixels() {
+        let under = screen.get_pixel_mut(px + x0 as u32, py + y0 as u32);
+        let a = u32::from(over[3]);
+        for c in 0..3 {
+            under[c] = ((u32::from(over[c]) * a + u32::from(under[c]) * (255 - a) + 127) / 255) as u8;
+        }
+    }
+    screen
+}
+
 /// Transparency of the finished picture.
 pub fn cut(src: &RgbaImage, bg: &Background, part: &Cropped, limit: u8, shadow: bool) -> Result<GrayImage> {
     let out = match bg.kind {
@@ -403,6 +433,25 @@ mod tests {
 
     /// Outside of the cigarette's square the layer below equals the new picture. Inside, erasing
     /// fades both layers and the cigarette never gets into the layer below.
+    #[test]
+    fn photo_shows_the_picture_at_its_place() {
+        let (red, green) = (image::Rgba([255, 0, 0, 255]), Rgb([10, 200, 30]));
+        let im = RgbaImage::from_pixel(100, 50, red);
+        // 200x100 in the middle of the scene, so 400x200 in the middle of a 4K photo
+        let photo = photo(&im, Place { x: 960.0, y: 540.0, scale: 2.0 }, green.0, 3840);
+        assert_eq!(photo.dimensions(), (3840, 2160));
+        let count = photo.pixels().filter(|p| **p == Rgb([255, 0, 0])).count();
+        assert_eq!(count, 400 * 200);
+        assert_eq!((*photo.get_pixel(1720, 980), *photo.get_pixel(1719, 980)), (Rgb([255, 0, 0]), green));
+        // Half outside at the top right: y points up
+        let edge = super::photo(&im, Place { x: 1920.0, y: 1080.0, scale: 1.0 }, green.0, 1920);
+        assert_eq!(edge.pixels().filter(|p| **p == Rgb([255, 0, 0])).count(), 50 * 25);
+        assert_eq!(*edge.get_pixel(1919, 0), Rgb([255, 0, 0]));
+        // Completely outside
+        let none = super::photo(&im, Place { x: -500.0, y: 540.0, scale: 1.0 }, green.0, 1920);
+        assert!(none.pixels().all(|p| *p == green));
+    }
+
     #[test]
     fn layers_follow_an_edit() {
         let px = image::Rgba;

@@ -491,6 +491,20 @@ impl Project {
         let v = v.ok_or_else(|| Problem::new("noPicture", ""))?;
         small(v, w.place_of(v)?)
     }
+    /// Saves the screen as a picture for the Windows desktop: one character on a plain color, no
+    /// clock or other things. The same choice replaces its old picture.
+    pub fn save_photo(&self, key: &str, place: Place, color: [u8; 3], width: u32) -> Result<PathBuf> {
+        let v = self.version(key)?;
+        let width = width.clamp(640, 7680);
+        let photo = cutout::photo(&cutout::open(&v.picture())?, place, color, width);
+        let folder = self.root.join("photos");
+        fs::create_dir_all(&folder).at(&folder)?;
+        let [r, g, b] = color;
+        let name = format!("{}_{r:02x}{g:02x}{b:02x}_{width}x{}.png", key.replace('/', "_"), photo.height());
+        let path = folder.join(name);
+        photo.save(&path)?;
+        Ok(path)
+    }
     pub fn inbox(&self) -> PathBuf {
         self.root.join("inbox")
     }

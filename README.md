@@ -9,6 +9,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - [Several wallpapers](#several-wallpapers)
 - [Adding a picture](#adding-a-picture)
 - [Changing existing characters](#changing-existing-characters)
+- [Photo for the Windows desktop](#photo-for-the-windows-desktop)
 - [Good pictures](#good-pictures)
 - [For developers](#for-developers)
 
@@ -19,6 +20,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Move and resize characters on a small copy of the screen, with a grid that snaps to the middle
 - Let cigarette smoke start at the right place
 - Rename and remove characters
+- Save a photo of a character on any background color, for the Windows desktop
 
 Before every change `scene.json` and `project.json` are copied to `backups`. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
 
@@ -31,6 +33,7 @@ my-wallpapers/            the folder to choose in the program
     characters/           the program keeps every picture with its steps here
     inbox/                put new pictures here
     backups/              made by the program
+    photos/               made by the program, photos for the Windows desktop
   second-wallpaper/
     ...
 ```
@@ -96,6 +99,15 @@ On the page **Characters**:
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
+## Photo for the Windows desktop
+Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:
+1. Pick the character and the background color. You see the photo the way it will be saved: only the character and the background, without clock, media display and smoke.
+2. If you like, drag the character or use the mouse wheel. This changes only the photo, not the wallpaper.
+3. Press **Save photo**, then **Show in folder**.
+4. Right-click the photo and choose **Set as desktop background**.
+
+Photos are PNG files in the folder `photos` of the wallpaper. The size fits your screen; 1920x1080, 2560x1440 and 3840x2160 can be chosen. Saving the same character, color and size again replaces the old photo.
+
 ## Good pictures
 | Background | Result |
 |---|---|
@@ -136,7 +148,7 @@ cargo clippy --all-targets
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
 | `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
-| `src/components/AddPicture.tsx`, `Characters.tsx` | The two pages of a wallpaper |
+| `src/components/AddPicture.tsx`, `Characters.tsx`, `Photo.tsx` | The three pages of a wallpaper |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
 | `src/lib/backend.ts` | Types and calls of the backend |

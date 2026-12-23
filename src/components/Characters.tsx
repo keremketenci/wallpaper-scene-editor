@@ -8,6 +8,7 @@ import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/P
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
+import { VersionList } from "@/components/VersionList";
 import {
   backend,
   loadImage,
@@ -43,20 +44,16 @@ interface Edit {
 
 type Mode = "place" | "clean" | "tip";
 
-/** Groups in the order of the list, which the backend already sorted. */
-function group<T>(list: T[], key: (item: T) => string): [string, T[]][] {
-  const groups = new Map<string, T[]>();
-  for (const item of list) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
-  return [...groups];
-}
-
 interface CharactersProps {
   /** Version to show, changed when a new one was added. */
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
+  /** Counts up when a picture was changed, so the small ones are loaded again. */
+  saves: number;
+  onSaved: () => void;
 }
 
-export function Characters({ selectedKey, onSelect }: CharactersProps) {
+export function Characters({ selectedKey, onSelect, saves, onSaved }: CharactersProps) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const { overview, revision, reload, guard } = useProject();
@@ -69,8 +66,6 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
   const [limit, setLimit] = useState(60);
   const [shadow, setShadow] = useState(true);
   const [checkColor, setCheckColor] = useState(false);
-  /** Counts up when a picture was changed, so the small ones are loaded again. */
-  const [saves, setSaves] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
   const [needsEnlarger, setNeedsEnlarger] = useState(false);
@@ -210,7 +205,7 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
       setMessage({ kind: "busy", text: t("characters.saving") });
       if (edited) {
         await backend.saveEdit(key, brush.strokes, tip);
-        setSaves((n) => n + 1);
+        onSaved();
       }
       if (moved || renamed) await backend.changeVersion(key, renamed ? label.trim() : null, moved ? place : null);
       stopEditing();
@@ -243,38 +238,14 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
   const image = edit?.retouched.canvas ?? selected?.image ?? null;
   return (
     <div ref={page} className="flex h-full">
-      <nav className="w-72 shrink-0 overflow-y-auto border-r p-3" aria-label={t("tabs.characters")}>
-        {group(versions, (v) => v.character).map(([character, poses]) => (
-          <section key={character} className="mb-4">
-            <h2 className="px-2 pb-1 text-sm font-semibold">{character}</h2>
-            {group(poses, (v) => v.pose).map(([pose, items]) => (
-              <div key={pose} className="mb-1">
-                <h3 className="px-2 pt-1 text-xs text-muted-foreground">{pose}</h3>
-                {items.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    disabled={busy}
-                    aria-current={item.key === selected?.item.key}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted aria-current:bg-accent aria-current:font-medium"
-                    onClick={() => void pick(item)}
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded bg-neutral-800">
-                      <img
-                        src={pictureUrl(`small/${item.key}`, saves)}
-                        alt=""
-                        loading="lazy"
-                        className="max-h-full max-w-full"
-                      />
-                    </span>
-                    {item.version}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </section>
-        ))}
-      </nav>
+      <VersionList
+        label={t("tabs.characters")}
+        versions={versions}
+        current={selected?.item.key}
+        disabled={busy}
+        revision={saves}
+        onPick={(item) => void pick(item)}
+      />
 
       <section className="flex min-w-0 flex-1 flex-col">
         {edit && (

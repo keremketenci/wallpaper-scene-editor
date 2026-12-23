@@ -538,6 +538,12 @@ pub fn save_edit(key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, sessi
     Ok(())
 }
 
+/// Saves a still picture of the screen: one character on a plain color. Returns its path.
+#[tauri::command(async)]
+pub fn save_photo(key: String, place: Place, color: [u8; 3], width: u32, session: State<Session>) -> Result<PathBuf> {
+    session.project()?.save_photo(&key, place, color, width)
+}
+
 #[tauri::command(async)]
 pub fn remove_version(key: String, session: State<Session>) -> Result<()> {
     session.project()?.remove(&key)

@@ -6,6 +6,8 @@ import type { TFunction } from "i18next";
 export type Size = "full" | "legs" | "fill";
 export type Background = "clear" | "green" | "flat" | "busy";
 export type Point = [number, number];
+/** Red, green, blue, 0 to 255. */
+export type Color = [number, number, number];
 
 /** Centre of a picture on the 1920x1080 screen (y points up) and its scale. */
 export interface Place {
@@ -28,7 +30,7 @@ export interface Wallpaper {
   name: string;
   title: string;
   pictures: number;
-  background: [number, number, number];
+  background: Color;
   /** Shows up in Wallpaper Engine; null if that is not installed. */
   linked: boolean | null;
 }
@@ -43,7 +45,7 @@ export interface Overview {
   smoke: boolean;
   /** Other things on the screen. */
   extras: Extra[];
-  background: [number, number, number];
+  background: Color;
   inbox: string[];
   versions: Item[];
 }
@@ -130,6 +132,8 @@ export const backend = {
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null) =>
     invoke<void>("save_edit", { key, strokes, tip }),
+  savePhoto: (key: string, place: Place, color: Color, width: number) =>
+    invoke<string>("save_photo", { key, place, color, width }),
   removeVersion: (key: string) => invoke<void>("remove_version", { key }),
   showFolder: (key: string | null) => invoke<void>("show_folder", { key }),
 };

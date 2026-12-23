@@ -39,7 +39,8 @@
   },
   "tabs": {
     "add": "Add a picture",
-    "characters": "Characters"
+    "characters": "Characters",
+    "photo": "Photo"
   },
   "project": {
     "folder": "Folder with the wallpapers",
@@ -181,6 +182,20 @@
     "recutHint": "The slider cuts the picture out again from the original. Corrections made in earlier edits are lost, the lines drawn now stay.",
     "tipHint": "Click the burning tip. The smoke starts there.",
     "none": "There are no characters yet. Add the first one with \"Add a picture\"."
+  },
+  "photo": {
+    "hint": "A still picture of the wallpaper for the Windows desktop, for when Wallpaper Engine is closed. Only the character and the background, without clock, media display and smoke.",
+    "color": "Background color",
+    "wallpaperColor": "Color of the wallpaper",
+    "position": "Position and size",
+    "positionHint": "Drag the character or use the mouse wheel. This only changes the photo, not the wallpaper.",
+    "reset": "Like in the wallpaper",
+    "size": "Size",
+    "thisScreen": "{{size}} (this screen)",
+    "save": "Save photo",
+    "saving": "Saving…",
+    "saved": "Saved as {{name}} in the folder photos. In that folder, right-click it and choose \"Set as desktop background\".",
+    "folder": "Show in folder"
   },
   "problems": {
     "unexpected": "Something unexpected went wrong. {{detail}}",

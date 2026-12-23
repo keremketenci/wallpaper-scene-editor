@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image, images::ImageRef,
 };
-use image::{GrayImage, RgbImage};
+use image::{GrayImage, RgbImage, RgbaImage};
 use rayon::prelude::*;
 
 /// Resizes the part `area` (x, y, width, height) of raw pixels to `to`.
@@ -29,6 +29,12 @@ fn whole(size: (u32, u32)) -> [f64; 4] {
 pub fn lanczos_rgb(im: &RgbImage, area: [f64; 4], to: (u32, u32)) -> RgbImage {
     let v = resize_raw(im, im.dimensions(), PixelType::U8x3, area, to, FilterType::Lanczos3);
     RgbImage::from_raw(to.0, to.1, v).expect("size matches")
+}
+
+/// Transparent pixels do not color the edges.
+pub fn lanczos_rgba(im: &RgbaImage, area: [f64; 4], to: (u32, u32)) -> RgbaImage {
+    let v = resize_raw(im, im.dimensions(), PixelType::U8x4, area, to, FilterType::Lanczos3);
+    RgbaImage::from_raw(to.0, to.1, v).expect("size matches")
 }
 
 pub fn lanczos_gray(im: &GrayImage, area: [f64; 4], to: (u32, u32)) -> GrayImage {

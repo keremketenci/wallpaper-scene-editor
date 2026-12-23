@@ -39,7 +39,8 @@
   },
   "tabs": {
     "add": "Görsel ekle",
-    "characters": "Karakterler"
+    "characters": "Karakterler",
+    "photo": "Fotoğraf"
   },
   "project": {
     "folder": "Wallpaper'ların klasörü",
@@ -181,6 +182,20 @@
     "recutHint": "Kaydırıcı, görseli asıl halinden yeniden keser. Daha önceki düzenlemelerde yaptığın düzeltmeler kaybolur, şimdi çizdiklerin kalır.",
     "tipHint": "Yanan ucuna tıkla. Duman oradan çıkar.",
     "none": "Henüz karakter yok. İlkini \"Görsel ekle\" bölümünden ekle."
+  },
+  "photo": {
+    "hint": "Wallpaper'ın Windows masaüstü için sabit hali, Wallpaper Engine kapalıyken kullanmak için. Yalnızca karakter ve arka plan olur; saat, müzik kutusu ve duman olmaz.",
+    "color": "Arka plan rengi",
+    "wallpaperColor": "Wallpaper'ın rengi",
+    "position": "Konum ve boyut",
+    "positionHint": "Karakteri sürükle ya da fare tekerleğini kullan. Bu yalnızca fotoğrafı değiştirir, wallpaper'ı değiştirmez.",
+    "reset": "Wallpaper'daki gibi",
+    "size": "Boyut",
+    "thisScreen": "{{size}} (bu ekran)",
+    "save": "Fotoğrafı kaydet",
+    "saving": "Kaydediliyor…",
+    "saved": "photos klasörüne {{name}} adıyla kaydedildi. O klasörde sağ tıklayıp \"Masaüstü arka planı olarak ayarla\"yı seç.",
+    "folder": "Klasörde göster"
   },
   "problems": {
     "unexpected": "Beklenmeyen bir hata oldu. {{detail}}",
