@@ -1,0 +1,32 @@
+{
+	"general" : {
+		"bloom" : false,
+		"bloomhdrstrength" : 2.0,
+		"bloomthreshold" : 0.64999998,
+		"nearz" : 0.0099999998,
+		"orthogonalprojection" : {
+			"height" : 1080,
+			"width" : 1920
+		}
+	},
+	"objects" : [
+		{
+			"id" : 7,
+			"name" : "Çiçek \"1\"",
+			"origin" : "960.00000 540.00000 0.00000",
+			"parallaxDepth" : 0.17254901960784313,
+			"visible" : {
+				"user" : {
+					"condition" : "1",
+					"name" : "character"
+				},
+				"value" : false
+			}
+		},
+		{
+			"id" : 8,
+			"script" : "'use strict';\nexport function update(value) {\n\treturn value;\n}\n"
+		}
+	],
+	"version" : 3
+}

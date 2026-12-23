@@ -1,0 +1,175 @@
+{
+  "settings": {
+    "title": "Ayarlar",
+    "description": "Uygulamayı özelleştir.",
+    "language": "Dil",
+    "theme": "Tema"
+  },
+  "theme": {
+    "light": "Açık",
+    "dark": "Koyu",
+    "system": "Sistem"
+  },
+  "appUpdate": {
+    "title": "Güncellemeler",
+    "version": "Sürüm {{version}}",
+    "portable": "taşınabilir",
+    "portableData": "Ayarlar ve veriler programın yanında saklanıyor: {{dir}}",
+    "atStart": "Açılışta yeni sürümü kontrol et",
+    "privacy": "Sadece uygulamanın GitHub sürümlerindeki sürüm dosyasını okur. Hiçbir şey gönderilmez.",
+    "checkNow": "Şimdi kontrol et",
+    "upToDate": "En yeni sürümü kullanıyorsun.",
+    "found": "{{version}} sürümü mevcut.",
+    "available": "{{app}} {{version}} çıktı (sendeki: {{current}}).",
+    "notes": "Yenilikler",
+    "install": "Kur ve yeniden başlat",
+    "download": "İndir",
+    "installing": "Kuruluyor…",
+    "downloading": "İndiriliyor… %{{percent}}",
+    "later": "Sonra",
+    "checkFailed": "Güncellemeler kontrol edilemedi: internet bağlantısı yok ya da en yeni sürümde güncelleme bilgisi bulunmuyor.",
+    "installFailed": "Güncelleme kurulamadı. Tekrar dene ya da sürüm sayfasından indir."
+  },
+  "crash": {
+    "title": "Bir şeyler ters gitti",
+    "text": "Pencerenin bir kısmı çöktü. Yeniden yüklemek genelde düzeltir.",
+    "reload": "Yeniden yükle"
+  },
+  "tabs": {
+    "add": "Görsel ekle",
+    "characters": "Karakterler"
+  },
+  "project": {
+    "folder": "Wallpaper projesi",
+    "choose": "Klasör seç…",
+    "none": "Wallpaper projesi nerede?",
+    "noneText": "İçinde \"characters\", \"inbox\" ve \"wallpaper\" olan klasörü seç. Program o klasörün içindeyse kendisi bulur."
+  },
+  "confirm": {
+    "cancel": "Vazgeç"
+  },
+  "close": {
+    "title": "Program kapatılsın mı?",
+    "adding": "Eklediğin görsel henüz wallpaper'da değil.",
+    "editing": "Bu karakterdeki değişikliklerin henüz kaydedilmedi.",
+    "action": "Yine de kapat"
+  },
+  "screen": {
+    "clock": "Tarih / Saat",
+    "media": "Müzik kutusu"
+  },
+  "place": {
+    "hint": "Taşımak için karakteri sürükle, boyutu için fare tekerleğini çevir.",
+    "smaller": "Küçült",
+    "bigger": "Büyüt",
+    "center": "Ortala",
+    "reset": "Sıfırla",
+    "grid": "Izgara, ortaya yapışır",
+    "squares": "Kare sayısı"
+  },
+  "size": {
+    "full": "Tüm vücut görünüyor",
+    "legs": "Bacaklar resmin altından taşıyor",
+    "fill": "Ekranı dolduran yakın çekim (kollar kesik)"
+  },
+  "background": {
+    "clear": "Arka plan: saydam.",
+    "green": "Arka plan: koyu yeşil.",
+    "flat": "Arka plan: tek düz renk. Karakterin aynı renkteki yerleri de silinebilir, sonucu kontrol et.",
+    "busy": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Resme çizilmiş gri dama deseni de buna girer."
+  },
+  "add": {
+    "empty": "Inbox boş. Görselleri buraya sürükle ya da inbox klasörüne at.",
+    "openInbox": "Inbox'ı aç",
+    "pictures": "Görseller",
+    "noPicture": "Görsel yok",
+    "stepPicture": "Inbox'taki görsel",
+    "otherFile": "Başka dosya…",
+    "stepNames": "Bu ne?",
+    "character": "Karakter",
+    "pose": "Poz",
+    "version": "Versiyon",
+    "namesHint": "Aynı poz ama ağzı kapalı ya da kıyafeti mi farklı? Var olan pozu seç ve yeni bir versiyon adı yaz, örneğin \"Mouth closed\".",
+    "nameInList": "Wallpaper Engine'deki adı: {{name}}",
+    "stepCigarette": "Sigara",
+    "cigaretteHint": "Yakınlaştır ve yanan ucuna tıkla. Duman oradan çıkar.",
+    "noCigarette": "Bu görselde sigara yok",
+    "stepSize": "Ekrandaki boyutu",
+    "stepCheck": "Kontrol et ve ayarla",
+    "opening": "Görsel açılıyor…",
+    "cutting": "Büyütülüp kesiliyor, yaklaşık 15 saniye…",
+    "cuttingAgain": "Yeniden kesiliyor…",
+    "adding": "Wallpaper'a ekleniyor…",
+    "check": "Kalıntı ve eksik parça var mı bak. Az ve küçükse görselin üstündeki \"Elle temizle\"yi kullan. Çoksa kaydırıcıyı oynat.",
+    "added": "\"{{name}}\" eklendi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
+    "cut": "Kes",
+    "back": "Geri",
+    "accept": "Wallpaper'a ekle"
+  },
+  "characters": {
+    "name": "Wallpaper Engine'deki adı",
+    "position": "Konum ve boyut",
+    "cigarette": "\"Cigarette\" ayarı",
+    "noCigarette": "Etkisi yok, görselde sigara yok.",
+    "switchable": "Sigarayı ve dumanı gizler.",
+    "smokeOnly": "Sadece dumanı gizler, sigara görselin parçası.",
+    "save": "Değişiklikleri kaydet",
+    "saved": "Kaydedildi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
+    "folder": "Klasörünü aç",
+    "remove": "Wallpaper'dan kaldır",
+    "removeTitle": "\"{{name}}\" kaldırılsın mı?",
+    "removeText": "Wallpaper'dan kaybolur. Görselleri characters\\_removed içinde saklanır.",
+    "removed": "\"{{name}}\" kaldırıldı. Kullandığın buysa Wallpaper Engine'de Character altından başka birini seç.",
+    "discardTitle": "Değişikliklerden vazgeçilsin mi?",
+    "discardText": "\"{{name}}\" için yaptığın değişiklikler henüz kaydedilmedi.",
+    "discard": "Vazgeç, kaydetme",
+    "edit": "Görseli düzenle",
+    "editHint": "Kalıntıları temizle, eksik yerleri geri getir ya da dumanın yerini değiştir.",
+    "stopEdit": "Düzenlemeyi bırak",
+    "opening": "Görsel açılıyor…",
+    "cutting": "Yeniden kesiliyor…",
+    "saving": "Kaydediliyor…",
+    "editing": "Ne yapmak istediğini görselin üstünden seç. Kaydedene kadar hiçbir şey değişmez.",
+    "recutHint": "Kaydırıcı, görseli asıl halinden yeniden keser. Daha önceki düzenlemelerde yaptığın düzeltmeler kaybolur, şimdi çizdiklerin kalır.",
+    "tipHint": "Yanan ucuna tıkla. Duman oradan çıkar."
+  },
+  "problems": {
+    "unexpected": "Beklenmeyen bir hata oldu. {{detail}}",
+    "file": "Bir dosya okunamadı ya da yazılamadı. {{detail}}",
+    "noProject": "Açık bir wallpaper projesi yok.",
+    "notAProject": "Bu, wallpaper projesi değil. İçinde \"characters\" ve \"wallpaper\" olan klasörü seç.",
+    "notThisWallpaper": "{{detail}} içindeki wallpaper'da \"Character\" ayarı yok.",
+    "noPicture": "Açık bir görsel yok.",
+    "gone": "\"{{detail}}\" artık yok.",
+    "notAPicture": "\"{{detail}}\" bir PNG, JPG ya da WebP görseli değil.",
+    "nameTaken": "Inbox'ta \"{{detail}}\" adlı bir dosya zaten var.",
+    "namesMissing": "Önce karakteri, pozu ve versiyonu doldur.",
+    "versionExists": "Bu pozun \"{{detail}}\" versiyonu zaten var. Başka bir versiyon adı yaz.",
+    "tipMissing": "Önce sigaranın ucuna tıkla ya da \"Bu görselde sigara yok\" kutusunu işaretle.",
+    "noLayer": "\"{{detail}}\" wallpaper'da bir katmana sahip değil. Büyük ihtimalle Wallpaper Engine editöründe silinmiş.",
+    "lastPicture": "Wallpaper'daki tek görsel bu, bu yüzden kaldırılamaz.",
+    "busyBackground": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Yapay zekadan düz koyu yeşil arka plan iste, RGB(22, 33, 29).",
+    "nothingLeft": "Arka plan silinince geriye bir şey kalmadı. Kaydırıcıyı sola çek.",
+    "noEsrgan": "Real-ESRGAN eksik, bu yüzden görsel eklenemez. Windows zip dosyasını https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0 adresinden indir ve C:\\Tools\\RealESRGAN içine çıkar.",
+    "esrganFailed": "Real-ESRGAN görseli büyütemedi. {{detail}}",
+    "noOriginal": "\"{{detail}}\" görselinin asıl hali klasöründe (steps) yok, bu yüzden düzenlenemiyor."
+  },
+  "tools": {
+    "place": "Ekrana yerleştir",
+    "clean": "Elle temizle",
+    "tip": "Sigara ucu",
+    "erase": "Sil",
+    "restore": "Geri getir",
+    "brush": "Fırça",
+    "undo": "Geri al",
+    "zoomHint": "Tekerlek: yakınlaştır, sağ tuş: kaydır",
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "fit": "Tümünü göster",
+    "checkColor": "Kalıntıları görmek için sarı arka plan",
+    "strength": "Arka planı sil",
+    "less": "az",
+    "more": "çok",
+    "shadow": "Zemindeki gölgeleri sil"
+  }
+}

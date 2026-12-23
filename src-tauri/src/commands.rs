@@ -1,0 +1,472 @@
+//! What the window can ask for. Slow commands run outside the window's thread (`async`).
+
+use std::fs;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{DynamicImage, GrayImage, ImageEncoder, RgbImage, RgbaImage};
+use serde::{Deserialize, Serialize};
+use tauri::http::{Request, Response, header};
+use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+
+use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
+use crate::problem::{At, Problem, Result};
+use crate::project::{self, NewVersion, Place, Project};
+
+/// The picture that is being added. Nothing in the project changes until `add_version`.
+struct Work {
+    path: PathBuf,
+    source: RgbaImage,
+    background: Background,
+    /// Holds the enlarged picture; deleted together with this struct.
+    folder: tempfile::TempDir,
+    enlarged: Option<RgbImage>,
+    part: Option<Cropped>,
+    cutout: Option<GrayImage>,
+    limit: Option<u8>,
+}
+
+/// The version whose picture is being edited. Its crop and size stay, so its place does too.
+/// Nothing in the project changes until `save_edit`.
+struct Edit {
+    key: String,
+    picture: RgbaImage,
+    source: RgbaImage,
+    background: Background,
+    part: Cropped,
+    /// Highest alpha "bring back" may reach, for pictures that came without a background.
+    most: Option<GrayImage>,
+    /// Set after the background was removed again: the new cutout and its strength.
+    recut: Option<(GrayImage, u8)>,
+}
+
+#[derive(Default)]
+pub struct Session {
+    project: Mutex<Option<Project>>,
+    work: Mutex<Option<Work>>,
+    edit: Mutex<Option<Edit>>,
+}
+
+/// A crash in one command must not block all later ones.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Session {
+    fn project(&self) -> Result<Project> {
+        lock(&self.project).clone().ok_or(Problem::new("noProject", ""))
+    }
+}
+
+fn no_picture() -> Problem {
+    Problem::new("noPicture", "")
+}
+
+/// Finds the wallpaper project: a folder above the program, else the one used last time.
+#[tauri::command(async)]
+pub fn open_project(folder: Option<PathBuf>, chosen: bool, session: State<Session>) -> Result<Option<PathBuf>> {
+    let exe = std::env::current_exe()?;
+    let above = exe.ancestors().skip(1).filter(|_| !chosen).map(Path::to_owned);
+    let found = above.chain(folder).find_map(|f| Project::open(&f));
+    if chosen && found.is_none() {
+        return Err(Problem::new("notAProject", ""));
+    }
+    let root = found.as_ref().map(|p| p.root.clone());
+    *lock(&session.work) = None;
+    *lock(&session.edit) = None;
+    *lock(&session.project) = found;
+    Ok(root)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    key: String,
+    label: String,
+    character: String,
+    pose: String,
+    version: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    root: PathBuf,
+    /// Real-ESRGAN is installed.
+    can_enlarge: bool,
+    background: [u8; 3],
+    inbox: Vec<String>,
+    versions: Vec<Item>,
+}
+
+#[tauri::command(async)]
+pub fn overview(session: State<Session>) -> Result<Overview> {
+    let p = session.project()?;
+    let versions = p.versions()?.into_iter().map(|v| Item {
+        key: v.key,
+        label: v.info.label,
+        character: v.info.character,
+        pose: v.info.pose,
+        version: v.info.version,
+    });
+    Ok(Overview {
+        can_enlarge: cutout::ready(),
+        background: p.background(),
+        inbox: p.waiting()?,
+        versions: versions.collect(),
+        root: p.root,
+    })
+}
+
+/// Copies a picture from somewhere else into the inbox. Returns its name there.
+#[tauri::command(async)]
+pub fn import_picture(path: PathBuf, session: State<Session>) -> Result<String> {
+    let inbox = session.project()?.inbox();
+    let name = path.file_name().ok_or_else(no_picture)?;
+    let text = name.to_string_lossy().into_owned();
+    if !project::is_picture(&path) {
+        return Err(Problem::new("notAPicture", text));
+    }
+    let to = inbox.join(name);
+    if to != path {
+        if to.exists() {
+            return Err(Problem::new("nameTaken", text));
+        }
+        fs::copy(&path, &to).at(&path)?;
+    }
+    Ok(text)
+}
+
+#[derive(Serialize)]
+pub struct Picture {
+    width: u32,
+    height: u32,
+    background: Kind,
+    limit: u8,
+    size: Size,
+}
+
+/// Opens a picture of the inbox.
+#[tauri::command(async)]
+pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
+    let mut work = lock(&session.work);
+    *work = None;
+    let p = session.project()?;
+    if !p.waiting()?.contains(&name) {
+        return Err(Problem::new("gone", name));
+    }
+    let path = p.inbox().join(&name);
+    let source = cutout::open(&path)?;
+    let background = cutout::background(&source);
+    let picture = Picture {
+        width: source.width(),
+        height: source.height(),
+        background: background.kind,
+        limit: background.default_limit(),
+        size: cutout::guess_size(&source, &background),
+    };
+    *work = Some(Work {
+        path,
+        source,
+        background,
+        folder: tempfile::tempdir()?,
+        enlarged: None,
+        part: None,
+        cutout: None,
+        limit: None,
+    });
+    Ok(picture)
+}
+
+#[derive(Serialize)]
+pub struct Cut {
+    width: u32,
+    height: u32,
+    crop: [i64; 4],
+    factor: f64,
+    /// Column of the centre of visual mass.
+    center: f64,
+}
+
+/// Removes the background. The first time also enlarges the picture, which takes a while.
+#[tauri::command(async)]
+pub fn cut(size: Size, limit: u8, shadow: bool, session: State<Session>) -> Result<Cut> {
+    let mut work = lock(&session.work);
+    let w = work.as_mut().ok_or_else(no_picture)?;
+    if w.background.kind == Kind::Busy {
+        return Err(Problem::new("busyBackground", ""));
+    }
+    let crop = cutout::find_crop(&w.source, &w.background, size, limit)?;
+    if w.enlarged.is_none() {
+        let path = w.folder.path().join("enlarged.png");
+        cutout::enlarge(&w.source, &path)?;
+        w.enlarged = Some(DynamicImage::from(cutout::open(&path)?).into_rgb8());
+    }
+    let enlarged = w.enlarged.as_ref().ok_or_else(no_picture)?;
+    if w.part.as_ref().is_none_or(|p| p.crop != crop) {
+        w.part = Some(cutout::crop_enlarged(enlarged, crop));
+    }
+    let part = w.part.as_ref().ok_or_else(no_picture)?;
+    let alpha = cutout::cut(&w.source, &w.background, part, limit, shadow)?;
+    let done = Cut {
+        width: alpha.width(),
+        height: alpha.height(),
+        crop,
+        factor: part.factor,
+        center: cutout::mass_center(&alpha),
+    };
+    w.cutout = Some(alpha);
+    w.limit = (w.background.kind != Kind::Clear).then_some(limit);
+    Ok(done)
+}
+
+/// The same place as an existing version of this pose if the pictures match, else by size.
+#[tauri::command(async)]
+pub fn suggest_place(character: String, pose: String, size: Size, session: State<Session>) -> Result<Place> {
+    let work = lock(&session.work);
+    let w = work.as_ref().ok_or_else(no_picture)?;
+    let (Some(part), Some(alpha)) = (&w.part, &w.cutout) else { return Err(no_picture()) };
+    let source = [w.source.width(), w.source.height()];
+    let same = session.project()?.same_spot(
+        &character, &pose, source, part.crop, part.factor, [alpha.width(), alpha.height()],
+    )?;
+    Ok(same.unwrap_or_else(|| cutout::auto_place(alpha, size)))
+}
+
+#[derive(Deserialize)]
+pub struct Names {
+    character: String,
+    pose: String,
+    version: String,
+}
+
+/// Puts the cutout into the wallpaper. Returns the key of the new version.
+#[tauri::command(async)]
+pub fn add_version(
+    names: Names, tip: Option<[f64; 2]>, strokes: Vec<Stroke>, place: Place, session: State<Session>,
+) -> Result<String> {
+    let mut work = lock(&session.work);
+    let p = session.project()?;
+    let w = work.as_ref().ok_or_else(no_picture)?;
+    let (Some(part), Some(cutout)) = (&w.part, &w.cutout) else { return Err(no_picture()) };
+    let mut alpha = cutout.clone();
+    let most = (w.background.kind == Kind::Clear).then_some(cutout);
+    cutout::retouch(&mut alpha, &strokes, part.crop, part.factor, most);
+    let v = p.add(&NewVersion {
+        character: &names.character,
+        pose: &names.pose,
+        version: &names.version,
+        label: &project::auto_label(&names.character, &names.pose, &names.version),
+        source: &w.path,
+        source_size: [w.source.width(), w.source.height()],
+        enlarged: &w.folder.path().join("enlarged.png"),
+        plain: &part.plain,
+        alpha: &alpha,
+        crop: part.crop,
+        factor: part.factor,
+        tip,
+        limit: w.limit,
+        place,
+    })?;
+    let source = w.path.clone();
+    *work = None;
+    // Its copy is in the version's folder now
+    fs::remove_file(&source).at(&source)?;
+    Ok(v.key)
+}
+
+#[derive(Serialize)]
+pub struct Details {
+    width: u32,
+    height: u32,
+    center: f64,
+    place: Place,
+    /// Has a cigarette, so also smoke.
+    smoke: bool,
+    /// The cigarette itself can be switched off, not only its smoke.
+    switchable: bool,
+}
+
+#[tauri::command(async)]
+pub fn version_details(key: String, session: State<Session>) -> Result<Details> {
+    let p = session.project()?;
+    let v = p.version(&key)?;
+    let [width, height] = v.info.size;
+    Ok(Details {
+        width,
+        height,
+        center: cutout::mass_center(&cutout::alpha_of(&v.picture())?),
+        place: p.place_of(&v)?,
+        smoke: v.info.tip.is_some(),
+        switchable: v.cigarette()?.is_some(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn change_version(key: String, label: Option<String>, place: Option<Place>, session: State<Session>) -> Result<()> {
+    session.project()?.change(&key, label.as_deref(), place)
+}
+
+#[derive(Serialize)]
+pub struct Editing {
+    #[serde(flatten)]
+    cut: Cut,
+    background: Kind,
+    limit: u8,
+    /// In pixels of the finished picture.
+    tip: Option<[i64; 2]>,
+}
+
+/// Opens the picture of a version for editing. Slow only if its enlarged picture is missing, which
+/// is not in Git.
+#[tauri::command(async)]
+pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
+    let mut edit = lock(&session.edit);
+    *edit = None;
+    let v = session.project()?.version(&key)?;
+    let missing = || Problem::new("noOriginal", &v.info.label);
+    let crop = v.info.crop.ok_or_else(missing)?;
+    let source = cutout::open(&v.original()?.ok_or_else(missing)?)?;
+    let picture = cutout::open(&v.picture())?;
+    let [width, height] = v.info.size;
+    let rgb = |path: &Path| Ok::<_, Problem>(DynamicImage::from(cutout::open(path)?).into_rgb8());
+    let (cropped, enlarged) = (v.step("4_cropped.png"), v.step("3_enlarged-4x.png"));
+    let plain = if cropped.exists() {
+        rgb(&cropped)?
+    } else {
+        if !enlarged.exists() {
+            let folder = tempfile::tempdir()?;
+            let path = folder.path().join("enlarged.png");
+            cutout::enlarge(&source, &path)?;
+            fs::copy(&path, &enlarged).at(&enlarged)?;
+        }
+        // The first pictures were cut to slightly different sizes than new ones
+        let plain = cutout::part_of(&rgb(&enlarged)?, crop, (width, height));
+        plain.save(&cropped)?;
+        plain
+    };
+    if plain.dimensions() != (width, height) || picture.dimensions() != (width, height) {
+        return Err(missing());
+    }
+    let part = Cropped { plain, crop, factor: width as f64 / (crop[2] - crop[0]) as f64 };
+    let background = cutout::background(&source);
+    let most = match background.kind {
+        Kind::Clear => Some(cutout::cut(&source, &background, &part, 0, false)?),
+        _ => None,
+    };
+    let editing = Editing {
+        cut: Cut { width, height, crop, factor: part.factor, center: cutout::mass_center(&cutout::alpha(&picture)) },
+        background: background.kind,
+        limit: v.info.background_limit.unwrap_or(background.default_limit()),
+        tip: v.info.tip,
+    };
+    *edit = Some(Edit { key, picture, source, background, part, most, recut: None });
+    Ok(editing)
+}
+
+/// Removes the background of the edited picture again. Returns the new centre of visual mass.
+#[tauri::command(async)]
+pub fn recut(limit: u8, shadow: bool, session: State<Session>) -> Result<f64> {
+    let mut edit = lock(&session.edit);
+    let e = edit.as_mut().ok_or_else(no_picture)?;
+    let alpha = cutout::cut(&e.source, &e.background, &e.part, limit, shadow)?;
+    let center = cutout::mass_center(&alpha);
+    e.recut = Some((alpha, limit));
+    Ok(center)
+}
+
+/// Stores the edited picture and the tip of its cigarette (pixels of the finished picture).
+#[tauri::command(async)]
+pub fn save_edit(key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, session: State<Session>) -> Result<()> {
+    let mut edit = lock(&session.edit);
+    let e = edit.as_ref().filter(|e| e.key == key).ok_or_else(no_picture)?;
+    let new = (e.recut.is_some() || !strokes.is_empty()).then(|| {
+        let start = match &e.recut {
+            Some((alpha, _)) => cutout::join(&e.part.plain, alpha),
+            None => e.picture.clone(),
+        };
+        let mut alpha = cutout::alpha(&start);
+        cutout::retouch(&mut alpha, &strokes, e.part.crop, e.part.factor, e.most.as_ref());
+        cutout::with_alpha(start, &alpha, &e.part.plain)
+    });
+    let tip = tip.map(|t| t.map(|n| n.round() as i64));
+    let limit = e.recut.as_ref().map(|(_, limit)| *limit);
+    session.project()?.edit(&key, new.as_ref(), tip, limit)?;
+    *edit = None;
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn remove_version(key: String, session: State<Session>) -> Result<()> {
+    session.project()?.remove(&key)
+}
+
+/// Opens the folder of a version, or the inbox.
+#[tauri::command(async)]
+pub fn show_folder(key: Option<String>, session: State<Session>) -> Result<()> {
+    let p = session.project()?;
+    let folder = match key {
+        Some(key) => p.version(&key)?.folder,
+        None => p.inbox(),
+    };
+    tauri_plugin_opener::open_path(folder, None::<&str>).map_err(|e| Problem::new("unexpected", e))
+}
+
+/// Quick PNG for the window; the files in the project are compressed better.
+fn png(im: DynamicImage) -> Result<Vec<u8>> {
+    let mut out = Cursor::new(Vec::new());
+    let encoder = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Sub);
+    encoder.write_image(im.as_bytes(), im.width(), im.height(), im.color().into())?;
+    Ok(out.into_inner())
+}
+
+fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
+    let file = |path: &Path| -> Result<(String, Vec<u8>)> {
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let kind = if ext == "jpg" { "jpeg".into() } else { ext };
+        Ok((format!("image/{kind}"), fs::read(path).at(path)?))
+    };
+    let made = |im: DynamicImage| Ok(("image/png".to_owned(), png(im)?));
+    if let Some(key) = path.strip_prefix("version/") {
+        return file(&session.project()?.version(key)?.picture());
+    }
+    if let Some(key) = path.strip_prefix("small/") {
+        let v = session.project()?.version(key)?;
+        return made(DynamicImage::from(cutout::open(&v.picture())?).thumbnail(96, 96));
+    }
+    if let Some(path) = path.strip_prefix("edit/") {
+        let edit = lock(&session.edit);
+        let e = edit.as_ref().ok_or_else(no_picture)?;
+        return match (path, &e.recut, &e.most) {
+            ("cutout", Some((alpha, _)), _) | ("plain", _, Some(alpha)) => made(cutout::join(&e.part.plain, alpha).into()),
+            ("cutout", None, _) => made(e.picture.clone().into()),
+            ("plain", ..) => made(e.part.plain.clone().into()),
+            _ => Err(no_picture()),
+        };
+    }
+    let work = lock(&session.work);
+    let w = work.as_ref().ok_or_else(no_picture)?;
+    match (path, &w.part, &w.cutout) {
+        ("source", ..) => file(&w.path),
+        ("plain", Some(part), _) => made(part.plain.clone().into()),
+        ("cutout", Some(part), Some(alpha)) => made(cutout::join(&part.plain, alpha).into()),
+        _ => Err(no_picture()),
+    }
+}
+
+/// `pictures://localhost/...`: the pictures shown in the window.
+pub fn pictures<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let app = context.app_handle().clone();
+    std::thread::spawn(move || {
+        let path = request.uri().path().trim_start_matches('/');
+        let answer = match picture(path, &app.state::<Session>()) {
+            Ok((kind, data)) => Response::builder().header(header::CONTENT_TYPE, kind).body(data),
+            Err(problem) => Response::builder().status(404).body(problem.to_string().into_bytes()),
+        };
+        if let Ok(answer) = answer {
+            responder.respond(answer);
+        }
+    });
+}

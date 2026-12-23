@@ -1,0 +1,175 @@
+{
+  "settings": {
+    "title": "Settings",
+    "description": "Customize the app.",
+    "language": "Language",
+    "theme": "Theme"
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "appUpdate": {
+    "title": "Updates",
+    "version": "Version {{version}}",
+    "portable": "portable",
+    "portableData": "Settings and data are stored next to the program: {{dir}}",
+    "atStart": "Check for a new version at start",
+    "privacy": "Only reads the version file of the app's GitHub releases. Nothing is sent.",
+    "checkNow": "Check now",
+    "upToDate": "You have the newest version.",
+    "found": "Version {{version}} is available.",
+    "available": "{{app}} {{version}} is available (you have {{current}}).",
+    "notes": "What's new",
+    "install": "Install and restart",
+    "download": "Download",
+    "installing": "Installing…",
+    "downloading": "Downloading… {{percent}} %",
+    "later": "Later",
+    "checkFailed": "Could not check for updates: no internet connection, or the newest release has no update information.",
+    "installFailed": "The update could not be installed. Try again, or download it from the release page."
+  },
+  "crash": {
+    "title": "Something went wrong",
+    "text": "Part of the window crashed. Reloading usually fixes it.",
+    "reload": "Reload"
+  },
+  "tabs": {
+    "add": "Add a picture",
+    "characters": "Characters"
+  },
+  "project": {
+    "folder": "Wallpaper project",
+    "choose": "Choose folder…",
+    "none": "Where is the wallpaper project?",
+    "noneText": "Choose the folder that contains \"characters\", \"inbox\" and \"wallpaper\". It is found on its own if the program is inside that folder."
+  },
+  "confirm": {
+    "cancel": "Cancel"
+  },
+  "close": {
+    "title": "Close the program?",
+    "adding": "The picture you are adding is not in the wallpaper yet.",
+    "editing": "Your changes to this character are not saved yet.",
+    "action": "Close anyway"
+  },
+  "screen": {
+    "clock": "Date / Time",
+    "media": "Media display"
+  },
+  "place": {
+    "hint": "Drag the character to move it, mouse wheel for the size.",
+    "smaller": "Smaller",
+    "bigger": "Bigger",
+    "center": "Center",
+    "reset": "Reset",
+    "grid": "Grid, snaps to the middle",
+    "squares": "Squares"
+  },
+  "size": {
+    "full": "Whole body visible",
+    "legs": "Legs run out of the bottom of the picture",
+    "fill": "Close-up that fills the screen (arms cut off)"
+  },
+  "background": {
+    "clear": "Background: transparent.",
+    "green": "Background: dark green.",
+    "flat": "Background: one plain color. Parts of the character in the same color may disappear, so check the result.",
+    "busy": "The background is not one plain color, so it cannot be removed. A painted gray checkerboard also ends up here."
+  },
+  "add": {
+    "empty": "The inbox is empty. Drop pictures here, or put them into the inbox folder.",
+    "openInbox": "Open the inbox",
+    "pictures": "Pictures",
+    "noPicture": "No picture",
+    "stepPicture": "Picture from the inbox",
+    "otherFile": "Other file…",
+    "stepNames": "What is it?",
+    "character": "Character",
+    "pose": "Pose",
+    "version": "Version",
+    "namesHint": "Same pose, but mouth closed or other clothes? Pick the existing pose and type a new version, for example \"Mouth closed\".",
+    "nameInList": "Name in Wallpaper Engine: {{name}}",
+    "stepCigarette": "Cigarette",
+    "cigaretteHint": "Zoom in and click the burning tip. The smoke starts there.",
+    "noCigarette": "No cigarette in this picture",
+    "stepSize": "Size on the screen",
+    "stepCheck": "Check and adjust",
+    "opening": "Opening the picture…",
+    "cutting": "Enlarging and cutting out, about 15 seconds…",
+    "cuttingAgain": "Cutting out again…",
+    "adding": "Adding to the wallpaper…",
+    "check": "Look for leftovers and missing parts. A few small ones: \"Clean up by hand\" above the picture. Many: move the slider.",
+    "added": "Added \"{{name}}\". To see it in Wallpaper Engine, click another wallpaper and then this one again.",
+    "cut": "Cut out",
+    "back": "Back",
+    "accept": "Add to the wallpaper"
+  },
+  "characters": {
+    "name": "Name in Wallpaper Engine",
+    "position": "Position and size",
+    "cigarette": "Cigarette setting",
+    "noCigarette": "No effect, there is no cigarette in the picture.",
+    "switchable": "Hides the cigarette and the smoke.",
+    "smokeOnly": "Hides only the smoke, the cigarette is part of the picture.",
+    "save": "Save changes",
+    "saved": "Saved. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
+    "folder": "Open its folder",
+    "remove": "Remove from the wallpaper",
+    "removeTitle": "Remove \"{{name}}\"?",
+    "removeText": "It disappears from the wallpaper. Its pictures are kept in characters\\_removed.",
+    "removed": "Removed \"{{name}}\". If it is the one you were using, pick another one under Character in Wallpaper Engine.",
+    "discardTitle": "Discard the changes?",
+    "discardText": "The changes to \"{{name}}\" are not saved yet.",
+    "discard": "Discard",
+    "edit": "Edit the picture",
+    "editHint": "Clean up leftovers, bring missing parts back, or move the smoke.",
+    "stopEdit": "Stop editing",
+    "opening": "Opening the picture…",
+    "cutting": "Cutting out again…",
+    "saving": "Saving…",
+    "editing": "Pick above the picture what you want to do. Nothing changes until you save.",
+    "recutHint": "The slider cuts the picture out again from the original. Corrections made in earlier edits are lost, the lines drawn now stay.",
+    "tipHint": "Click the burning tip. The smoke starts there."
+  },
+  "problems": {
+    "unexpected": "Something unexpected went wrong. {{detail}}",
+    "file": "A file could not be read or written. {{detail}}",
+    "noProject": "No wallpaper project is open.",
+    "notAProject": "This is not the wallpaper project. Choose the folder that contains \"characters\" and \"wallpaper\".",
+    "notThisWallpaper": "The wallpaper in {{detail}} has no \"Character\" setting.",
+    "noPicture": "No picture is open.",
+    "gone": "\"{{detail}}\" does not exist anymore.",
+    "notAPicture": "\"{{detail}}\" is not a PNG, JPG or WebP picture.",
+    "nameTaken": "The inbox already has a file called \"{{detail}}\".",
+    "namesMissing": "Fill in the character, the pose and the version first.",
+    "versionExists": "This pose already has the version \"{{detail}}\". Type another version name.",
+    "tipMissing": "Click the tip of the cigarette first, or tick \"No cigarette in this picture\".",
+    "noLayer": "\"{{detail}}\" has no layer in the wallpaper. It was probably removed in the Wallpaper Engine editor.",
+    "lastPicture": "This is the only picture in the wallpaper, so it cannot be removed.",
+    "busyBackground": "The background is not one plain color, so it cannot be removed. Ask the AI for a plain dark green background, RGB(22, 33, 29).",
+    "nothingLeft": "Nothing is left after removing the background. Move the slider to the left.",
+    "noEsrgan": "Real-ESRGAN is missing, so pictures cannot be added. Download the Windows zip from https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0 and unpack it to C:\\Tools\\RealESRGAN.",
+    "esrganFailed": "Real-ESRGAN could not enlarge the picture. {{detail}}",
+    "noOriginal": "The original picture of \"{{detail}}\" is missing in its folder (steps), so it cannot be edited."
+  },
+  "tools": {
+    "place": "Place on screen",
+    "clean": "Clean up by hand",
+    "tip": "Cigarette tip",
+    "erase": "Erase",
+    "restore": "Bring back",
+    "brush": "Brush",
+    "undo": "Undo",
+    "zoomHint": "Wheel: zoom, right button: move",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Show everything",
+    "checkColor": "Yellow background, to spot leftovers",
+    "strength": "Remove background",
+    "less": "less",
+    "more": "more",
+    "shadow": "Remove shadows on the floor"
+  }
+}

@@ -1,0 +1,132 @@
+# Wallpaper Scene Editor
+A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://www.wallpaperengine.io/) without the Wallpaper Engine editor. English and Turkish. Not made by or connected with Wallpaper Engine.
+
+**Early version.** So far it does one thing: it manages wallpapers with selectable characters. Editing other parts of a wallpaper, such as the clock or the media display, is planned.
+
+- [What it can do](#what-it-can-do)
+- [Which wallpapers work](#which-wallpapers-work)
+- [Getting it](#getting-it)
+- [Adding a picture](#adding-a-picture)
+- [Changing existing characters](#changing-existing-characters)
+- [Good pictures](#good-pictures)
+- [For developers](#for-developers)
+
+## What it can do
+- Remove the background of a picture and add it to the wallpaper as a new character, pose or version
+- Clean up a cutout by hand with a brush
+- Move and resize characters on a small copy of the screen, with a grid that snaps to the middle
+- Let cigarette smoke start at the right place
+- Rename and remove characters
+
+Before every change `scene.json` and `project.json` are copied to `backups`. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
+
+## Which wallpapers work
+Only a project that is already set up like this:
+```
+my-wallpaper/
+  wallpaper/      the Scene project: project.json, scene.json, materials, models
+  characters/     can be empty at first; the program keeps every picture with its steps here
+  inbox/          put new pictures here
+  backups/        made by the program
+```
+- The scene is 1920x1080.
+- `project.json` has a combo property called `character`. Each of its values shows one image layer.
+- Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
+
+The program cannot prepare another wallpaper for this yet. Video, web and application wallpapers do not work.
+
+Wallpaper Engine prepares textures only for projects inside its own `projects\myprojects` folder, so `wallpaper` has to be in there, or be linked from there with a junction.
+
+## Getting it
+Download it from the [releases](https://github.com/keremketenci/wallpaper-scene-editor/releases):
+- `...-setup.exe` installs it and can update itself.
+- `...-portable.zip` runs without installing and keeps its settings in a `data` folder next to it. It tells you about new versions.
+
+Windows may warn about an unknown publisher, because the program has no paid certificate.
+
+Adding pictures also needs [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) (the Windows zip, unpacked to `C:\Tools\RealESRGAN`) and a graphics card with Vulkan.
+
+At the first start, choose the folder of the wallpaper project. It is remembered.
+
+## Adding a picture
+1. Drop the picture onto the window, or put it into the `inbox` folder.
+2. Say what it is:
+
+   | Field | Meaning | Example |
+   |---|---|---|
+   | Character | Who it is | `Alice` |
+   | Pose | How the character stands or sits | `Sitting` |
+   | Version | What is different from other pictures of the same pose | `Original`, `Mouth closed`, `Red dress` |
+
+   A new version with the same proportions is placed on exactly the same spot, so the character does not jump when you switch.
+3. Zoom in with the mouse wheel and click the burning tip of the cigarette, or tick **No cigarette in this picture**. The right mouse button moves the view.
+4. Check the size. It is guessed from the picture.
+5. Press **Cut out** (about 15 seconds). You see the wallpaper the way it will look.
+6. Check and adjust:
+   - Drag the character to move it, use the mouse wheel for the size.
+   - **Yellow background** shows leftovers of the old background.
+   - Many leftovers: move **Remove background** to the right. Holes in the character: to the left.
+   - **Remove shadows on the floor** clears the dark shadow under the character. Untick it if it takes away black clothes or hair.
+   - A few small leftovers or holes: **Clean up by hand**, with **Erase** and **Bring back**. Ctrl+Z takes back the last stroke.
+7. Press **Add to the wallpaper**. In Wallpaper Engine, click another wallpaper and then this one again.
+
+## Changing existing characters
+On the page **Characters**:
+- **Move or resize**: drag the character or use the mouse wheel. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
+- **Rename**: change **Name in Wallpaper Engine**. Folder names stay the same.
+- **Edit the picture**: clean up by hand, cut it out again, or move the tip of the cigarette. The files from before are kept in `characters/_removed`.
+- **Remove**: the files are moved to `characters/_removed`.
+
+Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
+
+## Good pictures
+| Background | Result |
+|---|---|
+| Really transparent (PNG) | Best |
+| Flat dark green, RGB(22, 33, 29) | Very good. Avoid dark green clothes |
+| Another flat color | Works if the character does not contain that color |
+| Floor or other objects | Leftovers are likely |
+| Scenery, or a painted gray checkerboard | Does not work |
+
+Nothing should be cut off at the top, left or right. Use the highest resolution you can get.
+
+## For developers
+Made with Tauri 2: a Rust backend and a React/TypeScript window, started from my [tauri-react-ts template](https://github.com/keremketenci/project-templates).
+
+Needs Node.js, Rust (`rustup`) and the Microsoft C++ Build Tools.
+```bash
+npm install          # once
+npm run tauri dev    # starts it from the source, changes appear at once
+npm run app          # builds the portable program into "portable"
+
+cd src-tauri
+cargo test
+cargo clippy --all-targets
+```
+
+| Path | What it does |
+|---|---|
+| `src-tauri/src/cutout.rs` | Finds and removes the background, brush lines, automatic position |
+| `src-tauri/src/mask.rs` | Black and white masks used for that |
+| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
+| `src-tauri/src/commands.rs` | What the window can ask for, and the pictures shown in it |
+| `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (smoke, cigarette) |
+| `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
+| `src/components/AddPicture.tsx`, `Characters.tsx` | The two pages |
+| `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
+| `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
+| `src/lib/backend.ts` | Types and calls of the backend |
+| `src/i18n/locales/` | Texts in English and Turkish, keep the keys identical |
+| `src/shadcn/` | Made by the shadcn CLI |
+
+- The program finds the project by itself if it is somewhere inside its folder. Otherwise it asks once.
+- Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
+- Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
+
+### Updates
+The app reads `latest.json` of the newest published release. Update files are signed: the public key is in `src-tauri/tauri.conf.json`, the private one is the repository secret `TAURI_SIGNING_PRIVATE_KEY` and never in the repository. It must not be replaced, installed copies reject updates signed with another key.
+
+### Releasing
+1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and build once so the lock files follow.
+2. Commit, then push a tag such as `v1.0.0`. `.github/workflows/release.yml` builds the installer and the portable zip into a draft release.
+3. Check the draft on GitHub and publish it.

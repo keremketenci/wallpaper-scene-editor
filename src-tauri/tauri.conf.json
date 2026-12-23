@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wallpaper Scene Editor",
+  "version": "1.0.0",
+  "identifier": "com.keremketenci.wallpapersceneeditor",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Wallpaper Scene Editor",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 1080,
+        "minHeight": 700
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "publisher": "Kerem Ketenci",
+    "copyright": "Copyright © 2026 Kerem Ketenci",
+    "shortDescription": "Edits Scene wallpapers of Wallpaper Engine",
+    "longDescription": "Adds, edits, moves and removes the characters of a Scene wallpaper for Wallpaper Engine."
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg3Mjg4QkNFNjYyNkIzQkQKUldTOXN5Wm16b3NvaDZ3M0pJUTEwZ2RabkNzY1hZZVJpMmVTUEtYS0ZuWEg1bkswSXRuMFNuVVAK",
+      "endpoints": [
+        "https://github.com/keremketenci/wallpaper-scene-editor/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

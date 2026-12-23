@@ -1,0 +1,121 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { TFunction } from "i18next";
+
+// Mirrors the types in src-tauri/src/commands.rs, cutout.rs and project.rs
+
+export type Size = "full" | "legs" | "fill";
+export type Background = "clear" | "green" | "flat" | "busy";
+export type Point = [number, number];
+
+/** Centre of a picture on the 1920x1080 screen (y points up) and its scale. */
+export interface Place {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+export interface Item {
+  key: string;
+  label: string;
+  character: string;
+  pose: string;
+  version: string;
+}
+
+export interface Overview {
+  root: string;
+  canEnlarge: boolean;
+  background: [number, number, number];
+  inbox: string[];
+  versions: Item[];
+}
+
+export interface Picture {
+  width: number;
+  height: number;
+  background: Background;
+  limit: number;
+  size: Size;
+}
+
+export interface Cut {
+  width: number;
+  height: number;
+  crop: [number, number, number, number];
+  factor: number;
+  center: number;
+}
+
+export interface Details {
+  width: number;
+  height: number;
+  center: number;
+  place: Place;
+  smoke: boolean;
+  switchable: boolean;
+}
+
+/** The picture of a version that is being edited; its crop stays as it is. */
+export interface Editing extends Cut {
+  background: Background;
+  limit: number;
+  /** In pixels of the finished picture. */
+  tip: Point | null;
+}
+
+/** A brush line, in pixels of the original picture. */
+export interface Stroke {
+  erase: boolean;
+  radius: number;
+  points: Point[];
+}
+
+export interface Names {
+  character: string;
+  pose: string;
+  version: string;
+}
+
+export const backend = {
+  openProject: (folder: string | null, chosen: boolean) =>
+    invoke<string | null>("open_project", { folder, chosen }),
+  overview: () => invoke<Overview>("overview"),
+  importPicture: (path: string) => invoke<string>("import_picture", { path }),
+  openPicture: (name: string) => invoke<Picture>("open_picture", { name }),
+  cut: (size: Size, limit: number, shadow: boolean) => invoke<Cut>("cut", { size, limit, shadow }),
+  suggestPlace: (character: string, pose: string, size: Size) =>
+    invoke<Place>("suggest_place", { character, pose, size }),
+  addVersion: (names: Names, tip: Point | null, strokes: Stroke[], place: Place) =>
+    invoke<string>("add_version", { names, tip, strokes, place }),
+  versionDetails: (key: string) => invoke<Details>("version_details", { key }),
+  changeVersion: (key: string, label: string | null, place: Place | null) =>
+    invoke<void>("change_version", { key, label, place }),
+  editVersion: (key: string) => invoke<Editing>("edit_version", { key }),
+  recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
+  saveEdit: (key: string, strokes: Stroke[], tip: Point | null) =>
+    invoke<void>("save_edit", { key, strokes, tip }),
+  removeVersion: (key: string) => invoke<void>("remove_version", { key }),
+  showFolder: (key: string | null) => invoke<void>("show_folder", { key }),
+};
+
+/**
+ * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
+ * small/<key>.
+ */
+export function pictureUrl(path: string, revision?: number): string {
+  return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);
+}
+
+export async function loadImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return image;
+}
+
+/** Text for an error of the backend (`Problem`) or anything else that was thrown. */
+export function problemText(error: unknown, t: TFunction): string {
+  const problem = error as { code?: string; detail?: string } | null;
+  const detail = problem?.detail ?? String(error);
+  return t([`problems.${problem?.code}`, "problems.unexpected"], { detail });
+}
