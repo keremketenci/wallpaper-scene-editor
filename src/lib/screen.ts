@@ -1,4 +1,4 @@
-import type { Place } from "@/lib/backend";
+import type { Extra, Place } from "@/lib/backend";
 
 export const SCREEN_W = 1920;
 export const SCREEN_H = 1080;
@@ -11,7 +11,7 @@ export function cssColor([r, g, b]: [number, number, number]): string {
 }
 
 /** Where the clock and the media display are if they were never dragged: x, y, width, height. */
-export const FURNITURE: { name: "clock" | "media"; box: [number, number, number, number] }[] = [
+export const FURNITURE: { name: Extra; box: [number, number, number, number] }[] = [
   { name: "clock", box: [95, 480, 535, 105] },
   { name: "media", box: [1535, 915, 320, 90] },
 ];

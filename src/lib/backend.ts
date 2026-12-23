@@ -22,8 +22,27 @@ export interface Item {
   version: string;
 }
 
+/** A wallpaper in the list. */
+export interface Wallpaper {
+  /** Name of its folder. */
+  name: string;
+  title: string;
+  pictures: number;
+  background: [number, number, number];
+  /** Shows up in Wallpaper Engine; null if that is not installed. */
+  linked: boolean | null;
+}
+
+export type Extra = "clock" | "media";
+
+/** The wallpaper that is open. */
 export interface Overview {
   root: string;
+  title: string;
+  /** The scene has cigarette smoke. */
+  smoke: boolean;
+  /** Other things on the screen. */
+  extras: Extra[];
   canEnlarge: boolean;
   background: [number, number, number];
   inbox: string[];
@@ -77,8 +96,13 @@ export interface Names {
 }
 
 export const backend = {
-  openProject: (folder: string | null, chosen: boolean) =>
-    invoke<string | null>("open_project", { folder, chosen }),
+  openLibrary: (folder: string | null, chosen: boolean) =>
+    invoke<{ library: string; project: string | null } | null>("open_library", { folder, chosen }),
+  wallpapers: () => invoke<Wallpaper[]>("wallpapers"),
+  createWallpaper: (title: string, from: string | null) => invoke<string>("create_wallpaper", { title, from }),
+  linkWallpaper: (name: string) => invoke<void>("link_wallpaper", { name }),
+  openWallpaper: (name: string) => invoke<void>("open_wallpaper", { name }),
+  closeWallpaper: () => invoke<void>("close_wallpaper"),
   overview: () => invoke<Overview>("overview"),
   importPicture: (path: string) => invoke<string>("import_picture", { path }),
   openPicture: (name: string) => invoke<Picture>("open_picture", { name }),
@@ -100,7 +124,7 @@ export const backend = {
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>.
+ * small/<key>, wallpaper/<name>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);

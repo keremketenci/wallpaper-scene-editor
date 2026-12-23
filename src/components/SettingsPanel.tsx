@@ -85,14 +85,14 @@ export function SettingsPanel() {
   );
 }
 
-/** The wallpaper project the app works on. */
+/** The folder with the wallpapers. */
 function ProjectFolder() {
   const { t } = useTranslation();
-  const { overview, chooseFolder } = useProject();
+  const { library, chooseFolder } = useProject();
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-medium">{t("project.folder")}</h3>
-      {overview && <p className="text-xs break-all text-muted-foreground select-text">{overview.root}</p>}
+      {library && <p className="text-xs break-all text-muted-foreground select-text">{library}</p>}
       <Button variant="outline" className="h-11" onClick={() => void chooseFolder()}>
         {t("project.choose")}
       </Button>

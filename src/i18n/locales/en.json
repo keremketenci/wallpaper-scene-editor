@@ -40,10 +40,30 @@
     "characters": "Characters"
   },
   "project": {
-    "folder": "Wallpaper project",
+    "folder": "Folder with the wallpapers",
     "choose": "Choose folder…",
-    "none": "Where is the wallpaper project?",
-    "noneText": "Choose the folder that contains \"characters\", \"inbox\" and \"wallpaper\". It is found on its own if the program is inside that folder."
+    "other": "Other folder…",
+    "none": "Where are your wallpapers?",
+    "noneText": "Choose the folder that contains your wallpapers, each in its own folder. An empty folder is fine too, you can make the first wallpaper in it."
+  },
+  "wallpapers": {
+    "title": "My wallpapers",
+    "new": "New wallpaper",
+    "empty": "There is no wallpaper in this folder that can be edited here. Make a new one, or choose another folder.",
+    "pictures_zero": "No characters yet",
+    "pictures_one": "{{count}} character picture",
+    "pictures_other": "{{count}} character pictures",
+    "notLinked": "Not in Wallpaper Engine",
+    "link": "Add it",
+    "linked": "\"{{name}}\" is now in Wallpaper Engine, under Installed. If you do not see it, restart Wallpaper Engine.",
+    "newText": "It gets its own folder and also shows up in Wallpaper Engine, under Installed.",
+    "name": "Name",
+    "start": "Start with",
+    "fromNothing": "Nothing, only a background color",
+    "fromNothingHint": "You add the characters afterwards.",
+    "copyOf": "\"{{name}}\" without its characters",
+    "copyHint": "Copies everything else, for example the clock, the media display and the settings. The other wallpaper does not change.",
+    "create": "Create"
   },
   "confirm": {
     "cancel": "Cancel"
@@ -52,7 +72,9 @@
     "title": "Close the program?",
     "adding": "The picture you are adding is not in the wallpaper yet.",
     "editing": "Your changes to this character are not saved yet.",
-    "action": "Close anyway"
+    "action": "Close anyway",
+    "wallpaper": "Leave this wallpaper?",
+    "leave": "Leave anyway"
   },
   "screen": {
     "clock": "Date / Time",
@@ -131,13 +153,14 @@
     "saving": "Saving…",
     "editing": "Pick above the picture what you want to do. Nothing changes until you save.",
     "recutHint": "The slider cuts the picture out again from the original. Corrections made in earlier edits are lost, the lines drawn now stay.",
-    "tipHint": "Click the burning tip. The smoke starts there."
+    "tipHint": "Click the burning tip. The smoke starts there.",
+    "none": "There are no characters yet. Add the first one with \"Add a picture\"."
   },
   "problems": {
     "unexpected": "Something unexpected went wrong. {{detail}}",
     "file": "A file could not be read or written. {{detail}}",
-    "noProject": "No wallpaper project is open.",
-    "notAProject": "This is not the wallpaper project. Choose the folder that contains \"characters\" and \"wallpaper\".",
+    "noProject": "No wallpaper is open.",
+    "notAProject": "This is a wallpaper that cannot be edited here. Choose a folder with wallpapers made with this program, or an empty one.",
     "notThisWallpaper": "The wallpaper in {{detail}} has no \"Character\" setting.",
     "noPicture": "No picture is open.",
     "gone": "\"{{detail}}\" does not exist anymore.",
@@ -152,7 +175,10 @@
     "nothingLeft": "Nothing is left after removing the background. Move the slider to the left.",
     "noEsrgan": "Real-ESRGAN is missing, so pictures cannot be added. Download the Windows zip from https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0 and unpack it to C:\\Tools\\RealESRGAN.",
     "esrganFailed": "Real-ESRGAN could not enlarge the picture. {{detail}}",
-    "noOriginal": "The original picture of \"{{detail}}\" is missing in its folder (steps), so it cannot be edited."
+    "noOriginal": "The original picture of \"{{detail}}\" is missing in its folder (steps), so it cannot be edited.",
+    "wallpaperName": "Type a name with letters from A to Z or digits.",
+    "wallpaperExists": "There is already a folder called \"{{detail}}\". Type another name.",
+    "linkFailed": "The wallpaper could not be added to Wallpaper Engine. {{detail}}"
   },
   "tools": {
     "place": "Place on screen",

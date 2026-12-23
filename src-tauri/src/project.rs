@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use image::{GrayImage, RgbImage, RgbaImage};
+use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -24,6 +24,10 @@ const HIDDEN: i64 = -5000;
 const BACKUPS: usize = 30;
 const SMOKE_JS: &str = include_str!("scripts/smoke_position.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_visible.js");
+const EMPTY_SCENE: &str = include_str!("templates/scene.json");
+const EMPTY_PROJECT: &str = include_str!("templates/project.json");
+/// Size of the small picture of the whole screen.
+const SMALL: (u32, u32) = (480, 270);
 pub const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
 /// Centre of a picture on the 1920x1080 scene (y points up) and its scale.
@@ -149,7 +153,7 @@ pub fn auto_label(character: &str, pose: &str, version: &str) -> String {
     label
 }
 
-fn read(path: &Path) -> Result<Value> {
+pub(crate) fn read(path: &Path) -> Result<Value> {
     let text = fs::read_to_string(path).at(path)?;
     serde_json::from_str(text.trim_start_matches('\u{feff}')).at(path)
 }
@@ -208,7 +212,7 @@ fn now(format: &str) -> String {
     chrono::Local::now().format(format).to_string()
 }
 
-fn subfolders(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
+pub(crate) fn subfolders(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder).at(folder)? {
         let entry = entry.at(folder)?;
@@ -222,6 +226,28 @@ fn subfolders(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
 
 fn exists_or(path: &Path, remove: fn(&Path) -> std::io::Result<()>) -> Result<()> {
     if path.exists() { remove(path).at(path) } else { Ok(()) }
+}
+
+/// Copies a folder; `keep` decides by the path below it.
+fn copy_folder(from: &Path, to: &Path, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
+    fn copy(from: &Path, to: &Path, below: &Path, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
+        fs::create_dir_all(to).at(to)?;
+        for entry in fs::read_dir(from).at(from)? {
+            let entry = entry.at(from)?;
+            let (path, name) = (entry.path(), entry.file_name());
+            let below = below.join(&name);
+            if !keep(&below) {
+                continue;
+            }
+            if path.is_dir() {
+                copy(&path, &to.join(name), &below, keep)?;
+            } else {
+                fs::copy(&path, to.join(name)).at(&path)?;
+            }
+        }
+        Ok(())
+    }
+    copy(from, to, Path::new(""), keep)
 }
 
 /// Removes empty folders upwards, but never `stop` itself.
@@ -254,6 +280,12 @@ pub struct NewVersion<'a> {
 fn put(layer: &mut Value, (x, y): (f64, f64), scale: f64) {
     layer["origin"] = format!("{x:.5} {y:.5} 0.00000").into();
     layer["scale"] = format!("{scale:.5} {scale:.5} {scale:.5}").into();
+}
+
+/// The layer of a picture or its cigarette.
+fn is_character(layer: &Value) -> bool {
+    layer["visible"]["user"]["name"] == PROP
+        || layer["image"].as_str().is_some_and(|i| i.starts_with("models/characters/"))
 }
 
 /// The smoke layer: its index, its positions per "Character" value and its own origin.
@@ -342,8 +374,8 @@ impl Wallpaper {
         Ok(())
     }
 
-    /// Adds an image layer right after the layer `after`.
-    fn new_layer(&mut self, asset: &str, size: [f64; 2], visible: Value, after: usize) {
+    /// Adds an image layer in front of the first `behind` layers.
+    fn new_layer(&mut self, asset: &str, size: [f64; 2], visible: Value, behind: usize) {
         let id = self.objects().iter().filter_map(|o| o["id"].as_u64()).max().unwrap_or(0) + 1;
         let name = asset.split_once('/').map_or(asset, |(_, name)| name);
         let layer = json!({
@@ -351,11 +383,26 @@ impl Wallpaper {
             "origin": "0.00000 0.00000 0.00000", "scale": "1.00000 1.00000 1.00000",
             "size": format!("{:.5} {:.5}", size[0], size[1]), "visible": visible,
         });
-        self.objects_mut().insert(after + 1, layer);
+        self.objects_mut().insert(behind, layer);
     }
-    fn last_picture(&self) -> usize {
-        let picture = |o: &Value| o["image"].as_str().is_some_and(|i| i.starts_with("models/characters/"));
-        self.objects().iter().rposition(picture).unwrap_or(self.objects().len() - 1)
+    /// Number of layers behind a new picture: all up to the last character. Without any character
+    /// only the images at the very back, so that it does not cover a clock.
+    fn behind_new(&self) -> usize {
+        let last = self.objects().iter().rposition(is_character);
+        last.map_or_else(|| self.objects().iter().take_while(|o| o["image"].is_string()).count(), |i| i + 1)
+    }
+
+    /// Takes out everything that belongs to characters.
+    fn clear(&mut self) {
+        self.objects_mut().retain(|o| !is_character(o));
+        for value in self.smoke().into_iter().flat_map(|(_, all, _)| all.into_iter().map(|(k, _)| k)) {
+            self.set_smoke(&value, None);
+        }
+        // No smoke while there is no character
+        self.set_smoke("", Some(json!([0, HIDDEN])));
+        let prop = &mut self.project["general"]["properties"][PROP];
+        prop["options"] = json!([]);
+        prop["value"] = "".into();
     }
 
     /// Refreshes the "Character" list: names from info.json, sorted by character and pose.
@@ -373,6 +420,17 @@ impl Wallpaper {
     }
 }
 
+fn small(v: &Version, place: Place) -> Result<RgbaImage> {
+    let k = f64::from(SMALL.0) / 1920.0;
+    let picture = DynamicImage::from(cutout::open(&v.picture())?);
+    let [w, h] = v.info.size.map(|n| (f64::from(n) * place.scale * k).round().max(1.0));
+    let picture = picture.resize_exact(w as u32, h as u32, image::imageops::FilterType::Triangle);
+    let mut screen = RgbaImage::new(SMALL.0, SMALL.1);
+    let corner = [place.x * k - w / 2.0, (1080.0 - place.y) * k - h / 2.0].map(|n| n.round() as i64);
+    image::imageops::overlay(&mut screen, &picture, corner[0], corner[1]);
+    Ok(screen)
+}
+
 #[derive(Debug, Clone)]
 pub struct Project {
     pub root: PathBuf,
@@ -384,13 +442,62 @@ impl Project {
         let p = Self { root: root.to_owned() };
         (p.scene().is_file() && p.settings().is_file() && p.characters().is_dir()).then_some(p)
     }
+    /// Makes a new project in a folder that does not exist yet, see `library::create`.
+    pub(crate) fn create(root: &Path, title: &str, from: Option<&Project>) -> Result<()> {
+        let p = Self { root: root.to_owned() };
+        for folder in [p.characters(), p.inbox(), p.wallpaper()] {
+            fs::create_dir_all(&folder).at(&folder)?;
+        }
+        let mut w = match from {
+            Some(from) => {
+                let preview = read(&from.settings())?["preview"].as_str().map(PathBuf::from);
+                let characters = ["materials", "models"].map(|f| Path::new(f).join("characters"));
+                let keep = |path: &Path| !characters.iter().chain(&preview).any(|p| p == path);
+                copy_folder(&from.wallpaper(), &p.wallpaper(), &keep)?;
+                from.load()?
+            }
+            None => Wallpaper { scene: serde_json::from_str(EMPTY_SCENE)?, project: serde_json::from_str(EMPTY_PROJECT)? },
+        };
+        w.clear();
+        w.project["title"] = title.into();
+        if let Some(settings) = w.project.as_object_mut() {
+            // A copy is not the published wallpaper, and it gets its own preview
+            for key in ["preview", "workshopid", "workshopurl"] {
+                settings.shift_remove(key);
+            }
+        }
+        write(&p.scene(), &w.scene)?;
+        write(&p.settings(), &w.project)
+    }
+    /// Name of the wallpaper in Wallpaper Engine.
+    pub fn title(&self) -> String {
+        let title = || Some(read(&self.settings()).ok()?["title"].as_str()?.to_owned());
+        title().unwrap_or_else(|| self.root.file_name().unwrap_or_default().to_string_lossy().into_owned())
+    }
+    /// What the scene has besides characters: a smoke layer, and "clock" and "media".
+    pub fn extras(&self) -> Result<(bool, Vec<&'static str>)> {
+        let w = self.load()?;
+        let properties = &w.project["general"]["properties"];
+        let shown = [("clock", "datetime"), ("media", "mediadisplay")];
+        let shown = shown.into_iter().filter(|(_, p)| properties[p].is_object()).map(|(name, _)| name).collect();
+        Ok((w.smoke().is_some(), shown))
+    }
+    /// Small picture of the screen with the character that is chosen at first, without background.
+    pub fn small(&self) -> Result<RgbaImage> {
+        let w = self.load()?;
+        let versions = self.versions()?;
+        let chosen = &w.project["general"]["properties"][PROP]["value"];
+        let v = versions.iter().find(|v| *chosen == v.value()).or(versions.first());
+        let v = v.ok_or_else(|| Problem::new("noPicture", ""))?;
+        small(v, w.place_of(v)?)
+    }
     pub fn inbox(&self) -> PathBuf {
         self.root.join("inbox")
     }
     fn characters(&self) -> PathBuf {
         self.root.join("characters")
     }
-    fn wallpaper(&self) -> PathBuf {
+    pub fn wallpaper(&self) -> PathBuf {
         self.root.join("wallpaper")
     }
     fn scene(&self) -> PathBuf {
@@ -524,15 +631,15 @@ impl Project {
         self.put_asset(&v.asset(), &picture)?;
         if place.is_none() {
             let visible = json!({ "user": { "condition": v.value(), "name": PROP }, "value": false });
-            w.new_layer(&v.asset(), v.info.size.map(f64::from), visible, w.last_picture());
+            w.new_layer(&v.asset(), v.info.size.map(f64::from), visible, w.behind_new());
         }
         if let Some([_, _, n]) = cigarette {
             let asset = v.asset() + "_cigarette";
             self.put_asset(&asset, &v.step("5_cigarette-only.png"))?;
             if w.cigarette_layer(v).is_none() {
                 let visible = json!({ "script": CIGARETTE_JS.replace("%s", &v.value()), "value": false });
-                let after = w.layer(v).unwrap_or_else(|| w.last_picture());
-                w.new_layer(&asset, [n, n], visible, after);
+                let behind = w.layer(v).map_or_else(|| w.behind_new(), |i| i + 1);
+                w.new_layer(&asset, [n, n], visible, behind);
             }
         }
         Ok((w, place))
@@ -581,6 +688,13 @@ impl Project {
             let (mut w, _) = self.put_pictures(&v)?;
             w.place(&v, new.place)?;
             w.list(&self.versions()?);
+            if w.project["preview"].is_null() {
+                let [r, g, b] = self.background();
+                let mut preview = RgbaImage::from_pixel(SMALL.0, SMALL.1, image::Rgba([r, g, b, 255]));
+                image::imageops::overlay(&mut preview, &small(&v, new.place)?, 0, 0);
+                DynamicImage::from(preview).into_rgb8().save(self.wallpaper().join("preview.jpg"))?;
+                w.project["preview"] = "preview.jpg".into();
+            }
             self.save(&w)
         };
         if let Err(problem) = store() {

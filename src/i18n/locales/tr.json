@@ -40,10 +40,30 @@
     "characters": "Karakterler"
   },
   "project": {
-    "folder": "Wallpaper projesi",
+    "folder": "Wallpaper'ların klasörü",
     "choose": "Klasör seç…",
-    "none": "Wallpaper projesi nerede?",
-    "noneText": "İçinde \"characters\", \"inbox\" ve \"wallpaper\" olan klasörü seç. Program o klasörün içindeyse kendisi bulur."
+    "other": "Başka klasör…",
+    "none": "Wallpaper'ların nerede?",
+    "noneText": "Wallpaper'larını içeren klasörü seç, her biri kendi klasöründe olmalı. Boş bir klasör de olur, ilk wallpaper'ı orada oluşturabilirsin."
+  },
+  "wallpapers": {
+    "title": "Wallpaper'larım",
+    "new": "Yeni wallpaper",
+    "empty": "Bu klasörde burada düzenlenebilen bir wallpaper yok. Yeni bir tane oluştur ya da başka bir klasör seç.",
+    "pictures_zero": "Henüz karakter yok",
+    "pictures_one": "{{count}} karakter görseli",
+    "pictures_other": "{{count}} karakter görseli",
+    "notLinked": "Wallpaper Engine'de yok",
+    "link": "Ekle",
+    "linked": "\"{{name}}\" artık Wallpaper Engine'de, Yüklü bölümünde. Göremezsen Wallpaper Engine'i yeniden başlat.",
+    "newText": "Kendi klasöründe oluşturulur ve Wallpaper Engine'de Yüklü bölümünde de görünür.",
+    "name": "Ad",
+    "start": "Başlangıç",
+    "fromNothing": "Boş, yalnızca arka plan rengi",
+    "fromNothingHint": "Karakterleri sonra eklersin.",
+    "copyOf": "\"{{name}}\", karakterleri olmadan",
+    "copyHint": "Saat, müzik kutusu ve ayarlar gibi geri kalan her şeyi kopyalar. Diğer wallpaper değişmez.",
+    "create": "Oluştur"
   },
   "confirm": {
     "cancel": "Vazgeç"
@@ -52,7 +72,9 @@
     "title": "Program kapatılsın mı?",
     "adding": "Eklediğin görsel henüz wallpaper'da değil.",
     "editing": "Bu karakterdeki değişikliklerin henüz kaydedilmedi.",
-    "action": "Yine de kapat"
+    "action": "Yine de kapat",
+    "wallpaper": "Bu wallpaper'dan çıkılsın mı?",
+    "leave": "Yine de çık"
   },
   "screen": {
     "clock": "Tarih / Saat",
@@ -131,13 +153,14 @@
     "saving": "Kaydediliyor…",
     "editing": "Ne yapmak istediğini görselin üstünden seç. Kaydedene kadar hiçbir şey değişmez.",
     "recutHint": "Kaydırıcı, görseli asıl halinden yeniden keser. Daha önceki düzenlemelerde yaptığın düzeltmeler kaybolur, şimdi çizdiklerin kalır.",
-    "tipHint": "Yanan ucuna tıkla. Duman oradan çıkar."
+    "tipHint": "Yanan ucuna tıkla. Duman oradan çıkar.",
+    "none": "Henüz karakter yok. İlkini \"Görsel ekle\" bölümünden ekle."
   },
   "problems": {
     "unexpected": "Beklenmeyen bir hata oldu. {{detail}}",
     "file": "Bir dosya okunamadı ya da yazılamadı. {{detail}}",
-    "noProject": "Açık bir wallpaper projesi yok.",
-    "notAProject": "Bu, wallpaper projesi değil. İçinde \"characters\" ve \"wallpaper\" olan klasörü seç.",
+    "noProject": "Açık bir wallpaper yok.",
+    "notAProject": "Bu wallpaper burada düzenlenemiyor. Bu programla yapılmış wallpaper'ların olduğu bir klasör ya da boş bir klasör seç.",
     "notThisWallpaper": "{{detail}} içindeki wallpaper'da \"Character\" ayarı yok.",
     "noPicture": "Açık bir görsel yok.",
     "gone": "\"{{detail}}\" artık yok.",
@@ -152,7 +175,10 @@
     "nothingLeft": "Arka plan silinince geriye bir şey kalmadı. Kaydırıcıyı sola çek.",
     "noEsrgan": "Real-ESRGAN eksik, bu yüzden görsel eklenemez. Windows zip dosyasını https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0 adresinden indir ve C:\\Tools\\RealESRGAN içine çıkar.",
     "esrganFailed": "Real-ESRGAN görseli büyütemedi. {{detail}}",
-    "noOriginal": "\"{{detail}}\" görselinin asıl hali klasöründe (steps) yok, bu yüzden düzenlenemiyor."
+    "noOriginal": "\"{{detail}}\" görselinin asıl hali klasöründe (steps) yok, bu yüzden düzenlenemiyor.",
+    "wallpaperName": "A'dan Z'ye harfler ya da rakamlar içeren bir ad yaz.",
+    "wallpaperExists": "\"{{detail}}\" adında bir klasör zaten var. Başka bir ad yaz.",
+    "linkFailed": "Wallpaper, Wallpaper Engine'e eklenemedi. {{detail}}"
   },
   "tools": {
     "place": "Ekrana yerleştir",

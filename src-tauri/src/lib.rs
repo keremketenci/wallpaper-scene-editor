@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod cutout;
+pub mod library;
 pub mod mask;
 mod portable;
 pub mod problem;
@@ -31,7 +32,12 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("pictures", commands::pictures)
         .invoke_handler(tauri::generate_handler![
             update::update_info,
-            commands::open_project,
+            commands::open_library,
+            commands::wallpapers,
+            commands::create_wallpaper,
+            commands::link_wallpaper,
+            commands::open_wallpaper,
+            commands::close_wallpaper,
             commands::overview,
             commands::import_picture,
             commands::open_picture,

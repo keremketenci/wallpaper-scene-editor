@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Place } from "@/lib/backend";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
 import { centered, FURNITURE, SCREEN_H, SCREEN_W, zoomed } from "@/lib/screen";
+import { useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
 
 interface ScreenPreviewProps {
@@ -28,6 +29,7 @@ export function ScreenPreview(props: ScreenPreviewProps) {
   const { image, width, height, center, place, background, onPlace } = props;
   const { t } = useTranslation();
   const { grid, gridColumns } = useSettings().settings;
+  const extras = useProject().overview?.extras ?? [];
   const canvas = useRef<HTMLCanvasElement>(null);
   const zoom = useRef(1);
   // Several mouse events can arrive before React renders again
@@ -94,6 +96,7 @@ export function ScreenPreview(props: ScreenPreviewProps) {
     context.textAlign = "center";
     context.textBaseline = "middle";
     for (const { name, box } of FURNITURE) {
+      if (!extras.includes(name)) continue;
       context.strokeRect(...box);
       context.fillText(t(`screen.${name}`), box[0] + box[2] / 2, box[1] + box[3] / 2);
     }

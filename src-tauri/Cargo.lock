@@ -4330,11 +4330,12 @@ dependencies = [
 
 [[package]]
 name = "wallpaper-scene-editor"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chrono",
  "fast_image_resize",
  "image",
+ "percent-encoding",
  "rayon",
  "serde",
  "serde_json",
@@ -4345,6 +4346,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "tempfile",
+ "windows-registry",
 ]
 
 [[package]]

@@ -74,6 +74,9 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
 
   const versions = overview?.versions ?? [];
   const inbox = overview?.inbox ?? [];
+  // Without smoke in the scene nobody has to be asked about the cigarette
+  const smoke = overview?.smoke ?? true;
+  const withoutTip = noCigarette || !smoke;
   const spelled = knownSpelling(names, versions);
   const complete = [spelled.character, spelled.pose, spelled.version].every((n) => slug(n) !== "");
   const usable = source !== null && source.info.background !== "busy";
@@ -211,7 +214,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
       ? "namesMissing"
       : versions.some((v) => v.key === key)
         ? "versionExists"
-        : !tip && !noCigarette
+        : !tip && !withoutTip
           ? "tipMissing"
           : null;
     if (problem) {
@@ -223,7 +226,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
     if (!place) return;
     let key: string | null = null;
     await run(t("add.adding"), async () => {
-      key = await backend.addVersion(spelled, noCigarette ? null : tip, brush.strokes, place);
+      key = await backend.addVersion(spelled, withoutTip ? null : tip, brush.strokes, place);
       drop();
       setSource(null);
       setNames({ ...spelled, pose: "", version: "Original" });
@@ -278,9 +281,9 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               width={source.info.width}
               height={source.info.height}
               background={CHECK_COLOR}
-              marker={tip && !noCigarette ? tip : null}
+              marker={tip && !withoutTip ? tip : null}
               onPress={([x, y]) => {
-                if (busy || x < 0 || y < 0 || x >= source.info.width || y >= source.info.height) return;
+                if (busy || !smoke || x < 0 || y < 0 || x >= source.info.width || y >= source.info.height) return;
                 setTip([x, y]);
                 setNoCigarette(false);
               }}
@@ -363,19 +366,21 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
             </p>
           </Step>
 
-          <Step number={3} title={t("add.stepCigarette")}>
-            <p className="text-xs text-muted-foreground">{t("add.cigaretteHint")}</p>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={noCigarette}
-                disabled={busy || result !== null}
-                onCheckedChange={(checked) => setNoCigarette(checked)}
-              />
-              {t("add.noCigarette")}
-            </label>
-          </Step>
+          {smoke && (
+            <Step number={3} title={t("add.stepCigarette")}>
+              <p className="text-xs text-muted-foreground">{t("add.cigaretteHint")}</p>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={noCigarette}
+                  disabled={busy || result !== null}
+                  onCheckedChange={(checked) => setNoCigarette(checked)}
+                />
+                {t("add.noCigarette")}
+              </label>
+            </Step>
+          )}
 
-          <Step number={4} title={t("add.stepSize")}>
+          <Step number={smoke ? 4 : 3} title={t("add.stepSize")}>
             <div className="grid gap-1" role="radiogroup" aria-label={t("add.stepSize")}>
               {SIZES.map((s) => (
                 <label key={s} className="flex items-center gap-2 text-sm">
@@ -397,7 +402,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
           </Step>
 
           {result && (
-            <Step number={5} title={t("add.stepCheck")}>
+            <Step number={smoke ? 5 : 4} title={t("add.stepCheck")}>
               <PlaceButtons
                 place={busy ? null : place}
                 width={result.cut.width}

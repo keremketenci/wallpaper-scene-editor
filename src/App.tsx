@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { FolderOpen, Loader2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowLeft, FolderOpen, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AddPicture } from "@/components/AddPicture";
 import { AppUpdateBanner, AppUpdateProvider } from "@/components/AppUpdate";
 import { Characters } from "@/components/Characters";
 import { ConfirmProvider } from "@/components/Confirm";
 import { SettingsPanel } from "@/components/SettingsPanel";
+import { Wallpapers } from "@/components/Wallpapers";
 import { ProjectProvider, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shadcn/ui/tabs";
@@ -23,48 +24,67 @@ export default function App() {
 }
 
 function Window() {
+  const { library, overview } = useProject();
+  if (overview) return <Editor key={overview.root} />;
+  return (
+    <div className="flex h-dvh flex-col select-none">
+      <Header />
+      <main className="min-h-0 flex-1">{library ? <Wallpapers /> : <NoFolder />}</main>
+    </div>
+  );
+}
+
+function Header({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
-  const { overview, error } = useProject();
+  return (
+    <>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4">
+        {children ?? <h1 className="font-medium">{t("wallpapers.title")}</h1>}
+        <SettingsPanel />
+      </header>
+      <AppUpdateBanner />
+    </>
+  );
+}
+
+/** One wallpaper. */
+function Editor() {
+  const { t } = useTranslation();
+  const { overview, error, closeWallpaper } = useProject();
   const [selected, setSelected] = useState<string | null>(null);
   const warning = error ?? (overview && !overview.canEnlarge ? t("problems.noEsrgan") : null);
 
   return (
     <Tabs defaultValue="add" className="h-dvh gap-0 select-none">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
-        {overview ? (
-          <TabsList>
-            <TabsTrigger value="add">{t("tabs.add")}</TabsTrigger>
-            <TabsTrigger value="characters">{t("tabs.characters")}</TabsTrigger>
-          </TabsList>
-        ) : (
-          <span />
-        )}
-        <SettingsPanel />
-      </header>
-      <AppUpdateBanner />
-      {overview && warning && (
+      <Header>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Button variant="ghost" onClick={() => void closeWallpaper()}>
+            <ArrowLeft /> {t("wallpapers.title")}
+          </Button>
+          <h1 className="truncate font-medium">{overview?.title}</h1>
+        </div>
+        <TabsList>
+          <TabsTrigger value="add">{t("tabs.add")}</TabsTrigger>
+          <TabsTrigger value="characters">{t("tabs.characters")}</TabsTrigger>
+        </TabsList>
+      </Header>
+      {warning && (
         <p className="border-b bg-destructive/10 px-4 py-2 text-sm text-destructive select-text">{warning}</p>
       )}
       <main className="min-h-0 flex-1">
-        {overview ? (
-          <>
-            {/* Both stay alive, so switching tabs does not lose unfinished work */}
-            <TabsContent value="add" keepMounted className="h-full data-hidden:hidden">
-              <AddPicture onAdded={setSelected} />
-            </TabsContent>
-            <TabsContent value="characters" keepMounted className="h-full data-hidden:hidden">
-              <Characters selectedKey={selected} onSelect={setSelected} />
-            </TabsContent>
-          </>
-        ) : (
-          <NoProject />
-        )}
+        {/* Both stay alive, so switching tabs does not lose unfinished work */}
+        <TabsContent value="add" keepMounted className="h-full data-hidden:hidden">
+          <AddPicture onAdded={setSelected} />
+        </TabsContent>
+        <TabsContent value="characters" keepMounted className="h-full data-hidden:hidden">
+          <Characters selectedKey={selected} onSelect={setSelected} />
+        </TabsContent>
       </main>
     </Tabs>
   );
 }
 
-function NoProject() {
+function NoFolder() {
   const { t } = useTranslation();
   const { loading, error, chooseFolder } = useProject();
   if (loading) {

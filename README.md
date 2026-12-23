@@ -1,17 +1,19 @@
 # Wallpaper Scene Editor
 A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://www.wallpaperengine.io/) without the Wallpaper Engine editor. English and Turkish. Not made by or connected with Wallpaper Engine.
 
-**Early version.** So far it does one thing: it manages wallpapers with selectable characters. Editing other parts of a wallpaper, such as the clock or the media display, is planned.
+**Early version.** So far it does one thing: it makes and manages wallpapers with selectable characters. Editing other parts of a wallpaper, such as the clock or the media display, is planned.
 
 - [What it can do](#what-it-can-do)
 - [Which wallpapers work](#which-wallpapers-work)
 - [Getting it](#getting-it)
+- [Several wallpapers](#several-wallpapers)
 - [Adding a picture](#adding-a-picture)
 - [Changing existing characters](#changing-existing-characters)
 - [Good pictures](#good-pictures)
 - [For developers](#for-developers)
 
 ## What it can do
+- Show all wallpapers of a folder, open one of them, and make new ones
 - Remove the background of a picture and add it to the wallpaper as a new character, pose or version
 - Clean up a cutout by hand with a brush
 - Move and resize characters on a small copy of the screen, with a grid that snaps to the middle
@@ -21,21 +23,24 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 Before every change `scene.json` and `project.json` are copied to `backups`. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
 
 ## Which wallpapers work
-Only a project that is already set up like this:
+Wallpapers that were made with this program, or that are set up in the same way. They all are in one folder:
 ```
-my-wallpaper/
-  wallpaper/      the Scene project: project.json, scene.json, materials, models
-  characters/     can be empty at first; the program keeps every picture with its steps here
-  inbox/          put new pictures here
-  backups/        made by the program
+my-wallpapers/            the folder to choose in the program
+  first-wallpaper/
+    wallpaper/            the Scene project: project.json, scene.json, materials, models
+    characters/           the program keeps every picture with its steps here
+    inbox/                put new pictures here
+    backups/              made by the program
+  second-wallpaper/
+    ...
 ```
 - The scene is 1920x1080.
 - `project.json` has a combo property called `character`. Each of its values shows one image layer.
 - Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
 
-The program cannot prepare another wallpaper for this yet. Video, web and application wallpapers do not work.
+Wallpapers from the Workshop that are not set up like this cannot be opened yet. Video, web and application wallpapers do not work.
 
-Wallpaper Engine prepares textures only for projects inside its own `projects\myprojects` folder, so `wallpaper` has to be in there, or be linked from there with a junction.
+Wallpaper Engine prepares textures only for projects inside its own `projects\myprojects` folder. The program links new wallpapers from there (a junction, nothing is copied). For others the list shows **Not in Wallpaper Engine** with a button that does the same.
 
 ## Getting it
 Download it from the [releases](https://github.com/keremketenci/wallpaper-scene-editor/releases):
@@ -46,7 +51,16 @@ Windows may warn about an unknown publisher, because the program has no paid cer
 
 Adding pictures also needs [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) (the Windows zip, unpacked to `C:\Tools\RealESRGAN`) and a graphics card with Vulkan.
 
-At the first start, choose the folder of the wallpaper project. It is remembered.
+At the first start, choose the folder with your wallpapers. An empty one is fine. It is remembered.
+
+## Several wallpapers
+The program starts with a list of the wallpapers in the folder. Click one to edit it, and **My wallpapers** at the top left to go back.
+
+**New wallpaper** makes another one, starting with:
+- **Nothing**: only a background color, which can be changed in Wallpaper Engine.
+- **Another wallpaper without its characters**: everything else is copied, for example the clock, the media display and the settings. If it is based on somebody else's work, ask them before you publish the copy.
+
+It appears in Wallpaper Engine under **Installed**. If it does not, restart Wallpaper Engine.
 
 ## Adding a picture
 1. Drop the picture onto the window, or put it into the `inbox` folder.
@@ -109,17 +123,21 @@ cargo clippy --all-targets
 | `src-tauri/src/cutout.rs` | Finds and removes the background, brush lines, automatic position |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
+| `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
+| `src-tauri/src/templates/` | Scene and settings of an empty wallpaper |
 | `src-tauri/src/commands.rs` | What the window can ask for, and the pictures shown in it |
 | `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (smoke, cigarette) |
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
-| `src/components/AddPicture.tsx`, `Characters.tsx` | The two pages |
+| `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
+| `src/components/AddPicture.tsx`, `Characters.tsx` | The two pages of a wallpaper |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
 | `src/lib/backend.ts` | Types and calls of the backend |
 | `src/i18n/locales/` | Texts in English and Turkish, keep the keys identical |
 | `src/shadcn/` | Made by the shadcn CLI |
 
-- The program finds the project by itself if it is somewhere inside its folder. Otherwise it asks once.
+- If the program is somewhere inside a wallpaper's folder, it opens that one at once.
+- `WALLPAPER_ENGINE` selects another folder of Wallpaper Engine, so tests do not touch the real one.
 - Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
 - Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
 

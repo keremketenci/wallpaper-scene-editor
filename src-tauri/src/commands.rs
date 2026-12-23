@@ -12,6 +12,7 @@ use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
+use crate::library;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
 
@@ -44,6 +45,7 @@ struct Edit {
 
 #[derive(Default)]
 pub struct Session {
+    library: Mutex<Option<PathBuf>>,
     project: Mutex<Option<Project>>,
     work: Mutex<Option<Work>>,
     edit: Mutex<Option<Edit>>,
@@ -58,26 +60,104 @@ impl Session {
     fn project(&self) -> Result<Project> {
         lock(&self.project).clone().ok_or(Problem::new("noProject", ""))
     }
+    fn library(&self) -> Result<PathBuf> {
+        lock(&self.library).clone().ok_or(Problem::new("noProject", ""))
+    }
+    /// Switches to another wallpaper. Unfinished work of the last one is dropped.
+    fn open(&self, project: Option<Project>) {
+        *lock(&self.work) = None;
+        *lock(&self.edit) = None;
+        *lock(&self.project) = project;
+    }
 }
 
 fn no_picture() -> Problem {
     Problem::new("noPicture", "")
 }
 
-/// Finds the wallpaper project: a folder above the program, else the one used last time.
+/// The folder with the wallpapers. `project` is set if a certain one was meant.
+#[derive(Serialize)]
+pub struct Found {
+    library: PathBuf,
+    project: Option<String>,
+}
+
+/// Finds the folder with the wallpapers. Without `chosen` that is the wallpaper around the program,
+/// else the folder used last time, else a folder above the program that has wallpapers.
 #[tauri::command(async)]
-pub fn open_project(folder: Option<PathBuf>, chosen: bool, session: State<Session>) -> Result<Option<PathBuf>> {
+pub fn open_library(folder: Option<PathBuf>, chosen: bool, session: State<Session>) -> Result<Option<Found>> {
     let exe = std::env::current_exe()?;
-    let above = exe.ancestors().skip(1).filter(|_| !chosen).map(Path::to_owned);
-    let found = above.chain(folder).find_map(|f| Project::open(&f));
-    if chosen && found.is_none() {
-        return Err(Problem::new("notAProject", ""));
+    let of = |(library, project)| Found { library, project: Some(project) };
+    let all = |library| Found { library, project: None };
+    let found = match folder.filter(|f| f.is_dir()) {
+        Some(folder) if chosen => match library::around(&folder) {
+            Some(meant) => Some(of(meant)),
+            None if folder.join("project.json").exists() => return Err(Problem::new("notAProject", "")),
+            None => Some(all(library::library(&folder))),
+        },
+        last => library::around(&exe).map(of).or_else(|| {
+            let last = last.map(|f| library::around(&f).map_or_else(|| library::library(&f), |(library, _)| library));
+            let above = || exe.ancestors().skip(1).find(|f| !library::projects(f).is_empty()).map(Path::to_owned);
+            last.or_else(above).map(all)
+        }),
+    };
+    if let Some(found) = &found {
+        session.open(None);
+        *lock(&session.library) = Some(found.library.clone());
     }
-    let root = found.as_ref().map(|p| p.root.clone());
-    *lock(&session.work) = None;
-    *lock(&session.edit) = None;
-    *lock(&session.project) = found;
-    Ok(root)
+    Ok(found)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    /// Name of its folder.
+    name: String,
+    title: String,
+    pictures: usize,
+    background: [u8; 3],
+    /// Shows up in Wallpaper Engine. `None` if that is not installed.
+    linked: Option<bool>,
+}
+
+#[tauri::command(async)]
+pub fn wallpapers(session: State<Session>) -> Result<Vec<Listed>> {
+    let engine = library::engine();
+    let listed = library::projects(&session.library()?).into_iter().map(|(name, p)| Listed {
+        title: p.title(),
+        pictures: p.versions().map_or(0, |v| v.len()),
+        background: p.background(),
+        linked: engine.as_ref().map(|e| library::is_linked(e, &p)),
+        name,
+    });
+    Ok(listed.collect())
+}
+
+/// Makes a wallpaper, empty or with everything but the characters of another one. Returns its name.
+#[tauri::command(async)]
+pub fn create_wallpaper(title: String, from: Option<String>, session: State<Session>) -> Result<String> {
+    let all = session.library()?;
+    let from = from.map(|name| library::project(&all, &name)).transpose()?;
+    library::create(&all, &title, from.as_ref())
+}
+
+/// Makes a wallpaper show up in Wallpaper Engine. Does nothing if that is not installed.
+#[tauri::command(async)]
+pub fn link_wallpaper(name: String, session: State<Session>) -> Result<()> {
+    let p = library::project(&session.library()?, &name)?;
+    library::engine().map_or(Ok(()), |engine| library::link(&engine, &name, &p))
+}
+
+#[tauri::command(async)]
+pub fn open_wallpaper(name: String, session: State<Session>) -> Result<()> {
+    let p = library::project(&session.library()?, &name)?;
+    session.open(Some(p));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn close_wallpaper(session: State<Session>) {
+    session.open(None);
 }
 
 #[derive(Serialize)]
@@ -94,6 +174,11 @@ pub struct Item {
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     root: PathBuf,
+    title: String,
+    /// The scene has a smoke layer.
+    smoke: bool,
+    /// Other things on the screen: "clock", "media".
+    extras: Vec<&'static str>,
     /// Real-ESRGAN is installed.
     can_enlarge: bool,
     background: [u8; 3],
@@ -111,7 +196,11 @@ pub fn overview(session: State<Session>) -> Result<Overview> {
         pose: v.info.pose,
         version: v.info.version,
     });
+    let (smoke, extras) = p.extras()?;
     Ok(Overview {
+        title: p.title(),
+        smoke,
+        extras,
         can_enlarge: cutout::ready(),
         background: p.background(),
         inbox: p.waiting()?,
@@ -429,6 +518,10 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
         Ok((format!("image/{kind}"), fs::read(path).at(path)?))
     };
     let made = |im: DynamicImage| Ok(("image/png".to_owned(), png(im)?));
+    if let Some(name) = path.strip_prefix("wallpaper/") {
+        let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
+        return made(library::project(&session.library()?, &name)?.small()?.into());
+    }
     if let Some(key) = path.strip_prefix("version/") {
         return file(&session.project()?.version(key)?.picture());
     }

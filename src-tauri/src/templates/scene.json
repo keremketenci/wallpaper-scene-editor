@@ -1,0 +1,31 @@
+{
+	"camera" : {
+		"center" : "0.00000 0.00000 -1.00000",
+		"eye" : "0.00000 0.00000 0.00000",
+		"up" : "0.00000 1.00000 0.00000"
+	},
+	"general" : {
+		"ambientcolor" : "0.30000 0.30000 0.30000",
+		"bloom" : false,
+		"camerafade" : true,
+		"cameraparallax" : false,
+		"camerapreview" : true,
+		"camerashake" : false,
+		"clearcolor" : {
+			"user" : "backgroundcolor",
+			"value" : "0.08200 0.12900 0.12200"
+		},
+		"clearenabled" : true,
+		"farz" : 10000.0,
+		"fov" : 50.0,
+		"nearz" : 0.0099999998,
+		"orthogonalprojection" : {
+			"height" : 1080,
+			"width" : 1920
+		},
+		"skylightcolor" : "0.30000 0.30000 0.30000",
+		"zoom" : 1.0
+	},
+	"objects" : [],
+	"version" : 5
+}

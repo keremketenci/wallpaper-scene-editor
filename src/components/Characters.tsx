@@ -290,6 +290,9 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
           </div>
         )}
         <div className="relative min-h-0 flex-1 bg-neutral-800">
+          {versions.length === 0 && (
+            <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-neutral-300">{t("characters.none")}</p>
+          )}
           {edit && mode !== "place" ? (
             <PictureView
               ref={view}
@@ -368,7 +371,7 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
                 )}
               </section>
             )}
-            {details && !edit && (
+            {details && !edit && overview?.smoke && (
               <section className="space-y-1 text-sm">
                 <h2 className="font-medium">{t("characters.cigarette")}</h2>
                 <p className="text-xs text-muted-foreground">
