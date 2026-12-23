@@ -4,6 +4,8 @@ pub mod enlarger;
 pub mod library;
 pub mod mask;
 mod portable;
+#[cfg(windows)]
+mod portable_update;
 pub mod problem;
 pub mod project;
 mod update;
@@ -12,6 +14,9 @@ use tauri::utils::config::AppDirectoriesOverride;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    portable_update::clean_up();
+
     let mut context = tauri::generate_context!();
     // Moves everything below `app.path().app_*_dir()` and the webview's data (localStorage)
     if let Some(dir) = portable::data_dir() {
@@ -33,6 +38,12 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("pictures", commands::pictures)
         .invoke_handler(tauri::generate_handler![
             update::update_info,
+            #[cfg(windows)]
+            portable_update::portable_update_problem,
+            #[cfg(windows)]
+            portable_update::download_portable_update,
+            #[cfg(windows)]
+            portable_update::install_portable_update,
             commands::enlarger_info,
             commands::install_enlarger,
             commands::open_library,

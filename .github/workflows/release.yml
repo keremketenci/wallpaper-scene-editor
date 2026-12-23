@@ -2,6 +2,8 @@
 # and the portable zip to a draft release. Runs when a version tag such as v1.0.0 is pushed, or by
 # hand from the Actions tab. Also signs the update files and uploads latest.json for the in-app
 # updater: needs the secret TAURI_SIGNING_PRIVATE_KEY (see "In-app updates" in README.md).
+# If a job fails, use "Re-run failed jobs": the files go into the same release, also when it is
+# already published.
 name: release
 
 on:
@@ -10,11 +12,44 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  # Needed to create the release and upload the installer
+  contents: write
+
+env:
+  GH_REPO: ${{ github.repository }}
+  RELEASE_NOTES: Installer for Windows. Without installing, use the portable .zip.
+
 jobs:
+  # Left to tauri-action, a build makes a second draft when the release is already published
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # A draft is only visible to you until you publish it on GitHub
+      - name: Create the draft release, or use the existing release of this version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          name="$(jq -r .productName src-tauri/tauri.conf.json) $tag"
+          # By tag, GitHub only finds published releases; the list also has the drafts
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate \
+            --jq ".[] | select(.tag_name == \"$tag\") | .id")
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/$GH_REPO/releases" -F draft=true -f tag_name="$tag" \
+              -f target_commitish="$GITHUB_SHA" -f name="$name" -f body="$RELEASE_NOTES" --jq .id)
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "id=${id%%$'\n'*}" >> "$GITHUB_OUTPUT"
+
   build:
-    permissions:
-      # Needed to create the release and upload the installer
-      contents: write
+    needs: release
     runs-on: windows-latest
 
     steps:
@@ -45,19 +80,17 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
-          releaseName: Wallpaper Scene Editor v__VERSION__
-          releaseBody: Installer for Windows. Without installing, use the portable .zip.
-          # A draft is only visible to you until you publish it on GitHub
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.release.outputs.id }}
+          releaseBody: ${{ env.RELEASE_NOTES }}
           # Updater files are only made here, so local builds work without the signing key
           args: --config src-tauri/tauri.release.conf.json
 
-      - name: Upload the portable zip
+      - name: Sign and upload the portable zip
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $product = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).productName
           $exe = (cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml | ConvertFrom-Json).packages[0].name
@@ -65,8 +98,32 @@ jobs:
           Copy-Item "src-tauri/target/release/$exe.exe" "portable/$product.exe"
           Copy-Item packaging/portable.txt portable/portable.txt
           # GitHub turns spaces in file names into dots, like in the installer names
-          $zip = "$($product)_${{ steps.tauri.outputs.appVersion }}_x64-portable.zip".Replace(" ", ".")
+          $version = "${{ steps.tauri.outputs.appVersion }}"
+          $zip = "$($product)_$($version)_x64-portable.zip".Replace(" ", ".")
           Compress-Archive -Path portable/* -DestinationPath $zip
-          $url = "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ steps.tauri.outputs.releaseId }}/assets?name=$zip"
-          Invoke-RestMethod -Method Post -Uri $url -InFile $zip -ContentType "application/zip" `
-            -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          # The app only installs a zip that was signed for exactly this version
+          npx tauri signer sign --app-version $version $zip
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release upload "${{ needs.release.outputs.tag }}" $zip "$zip.sig" --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  # tauri-action only knows its own files
+  portable-update:
+    needs: [release, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - name: Add the portable zip to latest.json
+        run: |
+          gh release download "$TAG" --pattern latest.json --pattern "*-portable.zip.sig"
+          sig=$(ls *-portable.zip.sig)
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/${sig%.sig}"
+          jq --rawfile signature "$sig" --arg url "$url" \
+            '.platforms["windows-x86_64-portable"] = {$signature, $url}' latest.json > new.json
+          mv new.json latest.json
+          gh release upload "$TAG" latest.json --clobber
+
+      - name: Check that latest.json has the installer too
+        run: jq -e '.platforms["windows-x86_64"]' latest.json

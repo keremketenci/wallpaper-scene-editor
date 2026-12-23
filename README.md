@@ -45,7 +45,7 @@ Wallpaper Engine prepares textures only for projects inside its own `projects\my
 ## Getting it
 Download it from the [releases](https://github.com/keremketenci/wallpaper-scene-editor/releases):
 - `...-setup.exe` installs it and can update itself.
-- `...-portable.zip` runs without installing and keeps its settings in a `data` folder next to it. It tells you about new versions.
+- `...-portable.zip` runs without installing and keeps its settings in a `data` folder next to it. It can update itself too: unpack it into a folder you can write to.
 
 Windows may warn about an unknown publisher, because the program has no paid certificate.
 
@@ -129,6 +129,7 @@ cargo clippy --all-targets
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
+| `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
 | `src-tauri/src/templates/` | Scene and settings of an empty wallpaper |
 | `src-tauri/src/commands.rs` | What the window can ask for, and the pictures shown in it |
 | `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (smoke, cigarette) |
@@ -151,7 +152,9 @@ cargo clippy --all-targets
 ### Updates
 The app reads `latest.json` of the newest published release. Update files are signed: the public key is in `src-tauri/tauri.conf.json`, the private one is the repository secret `TAURI_SIGNING_PRIVATE_KEY` and never in the repository. It must not be replaced, installed copies reject updates signed with another key.
 
+The updater would run the setup, so the portable program replaces its exe itself (`src-tauri/src/portable_update.rs`). The release workflow signs the portable zip and adds it to `latest.json` as `windows-x86_64-portable`. The new exe is written only after the signature was checked, the old one is renamed to `wallpaper-scene-editor-update.old` and deleted at the next start, or put back if something fails. `data`, `Real-ESRGAN` and all other files stay as they are.
+
 ### Releasing
 1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and build once so the lock files follow.
 2. Commit, then push a tag such as `v1.0.0`. `.github/workflows/release.yml` builds the installer and the portable zip into a draft release.
-3. Check the draft on GitHub and publish it.
+3. When every job is done, check the draft on GitHub and publish it. If a job fails, use "Re-run failed jobs".

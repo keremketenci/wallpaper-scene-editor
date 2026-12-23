@@ -1,6 +1,6 @@
 [package]
 name = "wallpaper-scene-editor"
-version = "1.2.0"
+version = "1.3.0"
 description = "Edits Scene wallpapers of Wallpaper Engine"
 authors = ["Kerem Ketenci"]
 edition = "2024"
@@ -40,7 +40,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 # In-app updates, not available on phones
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2"
-tauri-plugin-updater = "2"
+tauri-plugin-updater = "2.14"
 
 # Image work is unusably slow without optimization, also while developing
 [profile.dev.package."*"]

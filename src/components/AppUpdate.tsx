@@ -7,10 +7,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { Download, Loader2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shadcn/ui/button";
@@ -20,12 +20,15 @@ import { useSettings } from "@/settings/SettingsContext";
 interface UpdateInfo {
   name: string;
   version: string;
-  /** The updater can replace this copy; otherwise new versions are a download link. */
+  /** This copy can update itself; otherwise new versions are a download link. */
   selfUpdate: boolean;
   releasesUrl: string;
   /** Data folder of the portable build, null for other copies. */
   portableDir: string | null;
 }
+
+/** Why the portable build cannot replace itself with an update; text keys below "appUpdate". */
+type PortableProblem = "noPortableFile" | "folderNotWritable";
 
 type UpdateStatus = "idle" | "checking" | "none" | "available" | "installing" | "error";
 
@@ -34,6 +37,8 @@ interface AppUpdate {
   info: UpdateInfo | null;
   status: UpdateStatus;
   update: Update | null;
+  /** Set when this portable copy can only offer the update as a download link. */
+  problem: PortableProblem | null;
   error: string | null;
   /** Download progress 0..1 while installing (null when the size is unknown). */
   progress: number | null;
@@ -46,16 +51,39 @@ interface AppUpdate {
 
 const AppUpdateContext = createContext<AppUpdate | null>(null);
 
+/** Downloads an update and returns the step that installs it and starts the new version. */
+async function download(
+  update: Update,
+  portable: boolean,
+  onEvent: (event: DownloadEvent) => void,
+): Promise<() => Promise<void>> {
+  if (portable) {
+    // The updater would run setup.exe, so src-tauri/src/portable_update.rs replaces the exe
+    const rid = await invoke<number>("download_portable_update", {
+      rid: update.rid,
+      onEvent: new Channel(onEvent),
+    });
+    return () => invoke("install_portable_update", { rid });
+  }
+  await update.download(onEvent);
+  return async () => {
+    await update.install();
+    // Windows closes the app for the installer; elsewhere start the new version
+    await relaunch();
+  };
+}
+
 /**
  * App updates from the GitHub releases (signed `latest.json`). Checked once at start unless
- * turned off in the settings; installing always needs a click. Copies the updater cannot
- * replace (portable zip, .deb / .rpm) get a link to the release page instead.
+ * turned off in the settings; installing always needs a click. Copies that cannot update
+ * themselves (.deb / .rpm) get a link to the release page instead.
  */
 export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [status, setStatus] = useState<UpdateStatus>("idle");
   const [update, setUpdate] = useState<Update | null>(null);
+  const [problem, setProblem] = useState<PortableProblem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -70,6 +98,11 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const found = await check();
+      setProblem(
+        found && info?.portableDir
+          ? await invoke<PortableProblem | null>("portable_update_problem", { rid: found.rid })
+          : null,
+      );
       setUpdate(found);
       setStatus(found ? "available" : "none");
       setDismissed(false);
@@ -79,7 +112,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       setError(String(e));
       setStatus("error");
     }
-  }, []);
+  }, [info]);
 
   // Once per start; not in dev, where the version is not a release
   useEffect(() => {
@@ -94,7 +127,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
 
   const install = useCallback(async () => {
     if (!update) return;
-    if (!info?.selfUpdate) {
+    if (!info?.selfUpdate || problem) {
       openReleasePage();
       return;
     }
@@ -103,20 +136,19 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     try {
       let total = 0;
       let done = 0;
-      await update.downloadAndInstall((event) => {
+      const installUpdate = await download(update, !!info.portableDir, (event) => {
         if (event.event === "Started") total = event.data.contentLength ?? 0;
         if (event.event === "Progress") {
           done += event.data.chunkLength;
           setProgress(total > 0 ? Math.min(1, done / total) : null);
         }
       });
-      // Windows closes the app for the installer; elsewhere start the new version
-      await relaunch();
+      await installUpdate();
     } catch (e) {
       setError(String(e));
       setStatus("error");
     }
-  }, [update, info, openReleasePage]);
+  }, [update, info, problem, openReleasePage]);
 
   return (
     <AppUpdateContext.Provider
@@ -124,6 +156,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         info,
         status,
         update,
+        problem,
         error,
         progress,
         check: runCheck,
@@ -147,8 +180,18 @@ export function useAppUpdate(): AppUpdate {
 /** Banner under the header when a new version is available. */
 export function AppUpdateBanner() {
   const { t } = useTranslation();
-  const { info, status, update, progress, install, openReleasePage, dismissed, dismiss, error } =
-    useAppUpdate();
+  const {
+    info,
+    status,
+    update,
+    problem,
+    progress,
+    install,
+    openReleasePage,
+    dismissed,
+    dismiss,
+    error,
+  } = useAppUpdate();
   const installing = status === "installing";
   const failed = status === "error";
   if (!info || !update || dismissed || !(status === "available" || installing || failed)) {
@@ -165,6 +208,7 @@ export function AppUpdateBanner() {
           current: info.version,
         })}
       </span>
+      {problem && <span className="text-muted-foreground">{t(`appUpdate.${problem}`)}</span>}
       {failed && (
         <span className="text-destructive" title={error ?? undefined}>
           {t("appUpdate.installFailed")}
@@ -180,7 +224,7 @@ export function AppUpdateBanner() {
             ? progress !== null
               ? t("appUpdate.downloading", { percent: Math.round(progress * 100) })
               : t("appUpdate.installing")
-            : info.selfUpdate
+            : info.selfUpdate && !problem
               ? t("appUpdate.install")
               : t("appUpdate.download")}
         </Button>
