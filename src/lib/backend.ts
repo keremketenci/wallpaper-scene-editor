@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "i18next";
 
 // Mirrors the types in src-tauri/src/commands.rs, cutout.rs and project.rs
@@ -43,7 +43,6 @@ export interface Overview {
   smoke: boolean;
   /** Other things on the screen. */
   extras: Extra[];
-  canEnlarge: boolean;
   background: [number, number, number];
   inbox: string[];
   versions: Item[];
@@ -63,6 +62,8 @@ export interface Cut {
   crop: [number, number, number, number];
   factor: number;
   center: number;
+  /** Sharp with Real-ESRGAN; softer if that is missing or does not work here. */
+  how: "sharp" | "missing" | "failed";
 }
 
 export interface Details {
@@ -95,7 +96,18 @@ export interface Names {
   version: string;
 }
 
+/** Real-ESRGAN, which enlarges the pictures. */
+export interface EnlargerInfo {
+  ready: boolean;
+  page: string;
+  folder: string;
+  size: number;
+}
+
 export const backend = {
+  enlargerInfo: () => invoke<EnlargerInfo>("enlarger_info"),
+  installEnlarger: (onProgress: (part: number) => void) =>
+    invoke<void>("install_enlarger", { progress: new Channel(onProgress) }),
   openLibrary: (folder: string | null, chosen: boolean) =>
     invoke<{ library: string; project: string | null } | null>("open_library", { folder, chosen }),
   wallpapers: () => invoke<Wallpaper[]>("wallpapers"),

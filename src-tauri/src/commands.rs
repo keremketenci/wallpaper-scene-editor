@@ -8,13 +8,25 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, GrayImage, ImageEncoder, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
 use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
+use crate::enlarger;
 use crate::library;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Enlarged {
+    Sharp,
+    /// Real-ESRGAN was not there.
+    Missing,
+    /// It does not work on this PC.
+    Failed,
+}
 
 /// The picture that is being added. Nothing in the project changes until `add_version`.
 struct Work {
@@ -24,6 +36,8 @@ struct Work {
     /// Holds the enlarged picture; deleted together with this struct.
     folder: tempfile::TempDir,
     enlarged: Option<RgbImage>,
+    /// How it was enlarged.
+    how: Enlarged,
     part: Option<Cropped>,
     cutout: Option<GrayImage>,
     limit: Option<u8>,
@@ -161,6 +175,33 @@ pub fn close_wallpaper(session: State<Session>) {
 }
 
 #[derive(Serialize)]
+pub struct EnlargerInfo {
+    ready: bool,
+    page: &'static str,
+    folder: PathBuf,
+    /// Bytes to download.
+    size: usize,
+}
+
+#[tauri::command(async)]
+pub fn enlarger_info() -> Result<EnlargerInfo> {
+    Ok(EnlargerInfo {
+        ready: enlarger::ready(),
+        page: enlarger::PAGE,
+        folder: enlarger::folder()?,
+        size: enlarger::SIZE,
+    })
+}
+
+#[tauri::command]
+pub async fn install_enlarger(progress: Channel<f64>) -> Result<()> {
+    enlarger::install(|part| {
+        let _ = progress.send(part);
+    })
+    .await
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     key: String,
@@ -179,8 +220,6 @@ pub struct Overview {
     smoke: bool,
     /// Other things on the screen: "clock", "media".
     extras: Vec<&'static str>,
-    /// Real-ESRGAN is installed.
-    can_enlarge: bool,
     background: [u8; 3],
     inbox: Vec<String>,
     versions: Vec<Item>,
@@ -201,7 +240,6 @@ pub fn overview(session: State<Session>) -> Result<Overview> {
         title: p.title(),
         smoke,
         extras,
-        can_enlarge: cutout::ready(),
         background: p.background(),
         inbox: p.waiting()?,
         versions: versions.collect(),
@@ -262,6 +300,7 @@ pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
         background,
         folder: tempfile::tempdir()?,
         enlarged: None,
+        how: Enlarged::Missing,
         part: None,
         cutout: None,
         limit: None,
@@ -277,6 +316,7 @@ pub struct Cut {
     factor: f64,
     /// Column of the centre of visual mass.
     center: f64,
+    how: Enlarged,
 }
 
 /// Removes the background. The first time also enlarges the picture, which takes a while.
@@ -287,10 +327,20 @@ pub fn cut(size: Size, limit: u8, shadow: bool, session: State<Session>) -> Resu
     if w.background.kind == Kind::Busy {
         return Err(Problem::new("busyBackground", ""));
     }
+    if w.how == Enlarged::Missing && enlarger::ready() {
+        w.enlarged = None; // it was downloaded meanwhile
+    }
     let crop = cutout::find_crop(&w.source, &w.background, size, limit)?;
     if w.enlarged.is_none() {
         let path = w.folder.path().join("enlarged.png");
-        cutout::enlarge(&w.source, &path)?;
+        w.how = match cutout::enlarge(&w.source, &path) {
+            Ok(()) => Enlarged::Sharp,
+            Err(_) => {
+                cutout::enlarge_softly(&w.source, &path)?;
+                if enlarger::ready() { Enlarged::Failed } else { Enlarged::Missing }
+            }
+        };
+        w.part = None;
         w.enlarged = Some(DynamicImage::from(cutout::open(&path)?).into_rgb8());
     }
     let enlarged = w.enlarged.as_ref().ok_or_else(no_picture)?;
@@ -305,6 +355,7 @@ pub fn cut(size: Size, limit: u8, shadow: bool, session: State<Session>) -> Resu
         crop,
         factor: part.factor,
         center: cutout::mass_center(&alpha),
+        how: w.how,
     };
     w.cutout = Some(alpha);
     w.limit = (w.background.kind != Kind::Clear).then_some(limit);
@@ -446,7 +497,7 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
         _ => None,
     };
     let editing = Editing {
-        cut: Cut { width, height, crop, factor: part.factor, center: cutout::mass_center(&cutout::alpha(&picture)) },
+        cut: Cut { width, height, crop, factor: part.factor, center: cutout::mass_center(&cutout::alpha(&picture)), how: Enlarged::Sharp },
         background: background.kind,
         limit: v.info.background_limit.unwrap_or(background.default_limit()),
         tip: v.info.tip,

@@ -12,6 +12,8 @@ export interface Settings {
   grid: boolean;
   /** Squares across the screen. */
   gridColumns: number;
+  /** Go on without Real-ESRGAN, do not offer it at start. */
+  enlargerSkipped: boolean;
 }
 
 export const THEMES: Theme[] = ["light", "dark", "system"];
@@ -31,7 +33,14 @@ function detectLanguage(): Language {
 }
 
 function getDefaultSettings(): Settings {
-  return { theme: "system", language: detectLanguage(), checkUpdates: true, grid: true, gridColumns: GRID.normal };
+  return {
+    theme: "system",
+    language: detectLanguage(),
+    checkUpdates: true,
+    grid: true,
+    gridColumns: GRID.normal,
+    enlargerSkipped: false,
+  };
 }
 
 function validColumns(n: unknown): n is number {
@@ -55,6 +64,7 @@ export function loadSettings(): Settings {
       checkUpdates: parsed.checkUpdates !== false,
       grid: parsed.grid !== false,
       gridColumns: validColumns(parsed.gridColumns) ? parsed.gridColumns : defaults.gridColumns,
+      enlargerSkipped: parsed.enlargerSkipped === true,
     };
   } catch {
     return defaults;

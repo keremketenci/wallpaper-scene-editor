@@ -65,6 +65,28 @@
     "copyHint": "Saat, müzik kutusu ve ayarlar gibi geri kalan her şeyi kopyalar. Diğer wallpaper değişmez.",
     "create": "Oluştur"
   },
+  "welcome": {
+    "title": "Hoş geldin",
+    "text": "Bu programın yeni görselleri bulanıklaştırmadan büyütmesi için Real-ESRGAN adlı ücretsiz bir ek programa ihtiyacı var. Buradan tek tıkla indirebilirsin.",
+    "without": "İstersen atlayabilirsin. Diğer her şey çalışır, ama yeni görseller biraz daha yumuşak görünür ve var olan görsellerdeki bazı değişiklikler için gerekir.",
+    "skip": "Şimdilik atla",
+    "meanwhile": "Devam et, indirme sürer",
+    "later": "Fikrin değişirse aynı düğme \"Görsel ekle\" sayfasında ve ayarlarda da var."
+  },
+  "enlarger": {
+    "title": "Görsel büyütme",
+    "missing": "Real-ESRGAN eksik. Yeni görselleri keskin kalacak şekilde büyütür. Onsuz da görsel ekleyebilirsin, ama daha yumuşak görünürler.",
+    "hint": "Real-ESRGAN yeni görselleri keskin tutar. Şu an kurulu değil.",
+    "installed": "Real-ESRGAN kurulu. Yeni görseller onunla büyütülür.",
+    "download": "İndir ({{size}} MB)",
+    "downloading": "İndiriliyor… %{{percent}}",
+    "unpacking": "Kontrol ediliyor ve açılıyor…",
+    "about": "Bu düğme ne yapıyor?",
+    "why": "Real-ESRGAN'ı indirir. Görselleri bulanıklaştırmadan dört katına büyüten ücretsiz bir programdır. Görsel eklediğinde bu program onu kendisi çalıştırır.",
+    "from": "İndirileceği adres",
+    "to": "Konulacağı klasör",
+    "details": "{{size}} MB'lık dosya kullanılmadan önce kontrol edilir, içinden 15 MB'ı saklanır. Görsellerin bu bilgisayarda kalır. Vulkan destekleyen bir ekran kartı gerekir. Bilgisayarda başka hiçbir şey değişmez, bu programı kaldırınca o da silinir."
+  },
   "confirm": {
     "cancel": "Vazgeç"
   },
@@ -126,7 +148,9 @@
     "added": "\"{{name}}\" eklendi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
     "cut": "Kes",
     "back": "Geri",
-    "accept": "Wallpaper'a ekle"
+    "accept": "Wallpaper'a ekle",
+    "missing": "Real-ESRGAN olmadan büyütüldü, bu yüzden görsel biraz daha yumuşak. Keskin olması için Real-ESRGAN'ı indir, sonra geri dönüp yeniden kes.",
+    "failed": "Real-ESRGAN bu bilgisayarda çalışmadı, nedeni büyük ihtimalle ekran kartı. Görsel onsuz büyütüldü ve biraz daha yumuşak."
   },
   "characters": {
     "name": "Wallpaper Engine'deki adı",
@@ -173,12 +197,14 @@
     "lastPicture": "Wallpaper'daki tek görsel bu, bu yüzden kaldırılamaz.",
     "busyBackground": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Yapay zekadan düz koyu yeşil arka plan iste, RGB(22, 33, 29).",
     "nothingLeft": "Arka plan silinince geriye bir şey kalmadı. Kaydırıcıyı sola çek.",
-    "noEsrgan": "Real-ESRGAN eksik, bu yüzden görsel eklenemez. Windows zip dosyasını https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0 adresinden indir ve C:\\Tools\\RealESRGAN içine çıkar.",
     "esrganFailed": "Real-ESRGAN görseli büyütemedi. {{detail}}",
     "noOriginal": "\"{{detail}}\" görselinin asıl hali klasöründe (steps) yok, bu yüzden düzenlenemiyor.",
     "wallpaperName": "A'dan Z'ye harfler ya da rakamlar içeren bir ad yaz.",
     "wallpaperExists": "\"{{detail}}\" adında bir klasör zaten var. Başka bir ad yaz.",
-    "linkFailed": "Wallpaper, Wallpaper Engine'e eklenemedi. {{detail}}"
+    "linkFailed": "Wallpaper, Wallpaper Engine'e eklenemedi. {{detail}}",
+    "enlargerMissing": "Bu görselin büyük kopyasının yeniden yapılması gerekiyor ve onu yalnızca Real-ESRGAN keskin tutar. Önce onu indir, sonra yeniden dene.",
+    "downloadFailed": "İndirme başarısız oldu. İnternet bağlantını kontrol edip yeniden dene. {{detail}}",
+    "downloadWrong": "İnen dosya beklenen dosya değil, bu yüzden kullanılmadı. Daha sonra yeniden dene."
   },
   "tools": {
     "place": "Ekrana yerleştir",

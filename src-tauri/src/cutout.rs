@@ -2,17 +2,16 @@
 //! No wallpaper files are touched here.
 
 use std::path::Path;
-use std::process::Command;
 
 use image::{GrayImage, ImageDecoder, ImageReader, Rgb, RgbImage, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::enlarger;
 use crate::mask;
 use crate::problem::{At, Problem, Result};
 use crate::project::Place;
 
-const ESRGAN: &str = r"C:\Tools\RealESRGAN";
 /// Size of the finished picture, plenty for a 1080-1440p screen.
 const MAX_SIZE: (f64, f64) = (3400.0, 2700.0);
 /// Size of the wallpaper's scene.
@@ -74,10 +73,6 @@ pub struct Cropped {
 
 fn round(v: f64) -> i64 {
     v.round_ties_even() as i64
-}
-
-pub fn ready() -> bool {
-    Path::new(ESRGAN).join("realesrgan-ncnn-vulkan.exe").exists()
 }
 
 /// Opens a picture the way it is meant to be seen (phones store the rotation separately).
@@ -254,29 +249,29 @@ pub fn guess_size(im: &RgbaImage, bg: &Background) -> Size {
 /// 4x with Real-ESRGAN. It writes an empty picture for transparent input, so it only gets the
 /// colors; the transparency is added again when cutting out.
 pub fn enlarge(src: &RgbaImage, dst: &Path) -> Result<()> {
-    if !ready() {
-        return Err(Problem::new("noEsrgan", ESRGAN));
+    if !enlarger::ready() {
+        return Err(Problem::new("enlargerMissing", ""));
     }
+    let dir = tempfile::tempdir()?;
+    let input = dir.path().join("in.png");
+    without_alpha(src).save(&input)?;
+    enlarger::run(&input, dst)
+}
+
+/// 4x without Real-ESRGAN. Softer, but works on every PC.
+pub fn enlarge_softly(src: &RgbaImage, dst: &Path) -> Result<()> {
+    let (w, h) = src.dimensions();
+    let large = mask::lanczos_rgb(&without_alpha(src), [0.0, 0.0, w.into(), h.into()], (w * 4, h * 4));
+    Ok(large.save(dst)?)
+}
+
+fn without_alpha(src: &RgbaImage) -> RgbImage {
     let mut flat = RgbImage::new(src.width(), src.height());
     for (o, i) in flat.pixels_mut().zip(src.pixels()) {
         let a = i[3] as u32;
         *o = Rgb([(0, 30), (1, 20), (2, 22)].map(|(c, back)| ((i[c] as u32 * a + back * (255 - a) + 127) / 255) as u8));
     }
-    let dir = tempfile::tempdir()?;
-    let input = dir.path().join("in.png");
-    flat.save(&input)?;
-    let mut command = Command::new(Path::new(ESRGAN).join("realesrgan-ncnn-vulkan.exe"));
-    command.arg("-i").arg(&input).arg("-o").arg(dst);
-    command.args(["-n", "realesrgan-x4plus-anime", "-s", "4", "-m"]).arg(Path::new(ESRGAN).join("models"));
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no console window
-    let done = command.output()?;
-    if !done.status.success() || !dst.exists() {
-        let text = String::from_utf8_lossy(&done.stderr);
-        let tail: Vec<&str> = text.trim().lines().rev().take(6).collect();
-        return Err(Problem::new("esrganFailed", tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
-    }
-    Ok(())
+    flat
 }
 
 /// The part of the picture that is used.

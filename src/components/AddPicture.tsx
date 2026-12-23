@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { EnlargerHint } from "@/components/Enlarger";
 import { Message, type MessageContent } from "@/components/Message";
 import { NameField } from "@/components/NameField";
 import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
@@ -204,7 +205,8 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
         setPlace(await backend.suggestPlace(spelled.character, spelled.pose, next.size));
       }
       setResult({ cut: done, size: next.size, retouched });
-      setMessage({ kind: "info", text: t("add.check") });
+      const soft = done.how === "sharp" ? "" : `\n\n${t(`add.${done.how}`)}`;
+      setMessage({ kind: "info", text: t("add.check") + soft });
     });
   };
 
@@ -433,6 +435,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
 
         <div className="space-y-3 border-t p-4">
           <Message message={message} />
+          <EnlargerHint />
           {result ? (
             <div className="flex gap-2">
               <Button

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
+import { EnlargerHint } from "@/components/Enlarger";
 import { Message, type MessageContent } from "@/components/Message";
 import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
@@ -72,6 +73,7 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
   const [saves, setSaves] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
+  const [needsEnlarger, setNeedsEnlarger] = useState(false);
 
   const page = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
@@ -87,7 +89,10 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
   guard.current.editing = changed;
 
   const fail = useCallback(
-    (e: unknown) => setMessage({ kind: "problem", text: problemText(e, t) }),
+    (e: unknown) => {
+      setMessage({ kind: "problem", text: problemText(e, t) });
+      setNeedsEnlarger((e as { code?: string } | null)?.code === "enlargerMissing");
+    },
     [t],
   );
 
@@ -385,6 +390,7 @@ export function Characters({ selectedKey, onSelect }: CharactersProps) {
           </>
         )}
         <Message message={message} />
+        {needsEnlarger && <EnlargerHint />}
         {selected && (
           <div className="mt-auto grid gap-2">
             <Button variant="outline" onClick={() => backend.showFolder(selected.item.key).catch(fail)}>

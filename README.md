@@ -49,9 +49,12 @@ Download it from the [releases](https://github.com/keremketenci/wallpaper-scene-
 
 Windows may warn about an unknown publisher, because the program has no paid certificate.
 
-Adding pictures also needs [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) (the Windows zip, unpacked to `C:\Tools\RealESRGAN`) and a graphics card with Vulkan.
-
 At the first start, choose the folder with your wallpapers. An empty one is fine. It is remembered.
+
+### Real-ESRGAN
+New pictures are enlarged to four times their size. [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), a free program by other authors, keeps them sharp. It is not part of the setup: at the first start the program offers to download it (45 MB, from the project's GitHub release) and puts it into the folder `Real-ESRGAN` next to itself. Uninstalling removes it too.
+
+It needs a graphics card with Vulkan. You can skip it: pictures can still be added, but look a bit softer. The **Download** button stays on the **Add a picture** page and in the settings.
 
 ## Several wallpapers
 The program starts with a list of the wallpapers in the folder. Click one to edit it, and **My wallpapers** at the top left to go back.
@@ -121,6 +124,8 @@ cargo clippy --all-targets
 | Path | What it does |
 |---|---|
 | `src-tauri/src/cutout.rs` | Finds and removes the background, brush lines, automatic position |
+| `src-tauri/src/enlarger.rs` | Real-ESRGAN: download, check, start |
+| `src-tauri/windows/hooks.nsh` | Removes Real-ESRGAN when the program is uninstalled |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
@@ -129,6 +134,7 @@ cargo clippy --all-targets
 | `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (smoke, cigarette) |
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
+| `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
 | `src/components/AddPicture.tsx`, `Characters.tsx` | The two pages of a wallpaper |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
@@ -137,7 +143,8 @@ cargo clippy --all-targets
 | `src/shadcn/` | Made by the shadcn CLI |
 
 - If the program is somewhere inside a wallpaper's folder, it opens that one at once.
-- `WALLPAPER_ENGINE` selects another folder of Wallpaper Engine, so tests do not touch the real one.
+- `WALLPAPER_ENGINE` selects another folder of Wallpaper Engine, so tests do not touch the real one. `REAL_ESRGAN` selects another folder with Real-ESRGAN, which `examples/cli.rs` needs.
+- Real-ESRGAN is downloaded in one fixed version, checked with SHA-256. Its last Windows build is from April 2022. For a newer one change `URL`, `SIZE` and `SHA256` in `enlarger.rs`; the program then offers the download again.
 - Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
 - Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
 

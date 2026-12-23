@@ -65,6 +65,28 @@
     "copyHint": "Copies everything else, for example the clock, the media display and the settings. The other wallpaper does not change.",
     "create": "Create"
   },
+  "welcome": {
+    "title": "Welcome",
+    "text": "To enlarge new pictures without blurring them, this program needs Real-ESRGAN, a free extra program. Download it here with one click.",
+    "without": "You can also skip it. Everything else works, but new pictures look a bit softer, and some changes to existing pictures need it.",
+    "skip": "Skip for now",
+    "meanwhile": "Go on, the download continues",
+    "later": "If you change your mind: the same button is on the \"Add a picture\" page and in the settings."
+  },
+  "enlarger": {
+    "title": "Enlarging pictures",
+    "missing": "Real-ESRGAN is missing. It enlarges new pictures so that they stay sharp. Without it they can still be added, but look softer.",
+    "hint": "Real-ESRGAN keeps new pictures sharp. It is not installed.",
+    "installed": "Real-ESRGAN is installed. New pictures are enlarged with it.",
+    "download": "Download ({{size}} MB)",
+    "downloading": "Downloading… {{percent}} %",
+    "unpacking": "Checking and unpacking…",
+    "about": "What does this button do?",
+    "why": "It downloads Real-ESRGAN, a free program that enlarges pictures to four times their size without blurring them. This program starts it when you add a picture.",
+    "from": "Downloaded from",
+    "to": "Put into this folder",
+    "details": "The {{size}} MB file is checked before it is used, and 15 MB of it are kept. Your pictures stay on this PC. It needs a graphics card with Vulkan. Nothing else on the PC is changed, and uninstalling this program removes it too."
+  },
   "confirm": {
     "cancel": "Cancel"
   },
@@ -126,7 +148,9 @@
     "added": "Added \"{{name}}\". To see it in Wallpaper Engine, click another wallpaper and then this one again.",
     "cut": "Cut out",
     "back": "Back",
-    "accept": "Add to the wallpaper"
+    "accept": "Add to the wallpaper",
+    "missing": "Enlarged without Real-ESRGAN, so the picture is a bit softer. To get it sharp, download Real-ESRGAN, then go back and cut out again.",
+    "failed": "Real-ESRGAN does not work on this PC, probably because of the graphics card. The picture was enlarged without it and is a bit softer."
   },
   "characters": {
     "name": "Name in Wallpaper Engine",
@@ -173,12 +197,14 @@
     "lastPicture": "This is the only picture in the wallpaper, so it cannot be removed.",
     "busyBackground": "The background is not one plain color, so it cannot be removed. Ask the AI for a plain dark green background, RGB(22, 33, 29).",
     "nothingLeft": "Nothing is left after removing the background. Move the slider to the left.",
-    "noEsrgan": "Real-ESRGAN is missing, so pictures cannot be added. Download the Windows zip from https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0 and unpack it to C:\\Tools\\RealESRGAN.",
     "esrganFailed": "Real-ESRGAN could not enlarge the picture. {{detail}}",
     "noOriginal": "The original picture of \"{{detail}}\" is missing in its folder (steps), so it cannot be edited.",
     "wallpaperName": "Type a name with letters from A to Z or digits.",
     "wallpaperExists": "There is already a folder called \"{{detail}}\". Type another name.",
-    "linkFailed": "The wallpaper could not be added to Wallpaper Engine. {{detail}}"
+    "linkFailed": "The wallpaper could not be added to Wallpaper Engine. {{detail}}",
+    "enlargerMissing": "The large copy of this picture has to be made again, and only Real-ESRGAN keeps it sharp. Download it first, then try again.",
+    "downloadFailed": "The download did not work. Check the internet connection and try again. {{detail}}",
+    "downloadWrong": "The downloaded file is not the expected one, so it was not used. Try again later."
   },
   "tools": {
     "place": "Place on screen",
