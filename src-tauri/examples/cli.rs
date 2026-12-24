@@ -18,6 +18,7 @@ use std::{env, fs};
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
 use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
+use wallpaper_scene_editor_lib::motion::Motion;
 use wallpaper_scene_editor_lib::project::{self, NewVersion, Place, Project};
 use wallpaper_scene_editor_lib::templates::Start;
 use image::DynamicImage;
@@ -104,7 +105,7 @@ fn main() -> Any<()> {
             println!("placed the cigarette of {key}");
         }
         ["motion", key, motion, hair] => {
-            let motion = serde_json::from_str(&fs::read_to_string(motion)?)?;
+            let motion = Motion::from_file(serde_json::from_str(&fs::read_to_string(motion)?)?)?;
             p.save_motion(key, motion, &fs::read(hair)?)?;
             println!("{key} moves");
         }

@@ -1,7 +1,7 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "i18next";
 
-// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, motion.rs, photos.rs and project.rs
+// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, motion.rs, photos.rs, project.rs and removed.rs
 
 export type Size = "full" | "legs" | "fill";
 export type Background = "clear" | "green" | "flat" | "busy";
@@ -118,6 +118,16 @@ export interface Names {
   version: string;
 }
 
+/** Something that can be brought back. */
+export interface Removed {
+  name: string;
+  label: string;
+  /** The picture of a version that is still there, from before an edit. */
+  edit: boolean;
+  /** Milliseconds since 1970. */
+  time: number;
+}
+
 /** What a photo shows. */
 export interface Shot {
   key: string;
@@ -158,7 +168,11 @@ export interface Motion {
   width: number;
   neck: Point;
   sway: MotionPart;
+  /** Hips and knees. */
+  legs: MotionPart;
   breathing: MotionPart;
+  /** Sway, legs and breathing always have the same rhythm instead of a random one. */
+  steady: boolean;
   /** `length`: from `top` to the tips. `waves` run through the hair. */
   hair: (MotionPart & { top: Point; length: number; waves: number }) | null;
   eyes: Eye[];
@@ -214,12 +228,16 @@ export const backend = {
   savePhoto: (shot: Shot, width: number, replace: string | null) =>
     invoke<string>("save_photo", { shot, width, replace }),
   removeVersion: (key: string) => invoke<void>("remove_version", { key }),
+  /** The newest first. */
+  removed: () => invoke<Removed[]>("removed"),
+  /** Returns the key of the version. */
+  restore: (name: string) => invoke<string>("restore", { name }),
   showFolder: (key: string | null) => invoke<void>("show_folder", { key }),
 };
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>, hair/<key>, pose-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
+ * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);

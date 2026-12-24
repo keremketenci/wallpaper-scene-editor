@@ -14,7 +14,7 @@ function part(slider, down, up) {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const id = settings.character;
+	const id = shared.character || settings.character; // see characters_change.js
 	const place = TOP[id];
 	value.x = value.y = 0;
 	if (!place) return value;

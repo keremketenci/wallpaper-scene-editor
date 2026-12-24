@@ -572,7 +572,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                 <h2 className="text-sm font-medium">{t("motion.body")}</h2>
                 <p className="text-xs text-muted-foreground">{t("motion.bodyHint")}</p>
               </section>
-              {(["sway", "breathing"] as const).map((part) => (
+              {(["sway", "legs", "breathing"] as const).map((part) => (
                 <section key={part} className="space-y-3">
                   {heading(t(`motion.${part}`), motion[part].strength > 0, (on) =>
                     setMotion({ ...motion, [part]: { ...motion[part], strength: on ? 1 : 0 } }),
@@ -581,6 +581,23 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                     sliders(motion[part], (to) => setMotion({ ...motion, [part]: { ...motion[part], ...to } }))}
                 </section>
               ))}
+              {(motion.sway.strength > 0 || motion.legs.strength > 0 || motion.breathing.strength > 0) && (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-medium">{t("motion.rhythm")}</h2>
+                  <ToggleGroup
+                    variant="outline"
+                    size="sm"
+                    spacing={0}
+                    disabled={busy}
+                    value={[motion.steady ? "steady" : "random"]}
+                    onValueChange={([next]) => next && setMotion({ ...motion, steady: next === "steady" })}
+                  >
+                    <ToggleGroupItem value="random">{t("motion.random")}</ToggleGroupItem>
+                    <ToggleGroupItem value="steady">{t("motion.steady")}</ToggleGroupItem>
+                  </ToggleGroup>
+                  <p className="text-xs text-muted-foreground">{t("motion.rhythmHint")}</p>
+                </section>
+              )}
               <section className="space-y-3">
                 {heading(t("motion.blink"), motion.eyes.length > 0, (on) => setEyes(on ? 2 : 0))}
                 {motion.eyes.length > 0 && (

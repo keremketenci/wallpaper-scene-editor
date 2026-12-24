@@ -16,6 +16,7 @@ use crate::align::{self, Shades};
 use crate::cutout;
 use crate::items;
 use crate::problem::{At, Result};
+use crate::change::or_changing;
 use crate::project::{Info, Project, Version, Wallpaper, has_script, order, read, write};
 
 const EFFECT: &str = "effects/character_motion/effect.json";
@@ -88,7 +89,12 @@ pub struct Motion {
     pub width: f64,
     pub neck: Point,
     pub sway: Part,
+    /// Hips and knees: the weight goes from one leg to the other.
+    pub legs: Part,
     pub breathing: Part,
+    /// Sway, legs and breathing always have the same rhythm instead of a random one.
+    #[serde(default)]
+    pub steady: bool,
     pub hair: Option<Hair>,
     /// None, one or two.
     pub eyes: Vec<Eye>,
@@ -191,10 +197,18 @@ impl Eye {
 }
 
 impl Motion {
+    /// The content of a `motion.json`, also of an older one.
+    pub fn from_file(mut motion: Value) -> serde_json::Result<Self> {
+        // Up to 1.8.0 the legs were a part of the sway
+        if motion["sway"].is_object() && motion["legs"].is_null() {
+            motion["legs"] = motion["sway"].clone();
+        }
+        serde_json::from_value(motion)
+    }
     /// Brings everything into the range the effect knows and takes the skin from the picture.
     fn fitted(mut self, picture: &RgbaImage) -> Self {
         let speed = |n: f64| n.clamp(0.3, 3.0);
-        for part in [&mut self.sway, &mut self.breathing] {
+        for part in [&mut self.sway, &mut self.legs, &mut self.breathing] {
             *part = Part { strength: part.strength.clamp(0.0, 2.0), speed: speed(part.speed) };
         }
         let Blink { speed: fast, pause, lash } = self.blink;
@@ -271,6 +285,7 @@ impl Motion {
         put("width".into(), self.width.into());
         put("hair".into(), text(&[top[0], top[1], long]).into());
         put("strength".into(), text(&[self.sway.strength, self.breathing.strength, loose, waves]).into());
+        put("lower".into(), self.legs.strength.into());
         put("lash".into(), self.blink.lash.into());
         for i in 0..2 {
             let eye = self.eyes.get(i);
@@ -313,7 +328,7 @@ impl Version {
         if !path.exists() {
             return Ok(None);
         }
-        serde_json::from_value(read(&path)?).at(&path).map(Some)
+        Motion::from_file(read(&path)?).at(&path).map(Some)
     }
     /// How it moves now.
     fn moving(&self) -> Result<Option<Motion>> {
@@ -440,7 +455,7 @@ impl Project {
 
 /// Name and text of the settings in Wallpaper Engine, and what they belong to: sliders are only shown
 /// while that switch is on. They change what was set in this program, 1 leaves it as it is.
-const SETTINGS: [(&str, &str, Option<&str>); 14] = [
+const SETTINGS: [(&str, &str, Option<&str>); 18] = [
     (SWITCH, "Character motion", None),
     ("motionblink", "Blinking", None),
     ("motionblinkspeed", "Blink speed", Some("motionblink")),
@@ -449,14 +464,19 @@ const SETTINGS: [(&str, &str, Option<&str>); 14] = [
     ("motionhairstrength", "Hair strength", Some("motionhair")),
     ("motionhairwaves", "Hair waves", Some("motionhair")),
     ("motionhairspeed", "Hair speed", Some("motionhair")),
+    (RHYTHM, "Body rhythm", None),
     ("motionsway", "Body sway", None),
     ("motionswaystrength", "Sway strength", Some("motionsway")),
     ("motionswayspeed", "Sway speed", Some("motionsway")),
+    ("motionlegs", "Legs and hips", None),
+    ("motionlegsstrength", "Legs and hips strength", Some("motionlegs")),
+    ("motionlegsspeed", "Legs and hips speed", Some("motionlegs")),
     ("motionbreathing", "Breathing", None),
     ("motionbreathingstrength", "Breathing strength", Some("motionbreathing")),
     ("motionbreathingspeed", "Breathing speed", Some("motionbreathing")),
 ];
 const GROUP: &str = "groupcharactermotion";
+const RHYTHM: &str = "motionrhythm";
 
 impl Wallpaper {
     /// Gives every version its effect, or takes it out, and shows the settings if anything moves.
@@ -471,15 +491,19 @@ impl Wallpaper {
             let Some(motion) = motion else { continue };
             moving.push(v.value());
             let mut entry = json!({ "speeds": {
-                "sway": motion.sway.speed, "breathing": motion.breathing.speed, "blink": motion.blink.speed,
+                "sway": motion.sway.speed, "legs": motion.legs.speed, "breathing": motion.breathing.speed, "blink": motion.blink.speed,
                 "pause": motion.blink.pause, "hair": motion.hair.as_ref().map_or(1.0, |h| h.speed),
             }});
             if let (Some(at), Ok(place)) = (v.mouth()?, self.place_of(v)) {
                 entry["mouth"] = json!({
                     "at": at, "scale": place.scale, "feet": motion.feet, "waist": motion.waist, "chest": motion.chest,
                     "neck": motion.neck, "width": motion.width, "sway": motion.sway.strength,
+                    "legs": motion.legs.strength,
                     "breathing": motion.breathing.strength,
                 });
+            }
+            if motion.steady {
+                entry["steady"] = true.into();
             }
             table.insert(v.value(), entry);
         }
@@ -553,14 +577,26 @@ impl Wallpaper {
         let Some(at) = self.room_for_motion(!moving.is_empty()) else { return };
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
         let chosen: Vec<String> = moving.iter().map(|id| format!("character.value == '{id}'")).collect();
-        let chosen = (moving.len() < all).then(|| format!("({})", chosen.join(" || ")));
+        let chosen = (moving.len() < all).then(|| or_changing(&chosen.join(" || ")));
         properties.entry(GROUP).or_insert_with(|| json!({
             "index": 0, "open": false, "order": at, "text": "Character Motion", "type": "group", "value": "",
         }));
-        for (i, (name, text, switch)) in SETTINGS.iter().enumerate() {
+        let mut before = at;
+        for (name, text, switch) in &SETTINGS {
+            if !properties.contains_key(*name) {
+                make_room(properties, before + 1);
+            }
             let setting = properties.entry(*name).or_insert_with(|| {
-                let order = at + 1 + i as i64;
-                if switch.is_some() {
+                let order = before + 1;
+                if *name == RHYTHM {
+                    let option = |label: &str, value: &str| json!({ "label": label, "value": value });
+                    json!({
+                        "index": 0, "options": [
+                            option("As set for the character", "own"), option("Random", "random"), option("Steady", "steady"),
+                        ],
+                        "order": order, "text": text, "type": "combo", "value": "own",
+                    })
+                } else if switch.is_some() {
                     json!({
                         "condition": "", "fraction": true, "index": 0, "max": 3.0, "min": 0.1, "order": order,
                         "precision": 2, "step": 0.05, "text": text, "type": "slider", "value": 1.0,
@@ -569,6 +605,7 @@ impl Wallpaper {
                     json!({ "index": 0, "order": order, "text": text, "type": "bool", "value": true })
                 }
             });
+            before = order(setting);
             let mut needs: Vec<String> = chosen.iter().cloned().collect();
             if *name != SWITCH {
                 needs.push(format!("{SWITCH}.value"));
@@ -597,10 +634,15 @@ impl Wallpaper {
         let before = properties.get("groupcigarette").or(properties.get("character")).map(order)?;
         let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
         let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(before) + 1);
-        for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
-            p["order"] = (order(p) + 1 + SETTINGS.len() as i64).into();
-        }
+        make_room(properties, at);
         Some(at)
+    }
+}
+
+/// Everything from this place on moves down by one.
+fn make_room(properties: &mut Map<String, Value>, at: i64) {
+    for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
+        p["order"] = (order(p) + 1).into();
     }
 }
 
@@ -617,7 +659,7 @@ mod tests {
         let eye = Eye { corners: [[60.0, 30.0], [40.0, 30.0]], top: [50.0, 26.0], bottom: [50.0, 34.0], skin: None };
         Motion {
             on: true, feet: [50.0, 200.0], waist: [50.0, 100.0], chest: [50.0, 80.0], width: 20.0, neck: [50.0, 60.0],
-            sway: Part { strength: 1.0, speed: 1.0 }, breathing: Part { strength: 9.0, speed: 0.5 }, hair: Some(Hair { top: [50.0, 10.0], length: 40.0, strength: 1.0, waves: 1.0, speed: 1.5 }),
+            sway: Part { strength: 1.0, speed: 1.0 }, legs: Part { strength: 0.5, speed: 1.0 }, breathing: Part { strength: 9.0, speed: 0.5 }, steady: false, hair: Some(Hair { top: [50.0, 10.0], length: 40.0, strength: 1.0, waves: 1.0, speed: 1.5 }),
             eyes: vec![eye], blink: Blink { speed: 1.0, pause: 2.0, lash: 0.4 },
         }
     }
@@ -663,17 +705,28 @@ mod tests {
         let saved = first.motion().unwrap().unwrap();
         assert_eq!((saved.breathing.strength, saved.eyes[0].corners), (2.0, [[40.0, 30.0], [60.0, 30.0]]));
         assert_eq!(saved.eyes[0].skin, Some([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]));
+        // A file of 1.8.0: the legs do what the sway did
+        let file = first.motion_file();
+        let text = fs::read_to_string(&file).unwrap();
+        let mut old: Value = serde_json::from_str(&text).unwrap();
+        old.as_object_mut().unwrap().shift_remove("legs");
+        old["sway"]["strength"] = 0.0.into();
+        fs::write(&file, old.to_string()).unwrap();
+        assert_eq!(first.motion().unwrap().unwrap().legs.strength, 0.0);
+        fs::write(&file, text).unwrap();
+
         let mut w = p.load().unwrap();
         let first_effect = effect(&w, &first).unwrap();
         let pass = &first_effect[0]["passes"][0];
         assert_eq!(pass["textures"][1], "characters/alice/standing_original_motion");
         assert_eq!(pass["constantshadervalues"]["legs"], "50.00000 200.00000 50.00000 100.00000");
+        assert_eq!(pass["constantshadervalues"]["lower"], 0.5);
         assert_eq!(pass["constantshadervalues"]["corners2"], "0.00000 0.00000 0.00000 0.00000");
         assert!(effect(&w, &sitting).is_none());
         let group = w.group_mut().unwrap()["angles"].clone();
         assert_eq!(group["value"], before);
         let script = group["script"].as_str().unwrap();
-        assert!(script.contains("CHARACTERS = {\"1\":{\"speeds\":{\"sway\":1.0,\"breathing\":0.5,\"blink\":1.0,\"pause\":2.0,\"hair\":1.5},\"mouth\":{\"at\":[50.0,34.0]") && script.contains("\nfunction createMotion()"));
+        assert!(script.contains("CHARACTERS = {\"1\":{\"speeds\":{\"sway\":1.0,\"legs\":1.0,\"breathing\":0.5,\"blink\":1.0,\"pause\":2.0,\"hair\":1.5},\"mouth\":{\"at\":[50.0,34.0]") && script.contains("\nfunction createMotion()"));
         assert!(!script.contains("#include") && !script.contains("%s"));
         let mask = image::open(p.wallpaper().join("materials/characters/alice/standing_original_motion.png")).unwrap();
         let mask = mask.into_rgb8();
@@ -686,11 +739,24 @@ mod tests {
         let names: Vec<_> = [GROUP].into_iter().chain(SETTINGS.map(|s| s.0)).collect();
         assert_eq!(settings(&w), names);
         let condition = |w: &Wallpaper, name: &str| w.project["general"]["properties"][name]["condition"].clone();
-        assert_eq!(condition(&w, SWITCH), "(character.value == '1')");
+        assert_eq!(condition(&w, SWITCH), "(character.value == '1' || characterchange.value != 'off')");
         assert_eq!(
             condition(&w, "motionhairstrength"),
-            "(character.value == '1') && charactermotion.value && motionhair.value",
+            "(character.value == '1' || characterchange.value != 'off') && charactermotion.value && motionhair.value",
         );
+        // A wallpaper from before there was a rhythm: it gets its place in between
+        let orders = |w: &Wallpaper| -> Vec<i64> {
+            let mut all: Vec<_> = w.project["general"]["properties"].as_object().unwrap().values().map(order).collect();
+            all.sort();
+            all
+        };
+        let places = orders(&w);
+        w.project["general"]["properties"].as_object_mut().unwrap().shift_remove(RHYTHM);
+        p.save(&mut w).unwrap();
+        w = p.load().unwrap();
+        assert_eq!(settings(&w), names);
+        assert_eq!(orders(&w).windows(2).filter(|o| o[0] == o[1]).count(), places.windows(2).filter(|o| o[0] == o[1]).count());
+
         // What was chosen in the editor stays, and so do the numbers of the effect
         w.project["general"]["properties"]["motionhairstrength"]["value"] = 1.5.into();
         p.save(&mut w).unwrap();
@@ -712,7 +778,10 @@ mod tests {
         assert_eq!(hair.dimensions(), (80, 200));
         assert!(hair.get_pixel(5, 90).0 == [255] && hair.get_pixel(15, 90).0 == [0]);
         let w = p.load().unwrap();
-        assert_eq!(condition(&w, SWITCH), "(character.value == '1' || character.value == '3')");
+        assert_eq!(
+            condition(&w, SWITCH),
+            "(character.value == '1' || character.value == '3' || characterchange.value != 'off')",
+        );
         assert!(add("Lying", "Original", &plain(100, 200, 30), [0, 0, 100, 200]).motion().unwrap().is_none());
 
         // Another picture: the points stay, the skin is taken from the new one

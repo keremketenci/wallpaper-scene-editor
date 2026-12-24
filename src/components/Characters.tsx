@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cigarette, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { BringBack } from "@/components/BringBack";
 import { useConfirm } from "@/components/Confirm";
 import { EnlargerHint } from "@/components/Enlarger";
 import { ItemsPanel } from "@/components/ItemsPanel";
@@ -18,6 +19,7 @@ import {
   type Details,
   type Editing,
   type Place,
+  type Removed,
   type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
@@ -244,6 +246,26 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     });
   };
 
+  /** Unfinished work here would be lost. */
+  const mayBringBack = async () => {
+    if (changed && !(await discard())) return false;
+    stopEditing();
+    setMessage(null);
+    if (selected) await show(selected.item);
+    return true;
+  };
+
+  const bringBack = (item: Removed) =>
+    work(async () => {
+      setMessage({ kind: "busy", text: t("bringBack.working") });
+      const key = await backend.restore(item.name);
+      onSaved();
+      const next = (await reload())?.versions.find((v) => v.key === key);
+      onSelect(key);
+      if (next) await show(next);
+      setMessage({ kind: "done", text: t(item.edit ? "bringBack.doneEdit" : "bringBack.done", { name: next?.label }) });
+    });
+
   const details = selected?.details;
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const image = edit?.retouched.canvas ?? selected?.image ?? null;
@@ -384,16 +406,19 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
         )}
         <Message message={message} />
         {needsEnlarger && <EnlargerHint />}
-        {selected && (
-          <div className="mt-auto grid gap-2">
+        <div className="mt-auto grid gap-2">
+          {selected && (
             <Button variant="outline" onClick={() => backend.showFolder(selected.item.key).catch(fail)}>
               <FolderOpen /> {t("characters.folder")}
             </Button>
+          )}
+          <BringBack disabled={busy} onOpen={mayBringBack} onPick={(item) => void bringBack(item)} />
+          {selected && (
             <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
               <Trash2 /> {t("characters.remove")}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </aside>
     </div>
   );

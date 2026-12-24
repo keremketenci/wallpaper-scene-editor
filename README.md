@@ -22,7 +22,8 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Add a cigarette, with smoke at its tip
 - Make characters move: breathing, a slight sway, hair in the wind and blinking
 - Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
-- Rename and remove characters
+- Let Wallpaper Engine show another character every hour, every day or at every start
+- Rename and remove characters, and bring back removed ones and pictures from before an edit
 - Save photos of a character on any background color, for the Windows desktop, and change them later
 
 Before every change `scene.json` and `project.json` are copied to `backups`, which keeps the newest 30. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
@@ -105,9 +106,10 @@ Smoke needs a wallpaper with a smoke layer. Existing characters get items on the
 On the page **Characters**, click a character on the left to see its poses:
 - **Move or resize**: drag the character or use the mouse wheel. The arrow keys move it by one pixel of the screen, with Shift by ten, so it can go to the side without changing its height. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
 - **Rename**: change **Name in Wallpaper Engine**. Folder names stay the same.
-- **Edit the picture**: clean up by hand or cut it out again. The files from before are kept in `characters/_removed`, for the last 30 edits.
+- **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
 - **Items**: add, move or remove a cigarette.
-- **Remove**: the files are moved to `characters/_removed`, which keeps the last 30 removed ones. To keep one forever, move its folder somewhere else.
+- **Remove**: takes the character out of the wallpaper. The last 30 removed ones are kept.
+- **Bring something back**: the list of both. A removed character returns to its place with its cigarette, its motion and the settings Wallpaper Engine remembers for it. An edited one gets its earlier picture and cigarette again, and the picture of now moves into the list, so you can switch back. All of it is in the folder `characters/_removed`. To keep something forever, copy its folder somewhere else.
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
@@ -119,6 +121,14 @@ Every picture has its own settings there, shown while it is chosen under **Chara
 Positions go from -100 to 100. At the ends, only an edge of the character is left on the screen; at 100, **Position Y** shows the feet, whatever the size. A cigarette reaches every edge of the picture. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
 
 What is set in the program is the default: position 0 and size 1. Wallpaper Engine remembers its own changes for every picture. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
+
+### Another character by itself
+With two or more characters there is the category **Change Automatically** in Wallpaper Engine. It is off at first.
+- **Another character**: every 10 or 30 minutes, every hour, every 3 hours, every day, or at every start. The old one fades out and the new one fades in.
+- **Random order**: everyone has a turn before somebody comes again. Off: in the order of the list.
+- Below that, every character can be left out.
+
+To see a certain one in between, or to change its position, pick it under **Character**. It stays until the next change. All of its own settings are used whenever it is shown.
 
 ## Characters that move
 On the page **Motion** a still picture learns to breathe, sway a little, blink and move its hair. It works for every pose, because you show where everything is. Nothing changes until you press **Save changes**.
@@ -135,14 +145,16 @@ A new version of the same pose takes all of this over. An AI never draws a pose 
 
 The movement belongs to the character: it comes along when the character is moved or resized, here or in Wallpaper Engine. A cigarette and its smoke follow the mouth. The clock and everything else stand still, and photos show the character without motion.
 
-In Wallpaper Engine there is the category **Character Motion**. It is shown while a character that moves is chosen:
+In Wallpaper Engine there is the category **Character Motion**. It is shown while a character that moves is chosen, or while they change automatically:
 
 | Setting | Can be changed |
 |---|---|
 | **Character motion** | Everything on or off |
 | **Blinking** | On or off, speed, time between blinks |
 | **Hair in the wind** | On or off, strength, waves, speed |
+| **Body rhythm** | As set for the character, random, or steady: sway, legs and breathing never rest |
 | **Body sway** | On or off, strength, speed |
+| **Legs and hips** | On or off, strength, speed. The weight goes from one leg to the other |
 | **Breathing** | On or off, strength, speed |
 
 What is set in the program is the default: 1 leaves it as it is, 2 is twice as much.
@@ -192,20 +204,23 @@ cargo clippy --all-targets
 | `src-tauri/windows/hooks.nsh` | Removes Real-ESRGAN when the program is uninstalled |
 | `src-tauri/src/items.rs`, `items/` | Items such as the cigarette: their pictures, and drawing them into a picture |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
-| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. Together with `motion.rs` the only place that changes them |
+| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. Together with `motion.rs` and `removed.rs` the only place that changes them |
+| `src-tauri/src/removed.rs` | Brings back removed characters and pictures from before an edit |
 | `src-tauri/src/align.rs` | Finds the face, the eyes and the body on another version of a pose |
 | `src-tauri/src/motion.rs`, `motion/` | Moving characters: `motion.json`, the mask, the effect with its script and settings |
+| `src-tauri/src/change.rs` | The category "Change Automatically" |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
 | `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
 | `src-tauri/src/templates.rs`, `templates/` | What a new wallpaper can start with: `empty` and `character-stage` |
 | `src-tauri/src/commands.rs` | What the window can ask for, and the pictures shown in it |
-| `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (position, size, smoke, cigarette) |
+| `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (position, size, smoke, cigarette, automatic change) |
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
 | `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
 | `src/components/AddPicture.tsx`, `Characters.tsx`, `Motion.tsx`, `Photo.tsx` | The pages of a wallpaper |
 | `src/components/SavedPhotos.tsx` | The list of saved photos |
+| `src/components/BringBack.tsx` | The list of what can be brought back |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/ItemsPanel.tsx`, `src/lib/items.ts` | Adding items, and moving them with the mouse |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
@@ -225,6 +240,7 @@ cargo clippy --all-targets
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So **Cigarette** comes after everything that belongs to **Character**.
+- Scripts cannot change a setting, so `characters_change.js` shows and hides the layers itself and writes the number of the shown character to `shared.character`. Every script that needs it reads `shared.character || settings.character`.
 - Motion is one effect for all characters, `motion/character_motion.frag`. Where the body, the eyes and the hair are comes from `motion.json` and `motion-hair.png` in the folder of the version. The preview runs the same shader and the same `motion_state.js` as the wallpaper, so it cannot look different; the few things around them exist twice and have to stay alike: `constants`, `mask` and `skin_of` in `motion.rs`, `setUp`, `mask` and `skin` in `motion.ts`. All numbers of the movement itself are in the shader and in `motion_state.js`.
 - The effect bends the picture, there are no separate parts. Near the edge of the picture it only moves as far as there is free space.
 - `align.rs` finds the parts of a pose on a picture that was drawn again. It compares shades of gray, from coarse to fine, first the head, then each eye and the points of the body around it.

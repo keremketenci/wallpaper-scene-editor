@@ -28,9 +28,12 @@ uniform float u_lash; // {"material":"lash","label":"Thickness of the lashes","d
 
 // Sway, breathing, hair and the ripples in it: 1 is normal, 0 is none
 uniform vec4 u_strength; // {"material":"strength","label":"Strength","default":"1 1 1 1"}
+uniform float u_lower; // {"material":"lower","label":"Strength of hips and legs","default":1}
 
 // Lean, hip, head and breath
 uniform vec4 u_body; // {"material":"body","label":"Body","default":"0 0 0 0"}
+// Knees, and how much lower the body is
+uniform vec2 u_step; // {"material":"step","label":"Step","default":"0 0"}
 // Push of the wind, strength of the ripples and their two phases
 uniform vec4 u_wind; // {"material":"wind","label":"Wind","default":"0 0 0 0"}
 uniform float u_blink; // {"material":"blink","label":"Blink","default":0}
@@ -41,7 +44,7 @@ float bell(float x) {
 
 // How far the body moves at a point. "bodyOffset" in motion_state.js is the same in JavaScript.
 vec2 bodyOffset(vec2 p) {
-	vec4 body = vec4(u_body.xyz * u_strength.x, u_body.w * u_strength.y);
+	vec4 body = u_body * vec4(u_strength.x, u_lower, u_strength.x, u_strength.y);
 	vec2 feet = u_legs.xy;
 	vec2 waist = u_legs.zw;
 	vec2 chest = u_chest.xy;
@@ -53,24 +56,30 @@ vec2 bodyOffset(vec2 p) {
 	vec2 up = (neck - feet) / tall;
 	vec2 side = vec2(-up.y, up.x);
 	float height = clamp(dot(p - feet, up) / tall, 0.0, 1.5);
-	float hip = bell((height - dot(waist - feet, up) / tall) / 0.24) * smoothstep(0.0, 0.3, height);
-	vec2 offset = side * torso * (body.x * 0.024 * pow(height, 1.5) + body.y * 0.012 * hip);
+	// The weight goes from one leg to the other
+	float belt = max(dot(waist - feet, up) / tall, 0.1);
+	float ground = smoothstep(0.0, 0.3, height);
+	float hips = bell((height - belt * 0.88) / 0.24) * ground;
+	float knees = bell((height - belt * 0.5) / 0.2) * ground;
+	vec2 step_ = u_step * u_lower;
+	vec2 offset = side * torso * (body.x * 0.05 * pow(height, 1.5) + body.y * 0.045 * hips + step_.x * 0.035 * knees);
+	offset -= up * torso * step_.y * 0.016 * smoothstep(0.0, belt * 0.8, height);
 
 	// The head turns around the neck
 	vec2 spine = (neck - waist) / torso;
 	vec2 across = vec2(-spine.y, spine.x);
 	float along = dot(p - waist, spine) / torso;
 	vec2 fromNeck = p - neck;
-	offset += vec2(-fromNeck.y, fromNeck.x) * body.z * 0.016 * smoothstep(0.98, 1.5, along);
+	offset += vec2(-fromNeck.y, fromNeck.x) * body.z * 0.033 * smoothstep(0.98, 1.5, along);
 
 	// Breathing in lifts the shoulders and what is on them and widens the rib cage
 	float lift = smoothstep(0.05, 0.8, along) * mix(1.0, 0.6, smoothstep(0.95, 1.5, along));
-	offset += spine * torso * body.w * 0.013 * lift;
+	offset += spine * torso * body.w * 0.029 * lift;
 	float out_ = dot(p - chest, across);
 	float far = abs(out_) / max(u_width, 1.0);
 	float ribs = bell((along - dot(chest - waist, spine) / torso) / 0.32);
 	float wide = min(far, 1.0) * (1.0 - smoothstep(1.0, 2.2, far)) * sign(out_);
-	offset += across * u_width * wide * ribs * body.w * 0.016;
+	offset += across * u_width * wide * ribs * body.w * 0.024;
 	return offset;
 }
 

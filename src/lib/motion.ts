@@ -56,7 +56,9 @@ export function guess(picture: ImageData): Motion {
     width: Math.max(20, Math.round((row.right - row.left) * 0.3)),
     neck: at(0.2),
     sway: { strength: 1, speed: 1 },
+    legs: { strength: 1, speed: 1 },
     breathing: { strength: 1, speed: 1 },
+    steady: false,
     hair: null,
     eyes: [],
     blink: { speed: 1, pause: 1, lash: 0.38 },
@@ -368,9 +370,11 @@ export class MovingPicture {
   /** How strong is told to the shader, see `setUp`. */
   private wanted: Wanted = {
     sway: { strength: 1, speed: 1 },
+    legs: { strength: 1, speed: 1 },
     breathing: { strength: 1, speed: 1 },
     hair: { strength: 1, speed: 1, waves: 1 },
     blink: { strength: 1, speed: 1, pause: 1 },
+    steady: false,
   };
 
   constructor(image: HTMLImageElement, private readonly pixels: ImageData) {
@@ -434,6 +438,9 @@ export class MovingPicture {
     this.set("width", motion.width);
     this.set("hair", ...(hair ? [...hair.top, Math.max(1, painted.length(hair.top))] : [0, 0, 1]));
     this.set("strength", motion.sway.strength, motion.breathing.strength, hair?.strength ?? 0, hair?.waves ?? 0);
+    this.wanted.steady = motion.steady;
+    this.set("lower", motion.legs.strength);
+    this.wanted.legs.speed = motion.legs.speed;
     this.wanted.sway.speed = motion.sway.speed;
     this.wanted.breathing.speed = motion.breathing.speed;
     this.wanted.hair.speed = hair?.speed ?? 1;
@@ -450,8 +457,9 @@ export class MovingPicture {
     }
   }
 
-  private show({ body, wind, blink }: MotionState) {
+  private show({ body, step, wind, blink }: MotionState) {
     this.set("body", ...body);
+    this.set("step", ...step);
     this.set("wind", ...wind);
     this.set("blink", blink);
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -463,7 +471,7 @@ export class MovingPicture {
   }
   /** Standing still, with the eyes closed. */
   closeEyes() {
-    this.show({ body: [0, 0, 0, 0], wind: [0, 0, 0, 0], blink: 1 });
+    this.show({ body: [0, 0, 0, 0], step: [0, 0], wind: [0, 0, 0, 0], blink: 1 });
   }
   free() {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();

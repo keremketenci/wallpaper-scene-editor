@@ -21,6 +21,7 @@ use crate::motion::Motion;
 use crate::photos::Shot;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
+use crate::removed::Removed;
 use crate::templates::Start;
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -667,6 +668,20 @@ pub fn remove_version(key: String, session: State<Session>) -> Result<()> {
     session.project()?.remove(&key)
 }
 
+/// Removed characters and pictures from before an edit, the newest first.
+#[tauri::command(async)]
+pub fn removed(session: State<Session>) -> Result<Vec<Removed>> {
+    session.project()?.removed()
+}
+
+/// Brings one of them back. Returns the key of the version.
+#[tauri::command(async)]
+pub fn restore(name: String, session: State<Session>) -> Result<String> {
+    // It shows the picture from before
+    *lock(&session.edit) = None;
+    session.project()?.restore(&name)
+}
+
 /// Opens the folder of a version, or the inbox.
 #[tauri::command(async)]
 pub fn show_folder(key: Option<String>, session: State<Session>) -> Result<()> {
@@ -716,6 +731,10 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
     if let Some(key) = path.strip_prefix("small/") {
         let v = session.project()?.version(key)?;
         return made(DynamicImage::from(v.complete()?).thumbnail(96, 96));
+    }
+    if let Some(name) = path.strip_prefix("removed/") {
+        let v = session.project()?.removed_version(&decoded(name))?;
+        return made(DynamicImage::from(v.complete()?).thumbnail(128, 128));
     }
     if let Some(kind) = path.strip_prefix("item/") {
         let item = items::sprite(kind).ok_or_else(no_picture)?;

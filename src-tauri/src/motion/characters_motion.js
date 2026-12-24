@@ -16,7 +16,7 @@ export function init() {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const { speeds = {}, mouth } = CHARACTERS[settings.character] || {};
+	const { speeds = {}, mouth, steady } = CHARACTERS[shared.character || settings.character] || {};
 	const on = settings.charactermotion !== false;
 	const setting = (name) => { const n = Number(settings['motion' + name]); return n > 0 ? n : 1; };
 	const part = (name) => ({
@@ -25,17 +25,20 @@ export function update(value) {
 	});
 	const now = next(engine.frametime, {
 		sway: part('sway'),
+		legs: part('legs'),
 		breathing: part('breathing'),
 		hair: Object.assign(part('hair'), { waves: setting('hairwaves') }),
 		blink: Object.assign(part('blink'), { pause: setting('blinkpause') * (speeds.pause || 1) }),
+		steady: settings.motionrhythm === 'steady' || (settings.motionrhythm !== 'random' && !!steady),
 	});
 	for (const { layer, material } of characters) {
 		if (!layer.visible) continue;
 		material.body = new Vec4(...now.body);
+		material.step = new Vec2(...now.step);
 		material.wind = new Vec4(...now.wind);
 		material.blink = now.blink;
 	}
-	const [x, y] = on && mouth ? bodyOffset(mouth.at, mouth, now.body) : [0, 0];
+	const [x, y] = on && mouth ? bodyOffset(mouth.at, mouth, now.body, now.step) : [0, 0];
 	shared.characterShift = { x: x * (mouth ? mouth.scale : 0), y: -y * (mouth ? mouth.scale : 0) };
 	return value;
 }

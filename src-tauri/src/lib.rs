@@ -1,4 +1,5 @@
 mod align;
+mod change;
 pub mod commands;
 pub mod cutout;
 pub mod enlarger;
@@ -12,6 +13,7 @@ mod portable;
 mod portable_update;
 pub mod problem;
 pub mod project;
+mod removed;
 pub mod templates;
 mod update;
 
@@ -75,6 +77,8 @@ pub fn run() {
             commands::pose_motion,
             commands::save_motion,
             commands::remove_version,
+            commands::removed,
+            commands::restore,
             commands::show_folder,
         ])
         .run(context)
