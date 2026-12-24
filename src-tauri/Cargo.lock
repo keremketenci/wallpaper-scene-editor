@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "wallpaper-scene-editor"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "chrono",
  "fast_image_resize",
