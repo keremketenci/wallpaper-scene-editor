@@ -8,7 +8,7 @@ import { SCREEN_H, SCREEN_W } from "@/lib/screen";
 
 /** x, y, width, height on the screen, y points down. */
 export type Box = [number, number, number, number];
-export type Part = "background" | "clock" | "media" | "heart" | "bars" | "trail";
+export type Part = "background" | "clock" | "media" | "heart" | "bars" | "trail" | "reaction";
 export type Values = Record<string, DisplayValue>;
 
 /** What is shown: the values by setting, and the places. */
@@ -30,6 +30,7 @@ export const PARTS: Record<Part, string[]> = {
   heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "lockheart"],
   bars: ["audiobars", "audiobarside", "audiobaropacity", "audiobarcolor", "audiobarcount", "audiobarspacing", "audiobarlayer"],
   trail: ["mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength"],
+  reaction: ["mousereaction", "mousereactionstrength", "mousereactionspeed"],
   background: ["backgroundcolor"],
 };
 export const SIZES: Record<Movable, string> = { clock: "datetimesize", media: "mediadisplaysize", heart: "heartsize" };
@@ -427,6 +428,25 @@ export function drawParts(context: CanvasRenderingContext2D, shown: Arrangement,
 /** The trail is only there while the mouse moves, so it is shown while its settings are open. */
 export function drawTrailOf(context: CanvasRenderingContext2D, shown: Arrangement) {
   if (isOn(shown, "trail")) drawTrail(context, shown);
+}
+
+/** Pixels the character moves with the mouse at the edge of the screen, see characters_position.js. */
+const REACH: Point = [28, 14];
+
+/** Goes on with the reaction of the character to the mouse, both from the top left of the screen. */
+export function react(old: Point, mouse: Point, { values }: Arrangement, seconds: number): Point {
+  const strength = values.mousereaction === true ? number(values, "mousereactionstrength") : 0;
+  const part = 1 - Math.exp(-3.5 * number(values, "mousereactionspeed") * Math.min(seconds, 0.1));
+  const next = (n: number, i: number, end: number) =>
+    n + (-limit((mouse[i] / end) * 2 - 1, -1, 1) * REACH[i] * strength - n) * part;
+  return [next(old[0], 0, SCREEN_W), next(old[1], 1, SCREEN_H)];
+}
+
+/** The end of a picture that reaches the edge of the screen is cut off there: it must not be seen. */
+export function hiddenEnds([x, y]: Point, [left, top, w, h]: Box): Point {
+  const within = (way: number, low: number, high: number, end: number) =>
+    limit(way, high >= end - 0.5 ? Math.min(0, end - high) : -Infinity, low <= 0.5 ? Math.max(0, -low) : Infinity);
+  return [within(x, left, left + w, SCREEN_W), within(y, top, top + h, SCREEN_H)];
 }
 
 /** The movable part at a point of the screen, the front one first. */

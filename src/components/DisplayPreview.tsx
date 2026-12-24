@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Item, Movable, Place, Point } from "@/lib/backend";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
 import {
-  boxOf, drawParts, drawTrailOf, isMovable, partAt, placeFor, SIZES, useFonts,
+  boxOf, drawParts, drawTrailOf, hiddenEnds, isMovable, partAt, react, placeFor, SIZES, useFonts,
   type Arrangement, type Box, type Part, type Song,
 } from "@/lib/display";
 import { drawItems, useSprites } from "@/lib/items";
@@ -55,6 +55,8 @@ export function DisplayPreview(props: DisplayPreviewProps) {
   const view = useRef({ zoom: 1, x: 0, y: 0 });
   const grab = useRef<Grab | null>(null);
   const lines = useRef<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const mouse = useRef<Point>([SCREEN_W / 2, SCREEN_H / 2]);
+  const reaction = useRef<Point>([0, 0]);
   // Several mouse events can arrive before React renders again
   const latest = useRef(shown);
   latest.current = shown;
@@ -104,8 +106,11 @@ export function DisplayPreview(props: DisplayPreviewProps) {
     drawParts(context, shown, true, song);
     if (character) {
       const { image, place: at, items } = character;
+      const [pw, ph] = [image.width * at.scale, image.height * at.scale];
+      const [left, top] = [at.x - pw / 2, SCREEN_H - at.y - ph / 2];
+      const [dx, dy] = hiddenEnds(reaction.current, [left, top, pw, ph]);
       context.save();
-      context.translate(at.x - (image.width * at.scale) / 2, SCREEN_H - at.y - (image.height * at.scale) / 2);
+      context.translate(left + dx, top + dy);
       context.scale(at.scale, at.scale);
       context.drawImage(image, 0, 0);
       drawItems(context, items);
@@ -142,6 +147,23 @@ export function DisplayPreview(props: DisplayPreviewProps) {
       context.strokeRect(cx - s / 2, cy - s / 2, s, s);
     }
   });
+
+  // The character reacts to the mouse while the settings for that are open
+  const reacts = selected === "reaction";
+  useEffect(() => {
+    reaction.current = [0, 0];
+    if (!reacts) return;
+    let frame = 0;
+    let last = performance.now();
+    const next = (now: number) => {
+      reaction.current = react(reaction.current, mouse.current, latest.current, (now - last) / 1000);
+      last = now;
+      if (canvas.current?.clientWidth) redraw();
+      frame = requestAnimationFrame(next);
+    };
+    frame = requestAnimationFrame(next);
+    return () => cancelAnimationFrame(frame);
+  }, [reacts, redraw]);
 
   // The clock goes on
   useEffect(() => {
@@ -230,6 +252,7 @@ export function DisplayPreview(props: DisplayPreviewProps) {
       onPointerMove={(e) => {
         const now = grab.current;
         const point = pointOf(e);
+        mouse.current = point;
         if (!now || !(e.buttons & 1)) {
           e.currentTarget.style.cursor = cornerAt(point) ? "nwse-resize" : partAt(shown, point, song) ? "move" : "";
           return;
@@ -245,6 +268,9 @@ export function DisplayPreview(props: DisplayPreviewProps) {
       }}
       onPointerUp={release}
       onPointerCancel={release}
+      onPointerLeave={() => {
+        mouse.current = [SCREEN_W / 2, SCREEN_H / 2];
+      }}
     />
   );
 }

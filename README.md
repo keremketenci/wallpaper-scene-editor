@@ -182,9 +182,11 @@ Nothing changes until you press **Save changes**. What you save is the normal lo
 - A setting you changed in Wallpaper Engine stays the way it is there until you reset it.
 - A part you move here is at its new place, also if you had dragged it somewhere else in Wallpaper Engine before. If you drag it there again later, that counts.
 
+**Mouse reaction** gives the wallpaper some depth: the character moves a little away from the mouse, with its cigarette and smoke. It is off at first, and has a strength and a speed. In Wallpaper Engine it is the category **Mouse Reaction**. A picture that is cut off at an edge of the screen never moves so far that its end can be seen.
+
 The media display remembers its corner that is nearest to the edge of the screen, because it gets wider with a long title. The songs, the audio bars and the mouse trail in the preview are only examples.
 
-Wallpapers made with version 1.9 or older get the setting **Opacity** with the first change on this page. A script or shader that was changed in the Wallpaper Engine editor is left alone; that part then cannot be moved here.
+Wallpapers made with version 1.9 or older get the settings **Opacity** and **Mouse Reaction** with the first change on this page. A script or shader that was changed in the Wallpaper Engine editor is left alone; that part then cannot be moved here.
 
 ## Photo for the Windows desktop
 Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:

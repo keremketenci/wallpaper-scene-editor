@@ -1,5 +1,5 @@
 //! What is on the screen besides the characters: clock, media display, heart, audio bars, mouse trail
-//! and the background color.
+//! and the background color. Also how the character reacts to the mouse, see `characters_position.js`.
 //!
 //! The values here are the normal ones of the wallpaper; Wallpaper Engine changes them on top. The
 //! first versions of the wallpaper had no opacity, and its scripts kept a dragged part where it was
@@ -16,7 +16,7 @@ use crate::problem::{At, Result};
 use crate::project::{Project, Wallpaper, order};
 
 /// All settings the page shows.
-const SETTINGS: [&str; 35] = [
+const SETTINGS: [&str; 38] = [
     "backgroundcolor",
     "datetime", "datetimestyle", "datetimelanguage", "datetimecolor", "datetimesize", "datetimeopacity", "datetime24h",
     "datetimeseconds", "datetimelayer", "lockdatetime",
@@ -26,6 +26,7 @@ const SETTINGS: [&str; 35] = [
     "audiobars", "audiobarside", "audiobarlayer", "audiobarcolor", "audiobaropacity", "audiobarcount",
     "audiobarspacing",
     "mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength",
+    "mousereaction", "mousereactionstrength", "mousereactionspeed",
 ];
 /// An opacity, the setting it comes after and the switch of its part.
 const OPACITIES: [(&str, &str, &str); 4] = [
@@ -246,6 +247,36 @@ impl Wallpaper {
         }
     }
 
+    /// The category "Mouse Reaction", off at first. It comes after everything that belongs to the characters.
+    fn reaction_settings(&mut self) {
+        if self.group_mut().is_none() {
+            return;
+        }
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        if properties.contains_key("mousereaction") {
+            return;
+        }
+        let categories = ["groupcharacterchange", "groupcharactermotion", "groupcigarette", "character"];
+        let Some(before) = categories.iter().find_map(|name| properties.get(*name)).map(order) else { return };
+        let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
+        let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(before) + 1);
+        let slider = |text: &str, min: f64| json!({
+            "condition": "mousereaction.value", "fraction": true, "index": 0, "max": 3, "min": min, "precision": 2,
+            "step": 0.05, "text": text, "type": "slider", "value": 1,
+        });
+        let all = [
+            ("groupmousereaction", json!({ "index": 0, "open": false, "text": "Mouse Reaction", "type": "group", "value": "" })),
+            ("mousereaction", json!({ "index": 0, "text": "Character reacts to the mouse", "type": "bool", "value": false })),
+            ("mousereactionstrength", slider("Strength", 0.1)),
+            ("mousereactionspeed", slider("Speed", 0.3)),
+        ];
+        for (order, (name, mut setting)) in (at..).zip(all) {
+            make_room(properties, order);
+            setting["order"] = order.into();
+            properties.insert(name.to_owned(), setting);
+        }
+    }
+
     fn read_display(&mut self) -> Display {
         let properties = &self.project["general"]["properties"];
         let settings = SETTINGS.into_iter().filter_map(|name| Some((name, Setting::read(&properties[name])?))).collect();
@@ -320,6 +351,7 @@ impl Project {
             opacities.push(opacity);
         }
         w.opacity_settings(&opacities);
+        w.reaction_settings();
         Ok((w, files))
     }
 }
@@ -354,7 +386,7 @@ mod tests {
             let values = &mut w.part(layer).unwrap()["effects"][0]["passes"][0]["constantshadervalues"];
             values.as_object_mut().unwrap().shift_remove("opacity");
         }
-        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.ends_with("opacity"));
+        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.ends_with("opacity") && !name.contains("mousereaction"));
         p.save(&mut w).unwrap();
         p
     }
@@ -385,6 +417,10 @@ mod tests {
             let [a, b] = [&p, &fresh].map(|p| fs::read_to_string(p.wallpaper().join(file)).unwrap().replace("\r\n", "\n"));
             assert_eq!(a, b);
         }
+        // The new category is above the one of the clock
+        let properties = &both[0].project["general"]["properties"];
+        assert_eq!(order(&properties["mousereactionspeed"]) + 1, order(&properties["groupdatetime"]));
+        assert_eq!((&properties["mousereaction"]["value"], &properties["mousereactionstrength"]["value"]), (&json!(false), &json!(1)));
         for (name, after, _) in OPACITIES {
             let [mut old, new] = both.each_ref().map(|w| w.project["general"]["properties"].clone());
             assert_eq!(order(&old[name]), order(&old[after]) + 1);

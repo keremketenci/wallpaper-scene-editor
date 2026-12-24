@@ -283,10 +283,12 @@
     "heart": "Heart",
     "bars": "Audio bars",
     "trail": "Mouse trail",
+    "reaction": "Mouse reaction",
     "background": "Background",
     "songTitle": "Title of the song",
     "songArtist": "Name of the artist",
     "seconds": "{{n}} s",
+    "reactionHint": "The character moves a little away from the mouse, which gives the picture some depth. Turn it on and move the mouse over the picture to try it. A picture that is cut off at an edge of the screen moves less in that direction.",
     "fixed": "This part cannot be moved here, because its script was changed in the Wallpaper Engine editor.",
     "saved": "Saved. To see it in Wallpaper Engine, click another wallpaper and then this one again. A part you moved here is now there, also if you had dragged it somewhere else. Settings you changed in Wallpaper Engine stay as they are until you reset them there.",
     "settings": {
@@ -308,7 +310,10 @@
       "audiobarside": "Side of the screen",
       "audiobarcount": "Number of bars",
       "audiobarspacing": "Spacing",
-      "mousetraillength": "Length"
+      "mousetraillength": "Length",
+      "mousereaction": "On",
+      "strength": "Strength",
+      "speed": "Speed"
     },
     "options": {
       "layer": {

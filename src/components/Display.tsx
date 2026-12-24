@@ -21,7 +21,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** The names of settings that several parts have, and of those that only one has. */
 function labelOf(name: string): string {
-  const shared = ["opacity", "color", "size", "layer", "style"].find((end) => name.endsWith(end));
+  const shared = ["opacity", "color", "size", "layer", "style", "strength", "speed"].find((end) => name.endsWith(end));
   return shared ?? (name.startsWith("lock") ? "lock" : name);
 }
 
@@ -223,6 +223,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
             {open !== "background" && row(PARTS[open][0])}
             {(open === "background" || shown.values[PARTS[open][0]] === true) &&
               PARTS[open].slice(open === "background" ? 0 : 1).map(row)}
+            {open === "reaction" && <p className="text-xs text-muted-foreground">{t("display.reactionHint")}</p>}
             {isMovable(open) && !saved.places[open] && (
               <p className="text-xs text-muted-foreground">{t("display.fixed")}</p>
             )}
