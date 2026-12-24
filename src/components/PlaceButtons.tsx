@@ -17,7 +17,6 @@ interface PlaceButtonsProps {
 
 export function PlaceButtons({ place, width, center, onPlace, onReset }: PlaceButtonsProps) {
   const { t } = useTranslation();
-  const { settings, updateSettings } = useSettings();
   const actions = [
     { name: "smaller", run: (p: Place) => onPlace(zoomed(p, 1 / 1.05)) },
     { name: "bigger", run: (p: Place) => onPlace(zoomed(p, 1.05)) },
@@ -34,6 +33,17 @@ export function PlaceButtons({ place, width, center, onPlace, onReset }: PlaceBu
           </Button>
         ))}
       </div>
+      <GridSettings />
+    </div>
+  );
+}
+
+/** Whether there is a grid, and how many squares it has. The same everywhere in the program. */
+export function GridSettings() {
+  const { t } = useTranslation();
+  const { settings, updateSettings } = useSettings();
+  return (
+    <>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={settings.grid} onCheckedChange={(grid) => updateSettings({ grid })} />
         {t("place.grid")}
@@ -52,6 +62,6 @@ export function PlaceButtons({ place, width, center, onPlace, onReset }: PlaceBu
           <span className="w-5 shrink-0 text-right tabular-nums">{settings.gridColumns}</span>
         </div>
       )}
-    </div>
+    </>
   );
 }

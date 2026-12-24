@@ -41,6 +41,7 @@
     "add": "Add a picture",
     "characters": "Characters",
     "motion": "Motion",
+    "display": "Display",
     "photo": "Photo"
   },
   "project": {
@@ -111,13 +112,10 @@
     "title": "Close the program?",
     "adding": "The picture you are adding is not in the wallpaper yet.",
     "editing": "Your changes to this character are not saved yet.",
+    "arranging": "Your changes on the page Display are not saved yet.",
     "action": "Close anyway",
     "wallpaper": "Leave this wallpaper?",
     "leave": "Leave anyway"
-  },
-  "screen": {
-    "clock": "Date / Time",
-    "media": "Media display"
   },
   "place": {
     "hint": "Drag the character to move it, mouse wheel for the size. Arrow keys move it in small steps, with Shift in bigger ones.",
@@ -277,6 +275,75 @@
     "saved": "Saved. In Wallpaper Engine it is under \"Character Motion\". To see it there, click another wallpaper and then this one again.",
     "stopped": "Saved. This character stands still now.",
     "noHair": "The hair stays still, because nothing is painted yet."
+  },
+  "display": {
+    "hint": "Click the clock, the heart or the media display on the picture and drag it. Pull a corner or turn the mouse wheel for the size. What you save is the normal look of the wallpaper; everything can still be changed in Wallpaper Engine.",
+    "clock": "Date / Time",
+    "media": "Media display",
+    "heart": "Heart",
+    "bars": "Audio bars",
+    "trail": "Mouse trail",
+    "background": "Background",
+    "songTitle": "Title of the song",
+    "songArtist": "Name of the artist",
+    "seconds": "{{n}} s",
+    "fixed": "This part cannot be moved here, because its script was changed in the Wallpaper Engine editor.",
+    "saved": "Saved. To see it in Wallpaper Engine, click another wallpaper and then this one again. A part you moved here is now there, also if you had dragged it somewhere else. Settings you changed in Wallpaper Engine stay as they are until you reset them there.",
+    "settings": {
+      "datetime": "Show",
+      "mediadisplay": "Show",
+      "audioresponsiveheart": "Show",
+      "audiobars": "Show",
+      "mousetrail": "Show",
+      "style": "Look",
+      "size": "Size",
+      "opacity": "Opacity",
+      "color": "Color",
+      "layer": "Layer",
+      "lock": "Lock the position in Wallpaper Engine",
+      "datetimelanguage": "Language",
+      "datetime24h": "24-hour clock",
+      "datetimeseconds": "Seconds",
+      "mediadisplaydirection": "Direction",
+      "audiobarside": "Side of the screen",
+      "audiobarcount": "Number of bars",
+      "audiobarspacing": "Spacing",
+      "mousetraillength": "Length"
+    },
+    "options": {
+      "layer": {
+        "1": "In front of the character",
+        "2": "Behind the character"
+      },
+      "datetimestyle": {
+        "1": "Classic",
+        "2": "Minimal",
+        "3": "Digital"
+      },
+      "mediadisplaystyle": {
+        "1": "Card",
+        "2": "Minimal",
+        "3": "Large cover"
+      },
+      "mediadisplaydirection": {
+        "0": "Automatic",
+        "1": "Right to left",
+        "2": "Left to right"
+      },
+      "audiobarside": {
+        "0": "Right",
+        "1": "Left",
+        "2": "Top",
+        "3": "Bottom"
+      },
+      "datetimelanguage": {
+        "en": "English",
+        "tr": "Türkçe",
+        "de": "Deutsch",
+        "es": "Español",
+        "fr": "Français"
+      }
+    }
   },
   "photo": {
     "hint": "A still picture of the wallpaper for the Windows desktop, for when Wallpaper Engine is closed. Only the character and the background, without clock, media display and smoke.",

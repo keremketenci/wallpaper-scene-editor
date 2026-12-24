@@ -14,6 +14,7 @@ use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
+use crate::display::{Changes, Display};
 use crate::enlarger;
 use crate::find::{SetUp, Unsure};
 use crate::items::{self, Item as Added};
@@ -267,8 +268,8 @@ pub struct Overview {
     title: String,
     /// The scene has a smoke layer.
     smoke: bool,
-    /// Other things on the screen: "clock", "media".
-    extras: Vec<&'static str>,
+    /// What is on the screen besides the characters.
+    display: Display,
     background: [u8; 3],
     inbox: Vec<String>,
     versions: Vec<Item>,
@@ -285,11 +286,10 @@ pub fn overview(session: State<Session>) -> Result<Overview> {
         pose: v.info.pose,
         version: v.info.version,
     });
-    let (smoke, extras) = p.extras()?;
     Ok(Overview {
         title: p.title(),
-        smoke,
-        extras,
+        smoke: p.has_smoke()?,
+        display: p.display()?,
         background: p.background(),
         inbox: p.waiting()?,
         versions: versions.collect(),
@@ -513,6 +513,8 @@ pub struct Details {
     smoke: bool,
     /// The cigarette itself can be switched off, not only its smoke.
     switchable: bool,
+    /// The cigarette is shown until that is changed in Wallpaper Engine.
+    lit: bool,
     items: Vec<Added>,
 }
 
@@ -528,6 +530,7 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
         place: p.place_of(&v)?,
         smoke: v.info.tip.is_some() || v.smokes(),
         switchable: v.cigarette()?.is_some() || v.smokes(),
+        lit: p.is_lit(&v)?,
         items: v.info.items,
     })
 }
@@ -629,6 +632,12 @@ pub fn save_edit(
     session.project()?.edit(&key, new.as_ref(), tip.map(pixel), items, limit)?;
     *edit = None;
     Ok(())
+}
+
+/// Only what was changed.
+#[tauri::command(async)]
+pub fn save_display(changes: Changes, session: State<Session>) -> Result<()> {
+    session.project()?.save_display(&changes)
 }
 
 #[derive(Serialize)]
@@ -763,6 +772,12 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
     if let Some(name) = path.strip_prefix("wallpaper/") {
         let name = decoded(name);
         return made(library::project(&session.library()?, &name)?.small()?.into());
+    }
+    if let Some(name) = path.strip_prefix("font/") {
+        // Of the clock. They belong to Wallpaper Engine
+        let file = library::fonts().zip(["Segment7Standard.otf", "RobotoMono-Regular.ttf"].into_iter().find(|f| *f == name));
+        let path = file.map(|(folder, name)| folder.join(name)).ok_or_else(|| Problem::new("gone", name))?;
+        return Ok(("application/octet-stream".into(), fs::read(&path).at(&path)?));
     }
     if let Some(name) = path.strip_prefix("photo/") {
         let photo = cutout::open(&session.project()?.photo_file(&decoded(name))?)?;

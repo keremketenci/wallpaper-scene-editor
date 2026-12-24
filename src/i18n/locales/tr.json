@@ -41,6 +41,7 @@
     "add": "Görsel ekle",
     "characters": "Karakterler",
     "motion": "Hareket",
+    "display": "Ekran",
     "photo": "Fotoğraf"
   },
   "project": {
@@ -111,13 +112,10 @@
     "title": "Program kapatılsın mı?",
     "adding": "Eklediğin görsel henüz wallpaper'da değil.",
     "editing": "Bu karakterdeki değişikliklerin henüz kaydedilmedi.",
+    "arranging": "Ekran sayfasındaki değişikliklerin henüz kaydedilmedi.",
     "action": "Yine de kapat",
     "wallpaper": "Bu wallpaper'dan çıkılsın mı?",
     "leave": "Yine de çık"
-  },
-  "screen": {
-    "clock": "Tarih / Saat",
-    "media": "Müzik kutusu"
   },
   "place": {
     "hint": "Taşımak için karakteri sürükle, boyutu için fare tekerleğini çevir. Yön tuşları küçük adımlarla, Shift ile daha büyük adımlarla taşır.",
@@ -277,6 +275,75 @@
     "saved": "Kaydedildi. Wallpaper Engine'de \"Character Motion\" altında. Orada görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
     "stopped": "Kaydedildi. Bu karakter artık sabit duruyor.",
     "noHair": "Henüz bir yer boyanmadığı için saç hareketsiz kalıyor."
+  },
+  "display": {
+    "hint": "Görselde saate, kalbe ya da müzik kutusuna tıkla ve sürükle. Boyutu için köşesinden çek ya da fare tekerleğini çevir. Kaydettiğin, wallpaper'ın normal hali olur; hepsi Wallpaper Engine'den yine değiştirilebilir.",
+    "clock": "Tarih / Saat",
+    "media": "Müzik kutusu",
+    "heart": "Kalp",
+    "bars": "Ses çubukları",
+    "trail": "Fare izi",
+    "background": "Arka plan",
+    "songTitle": "Şarkının adı",
+    "songArtist": "Sanatçının adı",
+    "seconds": "{{n}} sn",
+    "fixed": "Bu parça burada taşınamıyor, çünkü script'i Wallpaper Engine editöründe değiştirilmiş.",
+    "saved": "Kaydedildi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön. Burada taşıdığın parça, onu daha önce orada başka yere sürüklemiş olsan bile artık yeni yerinde. Wallpaper Engine'de değiştirdiğin ayarlar ise sen orada sıfırlayana kadar olduğu gibi kalır.",
+    "settings": {
+      "datetime": "Göster",
+      "mediadisplay": "Göster",
+      "audioresponsiveheart": "Göster",
+      "audiobars": "Göster",
+      "mousetrail": "Göster",
+      "style": "Görünüm",
+      "size": "Boyut",
+      "opacity": "Opaklık",
+      "color": "Renk",
+      "layer": "Katman",
+      "lock": "Konumu Wallpaper Engine'de kilitle",
+      "datetimelanguage": "Dil",
+      "datetime24h": "24 saat biçimi",
+      "datetimeseconds": "Saniye",
+      "mediadisplaydirection": "Yön",
+      "audiobarside": "Ekranın kenarı",
+      "audiobarcount": "Çubuk sayısı",
+      "audiobarspacing": "Aralık",
+      "mousetraillength": "Uzunluk"
+    },
+    "options": {
+      "layer": {
+        "1": "Karakterin önünde",
+        "2": "Karakterin arkasında"
+      },
+      "datetimestyle": {
+        "1": "Klasik",
+        "2": "Sade",
+        "3": "Dijital"
+      },
+      "mediadisplaystyle": {
+        "1": "Kart",
+        "2": "Sade",
+        "3": "Büyük kapak"
+      },
+      "mediadisplaydirection": {
+        "0": "Otomatik",
+        "1": "Sağdan sola",
+        "2": "Soldan sağa"
+      },
+      "audiobarside": {
+        "0": "Sağ",
+        "1": "Sol",
+        "2": "Üst",
+        "3": "Alt"
+      },
+      "datetimelanguage": {
+        "en": "English",
+        "tr": "Türkçe",
+        "de": "Deutsch",
+        "es": "Español",
+        "fr": "Français"
+      }
+    }
   },
   "photo": {
     "hint": "Wallpaper'ın Windows masaüstü için sabit hali, Wallpaper Engine kapalıyken kullanmak için. Yalnızca karakter ve arka plan olur; saat, müzik kutusu ve duman olmaz.",

@@ -658,7 +658,7 @@ impl Wallpaper {
 }
 
 /// Everything from this place on moves down by one.
-fn make_room(properties: &mut Map<String, Value>, at: i64) {
+pub(crate) fn make_room(properties: &mut Map<String, Value>, at: i64) {
     for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
         p["order"] = (order(p) + 1).into();
     }

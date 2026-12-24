@@ -31,14 +31,13 @@ impl Wallpaper {
         let useful = layers.len() > 1;
         let table: Map<String, Value> = layers.iter().map(|(v, id)| (v.value(), id.clone())).collect();
         let Some(group) = self.group_mut() else { return };
-        group["visible"] = if useful {
+        if useful {
             let script = CHANGE_JS.replace("\r\n", "\n").replace("%s", &Value::Object(table).to_string());
-            json!({ "script": script, "value": true })
-        } else if has_script(&group["visible"], "characterchange") {
-            true.into()
-        } else {
-            group["visible"].take()
-        };
+            group["visible"] = json!({ "script": script, "value": true });
+        } else if group.get("visible").is_some_and(|v| v.is_null() || has_script(v, "characterchange")) {
+            // Version 1.8 and 1.9 left a null
+            group["visible"] = true.into();
+        }
 
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
         let ours = |name: &str| [GROUP, CHANGE, RANDOM].contains(&name) || number_after(CHANGE, name).is_some();

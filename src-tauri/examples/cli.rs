@@ -10,6 +10,7 @@
 //!                                                      how it moves, see motion.rs
 //! cargo run --example cli -- find <folder>             where all characters would move, see find.rs
 //! cargo run --example cli -- find-all                  makes all characters move that were never set up
+//! cargo run --example cli -- display <changes.json>    clock, heart and so on, see display.rs
 //! cargo run --example cli -- same-motion <key>         like another version of the same pose
 //! cargo run --example cli -- add <batch.json> <folder> cut out, write previews to <folder>
 //! cargo run --example cli -- add <batch.json> <folder> install
@@ -125,6 +126,7 @@ fn main() -> Any<()> {
                 println!("{} {:?} unsure: {:?}", v.key, start.elapsed(), found.unsure);
             }
         }
+        ["display", changes] => p.save_display(&serde_json::from_str(&fs::read_to_string(changes)?)?)?,
         ["find-all"] => {
             for done in p.find_all(&Models::load()?, |_| ())? {
                 println!("{} unsure: {:?}", done.key, done.unsure);

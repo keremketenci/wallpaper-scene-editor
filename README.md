@@ -1,7 +1,7 @@
 # Wallpaper Scene Editor
 A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://www.wallpaperengine.io/) without the Wallpaper Engine editor. English and Turkish. Not made by or connected with Wallpaper Engine.
 
-**Early version.** So far it does one thing: it makes and manages wallpapers with selectable characters. Editing other parts of a wallpaper, such as the clock or the media display, is planned.
+**Early version.** So far it does one thing: it makes and manages wallpapers with selectable characters, and with a clock, a media display and other things around them.
 
 - [What it can do](#what-it-can-do)
 - [Which wallpapers work](#which-wallpapers-work)
@@ -10,6 +10,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - [Adding a picture](#adding-a-picture)
 - [Changing existing characters](#changing-existing-characters)
 - [Characters that move](#characters-that-move)
+- [Clock, heart and media display](#clock-heart-and-media-display)
 - [Photo for the Windows desktop](#photo-for-the-windows-desktop)
 - [Good pictures](#good-pictures)
 - [For developers](#for-developers)
@@ -23,6 +24,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Make characters move: breathing, a slight sway, hair in the wind and blinking
 - Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
 - Let Wallpaper Engine show another character every hour, every day or at every start
+- Arrange the clock, the media display and the heart with the mouse, and set the look of everything on the screen
 - Rename and remove characters, and bring back removed ones and pictures from before an edit
 - Save photos of a character on any background color, for the Windows desktop, and change them later
 
@@ -170,6 +172,20 @@ What is set in the program is the default: 1 leaves it as it is, 2 is twice as m
 
 It works best with a front or slightly turned view and with eyes that are clearly open. Parts of the body do not move on their own, an arm only moves along with the body.
 
+## Clock, heart and media display
+The page **Display** shows the screen as the wallpaper will look, with the character you pick on the left. On it are the date and time, the media display, the heart, the audio bars, the mouse trail and the background color, if the wallpaper has them (the start **Character Stage** has all).
+- **Move**: click the clock, the heart or the media display and drag it. With the grid it jumps to the middle of the screen and of the other parts, a green line shows when. The arrow keys move it by one pixel, with Shift by ten.
+- **Size**: pull a corner, turn the mouse wheel, or use the slider.
+- **Look**: opacity, color, style, language, in front of the character or behind it, and so on. The switch at the top shows or hides the part.
+
+Nothing changes until you press **Save changes**. What you save is the normal look of the wallpaper, and all of it can still be changed in Wallpaper Engine on top:
+- A setting you changed in Wallpaper Engine stays the way it is there until you reset it.
+- A part you move here is at its new place, also if you had dragged it somewhere else in Wallpaper Engine before. If you drag it there again later, that counts.
+
+The media display remembers its corner that is nearest to the edge of the screen, because it gets wider with a long title. The songs, the audio bars and the mouse trail in the preview are only examples.
+
+Wallpapers made with version 1.9 or older get the setting **Opacity** with the first change on this page. A script or shader that was changed in the Wallpaper Engine editor is left alone; that part then cannot be moved here.
+
 ## Photo for the Windows desktop
 Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:
 1. Pick the character and the background color. Colors can be picked with the mouse, taken from the screen, or pasted as `#7a2038` or `122, 32, 56`. You see the photo the way it will be saved: only the character and the background, without clock, media display and smoke.
@@ -213,13 +229,14 @@ cargo clippy --all-targets
 | `src-tauri/windows/hooks.nsh` | Removes the downloads when the program is uninstalled |
 | `src-tauri/src/items.rs`, `items/` | Items such as the cigarette: their pictures, and drawing them into a picture |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
-| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. Together with `motion.rs` and `removed.rs` the only place that changes them |
+| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. Together with `motion.rs`, `display.rs` and `removed.rs` the only place that changes them |
 | `src-tauri/src/removed.rs` | Brings back removed characters and pictures from before an edit |
 | `src-tauri/src/align.rs` | Finds the face, the eyes and the body on another version of a pose |
 | `src-tauri/src/motion.rs`, `motion/` | Moving characters: `motion.json`, the mask, the effect with its script and settings |
 | `src-tauri/src/find.rs` | Finds the body, the eyes and the hair on a picture |
 | `src-tauri/src/models.rs` | The neural networks for that: download, check, load |
 | `src-tauri/src/change.rs` | The category "Change Automatically" |
+| `src-tauri/src/display.rs` | Clock, media display, heart, audio bars and mouse trail: their settings and places |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
 | `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
@@ -230,12 +247,13 @@ cargo clippy --all-targets
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
 | `src/components/Download.tsx` | A download with its button and explanation |
 | `src/components/Enlarger.tsx`, `Finder.tsx` | The two downloads: Real-ESRGAN, and what finds the motion |
-| `src/components/AddPicture.tsx`, `Characters.tsx`, `Motion.tsx`, `Photo.tsx` | The pages of a wallpaper |
+| `src/components/AddPicture.tsx`, `Characters.tsx`, `Motion.tsx`, `Display.tsx`, `Photo.tsx` | The pages of a wallpaper |
 | `src/components/SavedPhotos.tsx` | The list of saved photos |
 | `src/components/BringBack.tsx` | The list of what can be brought back |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/ItemsPanel.tsx`, `src/lib/items.ts` | Adding items, and moving them with the mouse |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
+| `src/components/DisplayPreview.tsx`, `src/lib/display.ts` | The whole screen with the clock and so on, drawn like the scripts and shaders of the wallpaper do |
 | `src/lib/motion.ts` | First guess for the points, painted hair and the moving preview |
 | `src/lib/backend.ts` | Types and calls of the backend |
 | `src/lib/browser.ts` | Turns off what the window can do only because it is a browser page, such as reloading |

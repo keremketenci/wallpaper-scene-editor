@@ -67,6 +67,11 @@ pub fn engine() -> Option<PathBuf> {
     Some(folder.join("projects").join("myprojects")).filter(|f| f.is_dir())
 }
 
+/// The fonts that come with Wallpaper Engine.
+pub fn fonts() -> Option<PathBuf> {
+    Some(engine()?.ancestors().nth(2)?.join("assets").join("fonts"))
+}
+
 /// Wallpaper Engine only prepares the pictures of wallpapers in its own folder, directly or linked.
 pub fn is_linked(engine: &Path, project: &Project) -> bool {
     let Ok(wallpaper) = project.wallpaper().canonicalize() else { return false };
@@ -113,7 +118,8 @@ mod tests {
         let name = create(all.path(), "Mine", Start::CharacterStage).unwrap();
         let p = project(all.path(), &name).unwrap();
         assert_eq!((p.title().as_str(), p.versions().unwrap().len(), p.background()), ("Mine", 0, [0, 0, 0]));
-        assert_eq!(p.extras().unwrap(), (true, vec!["clock", "media"]));
+        assert!(p.has_smoke().unwrap());
+        assert_eq!(p.display().unwrap().places.into_keys().collect::<Vec<_>>(), ["clock", "heart", "media"]);
         // Every file the scene names is there
         let scene = read(&p.wallpaper().join("scene.json")).unwrap();
         for layer in scene["objects"].as_array().unwrap() {

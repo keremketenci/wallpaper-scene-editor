@@ -2,8 +2,9 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Item, Place } from "@/lib/backend";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
+import { arrangementOf, boxOf } from "@/lib/display";
 import { drawItems, useSprites } from "@/lib/items";
-import { centered, FURNITURE, SCREEN_H, SCREEN_W, zoomed } from "@/lib/screen";
+import { centered, SCREEN_H, SCREEN_W, zoomed } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
 
@@ -45,7 +46,7 @@ export function ScreenPreview(props: ScreenPreviewProps) {
   const { t } = useTranslation();
   const { grid, gridColumns } = useSettings().settings;
   const { overview } = useProject();
-  const extras = (!plain && overview?.extras) || [];
+  const others = !plain && overview ? arrangementOf(overview.display) : null;
   const canvas = useRef<HTMLCanvasElement>(null);
   useSprites();
   const zoom = useRef(1);
@@ -119,10 +120,11 @@ export function ScreenPreview(props: ScreenPreviewProps) {
     context.font = `${11 / k}px "Geist Variable", sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    for (const { name, box } of FURNITURE) {
-      if (!extras.includes(name)) continue;
+    for (const name of ["clock", "media", "heart"] as const) {
+      const box = others && boxOf(others, name, ["", ""]);
+      if (!box) continue;
       context.strokeRect(...box);
-      context.fillText(t(`screen.${name}`), box[0] + box[2] / 2, box[1] + box[3] / 2);
+      context.fillText(t(`display.${name}`), box[0] + box[2] / 2, box[1] + box[3] / 2);
     }
   });
 

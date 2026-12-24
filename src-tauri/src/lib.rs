@@ -2,6 +2,7 @@ mod align;
 mod change;
 pub mod commands;
 pub mod cutout;
+pub mod display;
 pub mod enlarger;
 pub mod find;
 pub mod items;
@@ -74,6 +75,7 @@ pub fn run() {
             commands::edit_version,
             commands::recut,
             commands::save_edit,
+            commands::save_display,
             commands::photos,
             commands::photo,
             commands::save_photo,

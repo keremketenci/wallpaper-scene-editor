@@ -499,7 +499,7 @@ type Smoke = (usize, Map<String, Value>, (f64, f64));
 
 /// scene.json and project.json, loaded fresh for every change.
 pub(crate) struct Wallpaper {
-    scene: Value,
+    pub(crate) scene: Value,
     pub(crate) project: Value,
 }
 
@@ -879,13 +879,9 @@ impl Project {
         let title = || Some(read(&self.settings()).ok()?["title"].as_str()?.to_owned());
         title().unwrap_or_else(|| self.root.file_name().unwrap_or_default().to_string_lossy().into_owned())
     }
-    /// What the scene has besides characters: a smoke layer, and "clock" and "media".
-    pub fn extras(&self) -> Result<(bool, Vec<&'static str>)> {
-        let w = self.load()?;
-        let properties = &w.project["general"]["properties"];
-        let shown = [("clock", "datetime"), ("media", "mediadisplay")];
-        let shown = shown.into_iter().filter(|(_, p)| properties[p].is_object()).map(|(name, _)| name).collect();
-        Ok((w.smoke().is_some(), shown))
+    /// Whether the scene has cigarette smoke.
+    pub fn has_smoke(&self) -> Result<bool> {
+        Ok(self.load()?.smoke().is_some())
     }
     /// Small picture of the screen with the character that is chosen at first, without background.
     pub fn small(&self) -> Result<RgbaImage> {
@@ -1003,6 +999,10 @@ impl Project {
     }
     pub fn place_of(&self, v: &Version) -> Result<Place> {
         self.load()?.place_of(v)
+    }
+    /// Whether its cigarette is shown until that is changed in Wallpaper Engine.
+    pub fn is_lit(&self, v: &Version) -> Result<bool> {
+        Ok(self.load()?.project["general"]["properties"][v.switch()]["value"] == true)
     }
 
     /// Picture, material, texture settings, built texture and model of an asset.

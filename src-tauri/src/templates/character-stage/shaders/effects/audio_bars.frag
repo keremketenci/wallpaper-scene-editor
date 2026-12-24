@@ -11,6 +11,7 @@ uniform vec3 u_color; // {"material":"color","label":"Color","type":"color","def
 uniform float u_count; // {"material":"count","label":"Bars","default":95,"range":[1,200]}
 uniform float u_spacing; // {"material":"spacing","label":"Spacing","default":0.5,"range":[0,1]}
 uniform float u_stretch; // {"material":"stretch","label":"Stretched layer","default":1,"range":[0.5,4]}
+uniform float u_opacity; // {"material":"opacity","label":"Opacity","default":1,"range":[0,1]}
 
 void main() {
 	// Keeps the ends round in a stretched layer
@@ -39,5 +40,5 @@ void main() {
 	vec2 p = vec2((1.0 - v_TexCoord.x) * size.x, (frac(row) - 0.5) * height);
 	float d = length(vec2(max(p.x - far, 0.0), p.y)) - thick;
 	float a = saturate(0.5 - d);
-	gl_FragColor = vec4(u_color * mix(0.8, 1.3, saturate(p.x / size.x)), a);
+	gl_FragColor = vec4(u_color * mix(0.8, 1.3, saturate(p.x / size.x)), a * u_opacity);
 }

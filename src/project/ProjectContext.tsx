@@ -22,6 +22,8 @@ interface Guard {
   editing: boolean;
   /** Motion that is not saved. */
   moving: boolean;
+  /** The page Display. */
+  arranging: boolean;
 }
 
 interface ProjectContextValue {
@@ -49,7 +51,7 @@ interface ProjectContextValue {
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
 const STORAGE_KEY = "project-folder";
-const nothing = (): Guard => ({ busy: new Set(), adding: false, editing: false, moving: false });
+const nothing = (): Guard => ({ busy: new Set(), adding: false, editing: false, moving: false, arranging: false });
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -120,10 +122,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   /** Asks before unfinished work is lost. */
   const ask = useCallback(
     async (title: string, action: string) => {
-      const { busy, adding, editing, moving } = guard.current;
+      const { busy, adding, editing, moving, arranging } = guard.current;
       if (busy.size) return false; // never stop in the middle of a change
-      if (!adding && !editing && !moving) return true;
-      return confirm({ title: t(title), text: t(adding ? "close.adding" : "close.editing"), action: t(action) });
+      if (!adding && !editing && !moving && !arranging) return true;
+      const text = adding ? "close.adding" : editing || moving ? "close.editing" : "close.arranging";
+      return confirm({ title: t(title), text: t(text), action: t(action) });
     },
     [confirm, t],
   );
@@ -168,8 +171,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      const { busy, adding, editing, moving } = guard.current;
-      if (!busy.size && !adding && !editing && !moving) return;
+      const { busy, adding, editing, moving, arranging } = guard.current;
+      if (!busy.size && !adding && !editing && !moving && !arranging) return;
       event.preventDefault();
       if (await mayClose()) await getCurrentWindow().destroy();
     });

@@ -1,0 +1,464 @@
+//! What is on the screen besides the characters: clock, media display, heart, audio bars, mouse trail
+//! and the background color.
+//!
+//! The values here are the normal ones of the wallpaper; Wallpaper Engine changes them on top. The
+//! first versions of the wallpaper had no opacity, and its scripts kept a dragged part where it was
+//! even if the wallpaper got another place for it. `renew` brings such a wallpaper up to date.
+
+use std::collections::BTreeMap;
+use std::fs;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::motion::make_room;
+use crate::problem::{At, Result};
+use crate::project::{Project, Wallpaper, order};
+
+/// All settings the page shows.
+const SETTINGS: [&str; 35] = [
+    "backgroundcolor",
+    "datetime", "datetimestyle", "datetimelanguage", "datetimecolor", "datetimesize", "datetimeopacity", "datetime24h",
+    "datetimeseconds", "datetimelayer", "lockdatetime",
+    "mediadisplay", "mediadisplaystyle", "mediadisplaydirection", "mediadisplaysize", "mediadisplayopacity",
+    "mediadisplaylayer", "lockmediadisplay",
+    "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", "lockheart",
+    "audiobars", "audiobarside", "audiobarlayer", "audiobarcolor", "audiobaropacity", "audiobarcount",
+    "audiobarspacing",
+    "mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength",
+];
+/// An opacity, the setting it comes after and the switch of its part.
+const OPACITIES: [(&str, &str, &str); 4] = [
+    ("datetimeopacity", "datetimesize", "datetime"),
+    ("mediadisplayopacity", "mediadisplaysize", "mediadisplay"),
+    ("heartopacity", "heartsize", "audioresponsiveheart"),
+    ("audiobaropacity", "audiobarcolor", "audiobars"),
+];
+/// The layers that can be moved: name of the part, of the layer and of its opacity.
+const MOVABLE: [(&str, &str, &str); 3] = [
+    ("clock", "Date/Time", "datetimeopacity"),
+    ("media", "Media Display", "mediadisplayopacity"),
+    ("heart", "Heart", "heartopacity"),
+];
+/// Counts up when the program puts a part somewhere else. A script forgets where the part was dragged
+/// to if that was before.
+const PLACED: &str = "const PLACED = ";
+/// Where the card of the first versions was; it did not read the place of its layer.
+const FIRST_CORNER: &str = "64.00000 75.00000 0.00000";
+
+/// Old and new text of a file or script.
+type Edits = &'static [(&'static str, &'static str)];
+
+const CLOCK: Edits = &[
+    ("const STORE = 'clockPosition';\n", "const STORE = 'clockPosition';\nconst PLACED = 0;\n"),
+    (
+        "let lines, colons, position, opacity = 0;\n",
+        "let lines, colons, position, opacity = 0;\n// The setting \"Opacity\"\nlet strength = 1;\n",
+    ),
+    ("localStorage.set(STORE, position);", "localStorage.set(STORE, { x: position.x, y: position.y, placed: PLACED });"),
+    (
+        "position = stored && isFinite(stored.x) && isFinite(stored.y) ? stored",
+        "position = stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED ? stored",
+    ),
+    (
+        "size = Number(changed.datetimesize) || 1;\n",
+        "size = Number(changed.datetimesize) || 1;\n\tif (has('datetimeopacity')) strength = Number(changed.datetimeopacity);\n",
+    ),
+    ("lines[i].alpha = opacity * LINES", "lines[i].alpha = opacity * strength * LINES"),
+    ("colon.alpha = at < 0 ? 0 : opacity;", "colon.alpha = at < 0 ? 0 : opacity * strength;"),
+];
+const HEART: Edits = &[
+    ("const STORE = 'heartPosition';\n", "const STORE = 'heartPosition';\nconst PLACED = 0;\n"),
+    ("localStorage.set(STORE, position);", "localStorage.set(STORE, { x: position.x, y: position.y, placed: PLACED });"),
+    (
+        "position = stored && isFinite(stored.x) && isFinite(stored.y) ? stored",
+        "position = stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED ? stored",
+    ),
+];
+const MEDIA: Edits = &[
+    ("const STORE = 'mediaCorner';\n", "const STORE = 'mediaCorner';\nconst PLACED = 0;\n"),
+    ("let style = CARD, direction = 0, size = 1;\n", "let style = CARD, direction = 0, size = 1, strength = 1;\n"),
+    (
+        "let corner = { x: 64, y: 75, right: false, top: false };\n",
+        "let corner = { x: 64, y: 75, right: false, top: false, placed: PLACED };\n",
+    ),
+    ("y: y + (top ? m.h : -m.h), right, top };", "y: y + (top ? m.h : -m.h), right, top, placed: PLACED };"),
+    ("\tlayer.alpha = alpha;\n", "\tlayer.alpha = alpha * strength;\n"),
+    (
+        "\tif (stored && isFinite(stored.x) && isFinite(stored.y)) corner = stored;\n",
+        "\t// The place of the layer is the corner of the card\n\
+         \tconst area = engine.canvasSize;\n\
+         \tcorner = { x: value.x, y: value.y, right: value.x > area.x / 2, top: value.y > area.y / 2, placed: PLACED };\n\
+         \tif (stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED) corner = stored;\n",
+    ),
+    (
+        "size = Number(changed.mediadisplaysize) || 1;\n",
+        "size = Number(changed.mediadisplaysize) || 1;\n\
+         \tif (changed.hasOwnProperty('mediadisplayopacity')) strength = Number(changed.mediadisplayopacity);\n",
+    ),
+    ("card.opacity = opacity;", "card.opacity = opacity * strength;"),
+];
+const OPACITY_UNIFORM: &str =
+    "uniform float u_opacity; // {\"material\":\"opacity\",\"label\":\"Opacity\",\"default\":1,\"range\":[0,1]}\n";
+/// Layer, its opacity, its shader below `wallpaper/` and the texts there the opacity goes to.
+type Shader = (&'static str, &'static str, &'static str, [(&'static str, &'static str); 2]);
+const SHADERS: [Shader; 2] = [
+    ("Heart", "heartopacity", "shaders/effects/heart.frag", [
+        ("\n// Two circles, and a straight side", "OPACITY\n// Two circles, and a straight side"),
+        ("max(inside, glow));", "max(inside, glow) * u_opacity);"),
+    ]),
+    ("Audio Bars", "audiobaropacity", "shaders/effects/audio_bars.frag", [
+        ("\nvoid main() {\n", "OPACITY\nvoid main() {\n"),
+        ("saturate(p.x / size.x)), a);", "saturate(p.x / size.x)), a * u_opacity);"),
+    ]),
+];
+
+/// All or nothing: a text that someone changed by hand stays as it is.
+fn edited(text: &str, edits: &[(&str, &str)]) -> Option<String> {
+    let mut text = text.replace("\r\n", "\n");
+    for (old, new) in edits {
+        if text.matches(old).count() != 1 {
+            return None;
+        }
+        text = text.replace(old, new);
+    }
+    Some(text)
+}
+
+/// Setting of a part, as it is in project.json.
+#[derive(Debug, Serialize)]
+pub struct Setting {
+    #[serde(rename = "type")]
+    kind: String,
+    /// A color is [red, green, blue], 0 to 255.
+    value: Value,
+    min: Option<f64>,
+    max: Option<f64>,
+    step: Option<f64>,
+    /// The values of a list.
+    options: Vec<Value>,
+}
+
+/// What this wallpaper has, by name.
+#[derive(Debug, Default, Serialize)]
+pub struct Display {
+    pub settings: BTreeMap<&'static str, Setting>,
+    /// "clock", "media" and "heart" if they can be moved. The middle of the part, y points up; for the
+    /// media display its corner that is nearest to the edge of the screen.
+    pub places: BTreeMap<&'static str, [f64; 2]>,
+}
+
+/// Only what was changed.
+#[derive(Debug, Default, Deserialize)]
+pub struct Changes {
+    #[serde(default)]
+    pub settings: Map<String, Value>,
+    #[serde(default)]
+    pub places: BTreeMap<String, [f64; 2]>,
+}
+
+fn color(text: &str) -> Option<[u8; 3]> {
+    let parts: Vec<u8> =
+        text.split_whitespace().filter_map(|n| Some((n.parse::<f64>().ok()? * 255.0).round() as u8)).collect();
+    parts.try_into().ok()
+}
+
+impl Setting {
+    fn read(p: &Value) -> Option<Self> {
+        let kind = p["type"].as_str()?.to_owned();
+        let value = if kind == "color" { json!(color(p["value"].as_str()?)?) } else { p["value"].clone() };
+        let options = p["options"].as_array().into_iter().flatten().map(|o| o["value"].clone()).collect();
+        Some(Self { kind, value, min: p["min"].as_f64(), max: p["max"].as_f64(), step: p["step"].as_f64(), options })
+    }
+}
+
+/// The value as Wallpaper Engine writes it in project.json and in scene.json, `None` if it does not fit.
+fn value_for(p: &Value, new: &Value) -> Option<(Value, Value)> {
+    let same = |v: Value| Some((v.clone(), v));
+    match p["type"].as_str()? {
+        "bool" => same(new.as_bool()?.into()),
+        "slider" => {
+            let n = new.as_f64()?.clamp(p["min"].as_f64()?, p["max"].as_f64()?);
+            // Without errors like 0.30000000000000004
+            let n = (n * 1000.0).round() / 1000.0;
+            same(if n.fract() == 0.0 { json!(n as i64) } else { json!(n) })
+        }
+        "combo" => p["options"].as_array()?.iter().any(|o| o["value"] == *new).then(|| new.clone()).and_then(same),
+        "color" => {
+            let [r, g, b] = serde_json::from_value::<[u8; 3]>(new.clone()).ok()?.map(|n| f64::from(n) / 255.0);
+            Some((format!("{r} {g} {b}").into(), format!("{r:.5} {g:.5} {b:.5}").into()))
+        }
+        _ => None,
+    }
+}
+
+/// Everything in the scene that follows this setting also has its value.
+fn follow(scene: &mut Value, setting: &str, value: &Value) {
+    match scene {
+        Value::Array(all) => all.iter_mut().for_each(|v| follow(v, setting, value)),
+        Value::Object(all) => {
+            if all.get("user").is_some_and(|u| u == setting) && all.contains_key("value") {
+                all["value"] = value.clone();
+            }
+            all.values_mut().for_each(|v| follow(v, setting, value));
+        }
+        _ => {}
+    }
+}
+
+impl Wallpaper {
+    fn part(&mut self, layer: &str) -> Option<&mut Value> {
+        self.objects_mut().iter_mut().find(|o| o["name"] == layer)
+    }
+
+    /// Lets the scripts know places from this program and opacity. Returns the opacities that work.
+    fn renew(&mut self) -> Vec<&'static str> {
+        let mut opacities = Vec::new();
+        for ((name, layer, opacity), edits) in MOVABLE.into_iter().zip([CLOCK, MEDIA, HEART]) {
+            let Some(origin) = self.part(layer).map(|l| &mut l["origin"]) else { continue };
+            let Some(script) = origin["script"].as_str() else { continue };
+            if !script.contains(PLACED) {
+                let Some(new) = edited(script, edits) else { continue };
+                origin["script"] = new.into();
+                if name == "media" {
+                    origin["value"] = FIRST_CORNER.into();
+                }
+            }
+            if name != "heart" {
+                opacities.push(opacity); // the shader of the heart does it
+            }
+        }
+        opacities
+    }
+
+    fn opacity_settings(&mut self, opacities: &[&str]) {
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        for (name, after, switch) in OPACITIES {
+            if !opacities.contains(&name) || properties.contains_key(name) {
+                continue;
+            }
+            let Some(at) = properties.get(after).map(|p| order(p) + 1) else { continue };
+            make_room(properties, at);
+            properties.insert(name.to_owned(), json!({
+                "condition": format!("{switch}.value"), "fraction": true, "index": 0, "max": 1, "min": 0.1, "order": at,
+                "precision": 2, "step": 0.05, "text": "Opacity", "type": "slider", "value": 1,
+            }));
+        }
+    }
+
+    fn read_display(&mut self) -> Display {
+        let properties = &self.project["general"]["properties"];
+        let settings = SETTINGS.into_iter().filter_map(|name| Some((name, Setting::read(&properties[name])?))).collect();
+        let mut places = BTreeMap::new();
+        for (name, layer, _) in MOVABLE {
+            let Some(origin) = self.part(layer).map(|l| &l["origin"]) else { continue };
+            let known = origin["script"].as_str().is_some_and(|s| s.contains(PLACED));
+            let at: Vec<f64> =
+                origin["value"].as_str().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            if let (true, [x, y, ..]) = (known, at.as_slice()) {
+                places.insert(name, [*x, *y]);
+            }
+        }
+        Display { settings, places }
+    }
+
+    fn change_display(&mut self, changes: &Changes) {
+        for (name, new) in &changes.settings {
+            if !SETTINGS.contains(&name.as_str()) {
+                continue;
+            }
+            let setting = &mut self.project["general"]["properties"][name.as_str()];
+            let Some((value, in_scene)) = value_for(setting, new) else { continue };
+            setting["value"] = value;
+            follow(&mut self.scene, name, &in_scene);
+        }
+        for (name, layer, _) in MOVABLE {
+            let Some([x, y]) = changes.places.get(name) else { continue };
+            let Some(origin) = self.part(layer).map(|l| &mut l["origin"]) else { continue };
+            let Some((before, rest)) = origin["script"].as_str().and_then(|s| s.split_once(PLACED)) else { continue };
+            let Some((number, after)) = rest.split_once(';') else { continue };
+            let next = number.trim().parse::<u64>().unwrap_or(0) + 1;
+            let script = format!("{before}{PLACED}{next};{after}");
+            origin["script"] = script.into();
+            origin["value"] = format!("{:.5} {:.5} 0.00000", x.clamp(0.0, 1920.0), y.clamp(0.0, 1080.0)).into();
+        }
+    }
+}
+
+impl Project {
+    /// An older wallpaper is shown as it will be after the first change.
+    pub fn display(&self) -> Result<Display> {
+        Ok(self.renewed_display()?.0.read_display())
+    }
+
+    pub fn save_display(&self, changes: &Changes) -> Result<()> {
+        let (mut w, shaders) = self.renewed_display()?;
+        w.change_display(changes);
+        // They also work with the old scene, in case that cannot be written
+        for (file, text) in shaders {
+            let path = self.wallpaper().join(file);
+            fs::write(&path, text).at(&path)?;
+        }
+        self.save(&mut w)
+    }
+
+    /// The wallpaper and the shaders that have to be written with it.
+    fn renewed_display(&self) -> Result<(Wallpaper, Vec<(&'static str, String)>)> {
+        let mut w = self.load()?;
+        let mut opacities = w.renew();
+        let mut files = Vec::new();
+        for (layer, opacity, file, edits) in SHADERS {
+            let Ok(text) = fs::read_to_string(self.wallpaper().join(file)) else { continue };
+            if !text.contains("u_opacity") {
+                let edits = edits.map(|(old, new)| (old, new.replace("OPACITY", OPACITY_UNIFORM)));
+                let Some(text) = edited(&text, &edits.each_ref().map(|(old, new)| (*old, new.as_str()))) else { continue };
+                files.push((file, text));
+            }
+            let Some(layer) = w.part(layer) else { continue };
+            let Some(values) = layer["effects"][0]["passes"][0]["constantshadervalues"].as_object_mut() else { continue };
+            values.entry("opacity").or_insert_with(|| json!({ "user": opacity, "value": 1 }));
+            opacities.push(opacity);
+        }
+        w.opacity_settings(&opacities);
+        Ok((w, files))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::read;
+    use crate::templates::Start;
+
+    fn swapped(edits: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+        edits.iter().rev().map(|(old, new)| (*new, *old)).collect()
+    }
+
+    /// Character Stage as it was before this page.
+    fn first_version(root: &std::path::Path) -> Project {
+        Project::create(root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(root).unwrap();
+        let mut w = p.load().unwrap();
+        for ((_, layer, _), edits) in MOVABLE.into_iter().zip([CLOCK, MEDIA, HEART]) {
+            let origin = &mut w.part(layer).unwrap()["origin"];
+            let old = edited(origin["script"].as_str().unwrap(), &swapped(edits)).unwrap();
+            origin["script"] = old.into();
+            if layer == "Media Display" {
+                origin["value"] = "326 120 0".into();
+            }
+        }
+        for (layer, _, file, edits) in SHADERS {
+            let path = p.wallpaper().join(file);
+            let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n").replace(OPACITY_UNIFORM, "OPACITY");
+            fs::write(&path, edited(&text, &swapped(&edits)).unwrap()).unwrap();
+            let values = &mut w.part(layer).unwrap()["effects"][0]["passes"][0]["constantshadervalues"];
+            values.as_object_mut().unwrap().shift_remove("opacity");
+        }
+        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.ends_with("opacity"));
+        p.save(&mut w).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_wallpaper_of_the_first_versions_is_brought_up_to_date() {
+        let top = tempfile::tempdir().unwrap();
+        let p = first_version(&top.path().join("one"));
+        let before = fs::read(p.wallpaper().join("scene.json")).unwrap();
+        let shown = p.display().unwrap();
+        assert_eq!(shown.settings.len(), SETTINGS.len());
+        assert_eq!(shown.places["media"], [64.0, 75.0]);
+        assert_eq!(shown.places["clock"], [370.0, 700.0]);
+        assert_eq!(fs::read(p.wallpaper().join("scene.json")).unwrap(), before, "looking changes nothing");
+
+        p.save_display(&Changes::default()).unwrap();
+        // Now it is like a new one
+        let fresh = top.path().join("fresh");
+        Project::create(&fresh, "One", Start::CharacterStage).unwrap();
+        let fresh = Project::open(&fresh).unwrap();
+        let mut both = [p.load().unwrap(), fresh.load().unwrap()];
+        for (_, layer, _) in MOVABLE {
+            let [a, b] = both.each_mut().map(|w| w.part(layer).unwrap().clone());
+            assert_eq!(a["origin"]["script"], b["origin"]["script"], "{layer}");
+            assert_eq!(a["effects"], b["effects"], "{layer}");
+        }
+        for (_, _, file, _) in SHADERS {
+            let [a, b] = [&p, &fresh].map(|p| fs::read_to_string(p.wallpaper().join(file)).unwrap().replace("\r\n", "\n"));
+            assert_eq!(a, b);
+        }
+        for (name, after, _) in OPACITIES {
+            let [mut old, new] = both.each_ref().map(|w| w.project["general"]["properties"].clone());
+            assert_eq!(order(&old[name]), order(&old[after]) + 1);
+            old[name]["order"] = new[name]["order"].clone();
+            assert_eq!(old[name], new[name]);
+        }
+    }
+
+    #[test]
+    fn values_and_places_are_the_new_normal_ones() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        let change = |settings: Value, places: Value| {
+            p.save_display(&serde_json::from_value(json!({ "settings": settings, "places": places })).unwrap()).unwrap();
+        };
+        change(
+            json!({
+                "heartcolor": [255, 0, 51], "heartsize": 99, "heartopacity": 0.45, "datetimestyle": "3", "audiobars": false,
+                "audiobarside": "9", "character": "x", "backgroundcolor": [0, 51, 102],
+            }),
+            json!({ "heart": [100.5, -20], "media": [1800, 900], "nothing": [1, 2] }),
+        );
+        let shown = p.display().unwrap();
+        let value = |name: &str| shown.settings[name].value.clone();
+        assert_eq!(value("heartcolor"), json!([255, 0, 51]));
+        assert_eq!((value("heartsize"), value("heartopacity")), (json!(8), json!(0.45)));
+        assert_eq!((value("datetimestyle"), value("audiobars")), (json!("3"), json!(false)));
+        assert_eq!(value("audiobarside"), json!("0"), "not one of the list");
+        assert_eq!(p.background(), [0, 51, 102]);
+        assert_eq!((shown.places["heart"], shown.places["media"]), ([100.5, 0.0], [1800.0, 900.0]));
+        assert_eq!(shown.places["clock"], [370.0, 700.0]);
+
+        let scene = read(&p.wallpaper().join("scene.json")).unwrap();
+        let layer = |name: &str| scene["objects"].as_array().unwrap().iter().find(|o| o["name"] == name).unwrap();
+        let values = &layer("Heart")["effects"][0]["passes"][0]["constantshadervalues"];
+        assert_eq!(values["color"]["value"], "1.00000 0.00000 0.20000");
+        assert_eq!(values["opacity"], json!({ "user": "heartopacity", "value": 0.45 }));
+        assert_eq!(layer("Audio Bars")["visible"]["value"], false);
+        // Only what was moved forgets where it was dragged to
+        let placed = |name: &str| layer(name)["origin"]["script"].as_str().unwrap().contains("const PLACED = 0;");
+        assert_eq!((placed("Heart"), placed("Media Display"), placed("Date/Time")), (false, false, true));
+
+        change(json!({}), json!({ "heart": [200, 300] }));
+        let scene = read(&p.wallpaper().join("scene.json")).unwrap().to_string();
+        assert!(scene.contains("const PLACED = 2;"));
+    }
+
+    #[test]
+    fn scripts_and_shaders_changed_by_hand_stay() {
+        let top = tempfile::tempdir().unwrap();
+        let p = first_version(&top.path().join("one"));
+        let mut w = p.load().unwrap();
+        w.part("Heart").unwrap()["origin"]["script"] = "// mine\nexport function update(value) { return value; }".into();
+        p.save(&mut w).unwrap();
+        let shader = p.wallpaper().join("shaders/effects/audio_bars.frag");
+        fs::write(&shader, "// mine").unwrap();
+
+        p.save_display(&Changes { places: [("heart".to_owned(), [1.0, 1.0])].into(), ..Default::default() }).unwrap();
+        let shown = p.display().unwrap();
+        assert!(!shown.places.contains_key("heart") && shown.places.contains_key("clock"));
+        assert!(!shown.settings.contains_key("audiobaropacity") && shown.settings.contains_key("heartopacity"));
+        assert!(p.load().unwrap().part("Heart").unwrap()["origin"]["script"].as_str().unwrap().starts_with("// mine"));
+        assert_eq!(fs::read_to_string(&shader).unwrap(), "// mine");
+    }
+
+    #[test]
+    fn an_empty_wallpaper_only_has_a_background() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::Empty).unwrap();
+        let shown = Project::open(&root).unwrap().display().unwrap();
+        assert_eq!(shown.settings.keys().collect::<Vec<_>>(), [&"backgroundcolor"]);
+        assert!(shown.places.is_empty());
+    }
+}

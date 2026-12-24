@@ -6,6 +6,7 @@ uniform sampler2D g_Texture0; // {"hidden":true}
 uniform vec3 u_color; // {"material":"color","label":"Color","type":"color","default":"0.93 0.16 0.33"}
 uniform float u_beat; // {"material":"beat","label":"Beat","default":0,"range":[0,1]}
 uniform float u_soft; // {"material":"soft","label":"Edge","default":0.012,"range":[0,0.1]}
+uniform float u_opacity; // {"material":"opacity","label":"Opacity","default":1,"range":[0,1]}
 
 // Two circles, and a straight side from each of them to the tip. Measured on the right half:
 // the middle and size of the circle, the tip, where the side touches the circle, the notch
@@ -48,5 +49,5 @@ void main() {
 	float edge = 1.0 - smoothstep(0.35, 1.0, d);
 	float glow = exp(-max(d, 0.0) * mix(6.5, 3.6, u_beat)) * mix(0.3, 0.8, u_beat) * edge;
 	vec3 light = mix(u_color, vec3(1.0, 1.0, 1.0), 0.12);
-	gl_FragColor = vec4(mix(light, saturate(color), inside), max(inside, glow));
+	gl_FragColor = vec4(mix(light, saturate(color), inside), max(inside, glow) * u_opacity);
 }

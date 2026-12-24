@@ -1,7 +1,7 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "i18next";
 
-// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, motion.rs, photos.rs, project.rs and removed.rs
+// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, display.rs, motion.rs, photos.rs, project.rs and removed.rs
 
 export type Size = "full" | "legs" | "fill";
 export type Background = "clear" | "green" | "flat" | "busy";
@@ -50,7 +50,29 @@ export interface Wallpaper {
   linked: boolean | null;
 }
 
-export type Extra = "clock" | "media";
+/** What can be moved on the screen besides the character. */
+export type Movable = "clock" | "media" | "heart";
+/** A list has texts. */
+export type DisplayValue = boolean | number | string | Color;
+
+/** A setting of the clock, the heart and so on, by its name in Wallpaper Engine. */
+export interface DisplaySetting {
+  type: "bool" | "slider" | "combo" | "color";
+  value: DisplayValue;
+  min: number | null;
+  max: number | null;
+  step: number | null;
+  options: string[];
+}
+
+/** The middle of the part, y points up; for the media display its corner at the edge of the screen. */
+export type DisplayPlaces = Partial<Record<Movable, Point>>;
+
+/** What is on the screen besides the characters. Only what this wallpaper has. */
+export interface Display {
+  settings: Record<string, DisplaySetting>;
+  places: DisplayPlaces;
+}
 
 /** What a new wallpaper starts with, `copy` has the name of another one. */
 export type StartWith = "empty" | "characterStage" | { copy: string };
@@ -61,8 +83,7 @@ export interface Overview {
   title: string;
   /** The scene has cigarette smoke. */
   smoke: boolean;
-  /** Other things on the screen. */
-  extras: Extra[];
+  display: Display;
   background: Color;
   inbox: string[];
   versions: Version[];
@@ -95,6 +116,8 @@ export interface Details {
   place: Place;
   smoke: boolean;
   switchable: boolean;
+  /** The cigarette is shown until that is changed in Wallpaper Engine. */
+  lit: boolean;
   items: Item[];
 }
 
@@ -235,6 +258,9 @@ export const backend = {
   /** `hair` is a PNG, white where hair was painted. */
   saveMotion: (key: string, motion: Motion, hair: number[]) =>
     invoke<void>("save_motion", { key, motion, hair }),
+  /** Only what was changed. */
+  saveDisplay: (changes: { settings: Record<string, DisplayValue>; places: DisplayPlaces }) =>
+    invoke<void>("save_display", { changes }),
   photos: () => invoke<SavedPhoto[]>("photos"),
   photo: (name: string) => invoke<Shot & { width: number }>("photo", { name }),
   /** `replace` is the name of the photo that is changed. Returns the path of the photo. */
@@ -250,7 +276,7 @@ export const backend = {
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
+ * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>, font/<file>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);

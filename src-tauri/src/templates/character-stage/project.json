@@ -5,7 +5,7 @@
 			"audiobarcolor" : {
 				"condition" : "audiobars.value",
 				"index" : 41,
-				"order" : 141,
+				"order" : 144,
 				"text" : "Color",
 				"type" : "color",
 				"value" : "0.42745098039215684 0 0.27058823529411763"
@@ -16,7 +16,7 @@
 				"index" : 42,
 				"max" : 200,
 				"min" : 10,
-				"order" : 142,
+				"order" : 146,
 				"precision" : 2,
 				"step" : 1,
 				"text" : "Number of bars",
@@ -36,14 +36,14 @@
 						"value" : "2"
 					}
 				],
-				"order" : 140,
+				"order" : 143,
 				"text" : "Layer",
 				"type" : "combo",
 				"value" : "2"
 			},
 			"audiobars" : {
 				"index" : 38,
-				"order" : 138,
+				"order" : 141,
 				"text" : "Show audio bars",
 				"type" : "bool",
 				"value" : true
@@ -69,7 +69,7 @@
 						"value" : "3"
 					}
 				],
-				"order" : 139,
+				"order" : 142,
 				"text" : "Position",
 				"type" : "combo",
 				"value" : "0"
@@ -80,7 +80,7 @@
 				"index" : 43,
 				"max" : 1,
 				"min" : 0,
-				"order" : 143,
+				"order" : 147,
 				"precision" : 2,
 				"step" : 0.1,
 				"text" : "Spacing",
@@ -89,7 +89,7 @@
 			},
 			"audioresponsiveheart" : {
 				"index" : 32,
-				"order" : 132,
+				"order" : 134,
 				"text" : "Show heart",
 				"type" : "bool",
 				"value" : true
@@ -134,7 +134,7 @@
 			"datetime24h" : {
 				"condition" : "datetime.value",
 				"index" : 20,
-				"order" : 120,
+				"order" : 121,
 				"text" : "24-hour clock",
 				"type" : "bool",
 				"value" : false
@@ -190,7 +190,7 @@
 						"value" : "2"
 					}
 				],
-				"order" : 122,
+				"order" : 123,
 				"text" : "Layer",
 				"type" : "combo",
 				"value" : "1"
@@ -198,7 +198,7 @@
 			"datetimeseconds" : {
 				"condition" : "datetime.value",
 				"index" : 21,
-				"order" : 121,
+				"order" : 122,
 				"text" : "Show seconds",
 				"type" : "bool",
 				"value" : false
@@ -241,7 +241,7 @@
 			"groupaudiobars" : {
 				"index" : 37,
 				"open" : false,
-				"order" : 137,
+				"order" : 140,
 				"text" : "Audio Bars",
 				"type" : "group",
 				"value" : ""
@@ -273,7 +273,7 @@
 			"groupheart" : {
 				"index" : 31,
 				"open" : false,
-				"order" : 131,
+				"order" : 133,
 				"text" : "Audio Responsive Heart",
 				"type" : "group",
 				"value" : ""
@@ -281,7 +281,7 @@
 			"groupmediadisplay" : {
 				"index" : 24,
 				"open" : false,
-				"order" : 124,
+				"order" : 125,
 				"text" : "Media Display",
 				"type" : "group",
 				"value" : ""
@@ -289,7 +289,7 @@
 			"groupmousetrail" : {
 				"index" : 44,
 				"open" : false,
-				"order" : 144,
+				"order" : 148,
 				"text" : "Mouse Trail",
 				"type" : "group",
 				"value" : ""
@@ -297,7 +297,7 @@
 			"heartcolor" : {
 				"condition" : "audioresponsiveheart.value",
 				"index" : 33,
-				"order" : 133,
+				"order" : 135,
 				"text" : "Color",
 				"type" : "color",
 				"value" : "0.9294117647058824 0.1607843137254902 0.32941176470588235"
@@ -315,7 +315,7 @@
 						"value" : "2"
 					}
 				],
-				"order" : 135,
+				"order" : 138,
 				"text" : "Layer",
 				"type" : "combo",
 				"value" : "2"
@@ -326,7 +326,7 @@
 				"index" : 34,
 				"max" : 8,
 				"min" : 0.3,
-				"order" : 134,
+				"order" : 136,
 				"precision" : 2,
 				"step" : 0.05,
 				"text" : "Size",
@@ -336,7 +336,7 @@
 			"lockdatetime" : {
 				"condition" : "datetime.value",
 				"index" : 23,
-				"order" : 123,
+				"order" : 124,
 				"text" : "Lock position",
 				"type" : "bool",
 				"value" : true
@@ -344,7 +344,7 @@
 			"lockheart" : {
 				"condition" : "audioresponsiveheart.value",
 				"index" : 36,
-				"order" : 136,
+				"order" : 139,
 				"text" : "Lock position",
 				"type" : "bool",
 				"value" : true
@@ -352,14 +352,14 @@
 			"lockmediadisplay" : {
 				"condition" : "mediadisplay.value",
 				"index" : 30,
-				"order" : 130,
+				"order" : 132,
 				"text" : "Lock position",
 				"type" : "bool",
 				"value" : true
 			},
 			"mediadisplay" : {
 				"index" : 25,
-				"order" : 125,
+				"order" : 126,
 				"text" : "Show media display",
 				"type" : "bool",
 				"value" : true
@@ -381,7 +381,7 @@
 						"value" : "2"
 					}
 				],
-				"order" : 127,
+				"order" : 128,
 				"text" : "Direction",
 				"type" : "combo",
 				"value" : "0"
@@ -399,7 +399,7 @@
 						"value" : "2"
 					}
 				],
-				"order" : 129,
+				"order" : 131,
 				"text" : "Layer",
 				"type" : "combo",
 				"value" : "1"
@@ -410,7 +410,7 @@
 				"index" : 28,
 				"max" : 3,
 				"min" : 0.3,
-				"order" : 128,
+				"order" : 129,
 				"precision" : 2,
 				"step" : 0.05,
 				"text" : "Size",
@@ -434,14 +434,14 @@
 						"value" : "3"
 					}
 				],
-				"order" : 126,
+				"order" : 127,
 				"text" : "Look",
 				"type" : "combo",
 				"value" : "1"
 			},
 			"mousetrail" : {
 				"index" : 45,
-				"order" : 145,
+				"order" : 149,
 				"text" : "Show mouse trail",
 				"type" : "bool",
 				"value" : true
@@ -449,7 +449,7 @@
 			"mousetrailcolor" : {
 				"condition" : "mousetrail.value",
 				"index" : 46,
-				"order" : 146,
+				"order" : 150,
 				"text" : "Color",
 				"type" : "color",
 				"value" : "1 1 1"
@@ -460,7 +460,7 @@
 				"index" : 48,
 				"max" : 1.5,
 				"min" : 0.15,
-				"order" : 148,
+				"order" : 152,
 				"precision" : 2,
 				"step" : 0.05,
 				"text" : "Length (seconds)",
@@ -473,7 +473,7 @@
 				"index" : 47,
 				"max" : 3,
 				"min" : 0.3,
-				"order" : 147,
+				"order" : 151,
 				"precision" : 2,
 				"step" : 0.05,
 				"text" : "Size",
@@ -486,6 +486,58 @@
 				"text" : "ui_browse_properties_scheme_color",
 				"type" : "color",
 				"value" : "0 0 0"
+			},
+			"datetimeopacity" : {
+				"condition" : "datetime.value",
+				"fraction" : true,
+				"index" : 0,
+				"max" : 1,
+				"min" : 0.1,
+				"order" : 120,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Opacity",
+				"type" : "slider",
+				"value" : 1
+			},
+			"mediadisplayopacity" : {
+				"condition" : "mediadisplay.value",
+				"fraction" : true,
+				"index" : 0,
+				"max" : 1,
+				"min" : 0.1,
+				"order" : 130,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Opacity",
+				"type" : "slider",
+				"value" : 1
+			},
+			"heartopacity" : {
+				"condition" : "audioresponsiveheart.value",
+				"fraction" : true,
+				"index" : 0,
+				"max" : 1,
+				"min" : 0.1,
+				"order" : 137,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Opacity",
+				"type" : "slider",
+				"value" : 1
+			},
+			"audiobaropacity" : {
+				"condition" : "audiobars.value",
+				"fraction" : true,
+				"index" : 0,
+				"max" : 1,
+				"min" : 0.1,
+				"order" : 145,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Opacity",
+				"type" : "slider",
+				"value" : 1
 			}
 		},
 		"supportsaudioprocessing" : true,

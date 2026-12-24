@@ -7,6 +7,7 @@ import { Characters } from "@/components/Characters";
 import { ConfirmProvider } from "@/components/Confirm";
 import { enlarger, Welcome } from "@/components/Enlarger";
 import { finder } from "@/components/Finder";
+import { Display } from "@/components/Display";
 import { Motion } from "@/components/Motion";
 import { Photo } from "@/components/Photo";
 import { SettingsPanel } from "@/components/SettingsPanel";
@@ -92,6 +93,7 @@ function Editor() {
           <TabsTrigger value="add">{t("tabs.add")}</TabsTrigger>
           <TabsTrigger value="characters">{t("tabs.characters")}</TabsTrigger>
           <TabsTrigger value="motion">{t("tabs.motion")}</TabsTrigger>
+          <TabsTrigger value="display">{t("tabs.display")}</TabsTrigger>
           <TabsTrigger value="photo">{t("tabs.photo")}</TabsTrigger>
         </TabsList>
       </Header>
@@ -113,6 +115,9 @@ function Editor() {
         </TabsContent>
         <TabsContent value="motion" keepMounted className="h-full data-hidden:hidden">
           <Motion saves={saves} active={tab === "motion"} />
+        </TabsContent>
+        <TabsContent value="display" keepMounted className="h-full data-hidden:hidden">
+          <Display saves={saves} active={tab === "display"} />
         </TabsContent>
         <TabsContent value="photo" keepMounted className="h-full data-hidden:hidden">
           <Photo saves={saves} />
