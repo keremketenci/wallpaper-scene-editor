@@ -23,7 +23,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Rename and remove characters
 - Save a photo of a character on any background color, for the Windows desktop
 
-Before every change `scene.json` and `project.json` are copied to `backups`. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
+Before every change `scene.json` and `project.json` are copied to `backups`, which keeps the newest 30. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
 
 ## Which wallpapers work
 Wallpapers that were made with this program, or that are set up in the same way. They all are in one folder:
@@ -103,9 +103,9 @@ Smoke needs a wallpaper with a smoke layer. Existing characters get items on the
 On the page **Characters**, click a character on the left to see its poses:
 - **Move or resize**: drag the character or use the mouse wheel. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
 - **Rename**: change **Name in Wallpaper Engine**. Folder names stay the same.
-- **Edit the picture**: clean up by hand or cut it out again. The files from before are kept in `characters/_removed`.
+- **Edit the picture**: clean up by hand or cut it out again. The files from before are kept in `characters/_removed`, for the last 30 edits.
 - **Items**: add, move or remove a cigarette.
-- **Remove**: the files are moved to `characters/_removed`.
+- **Remove**: the files are moved to `characters/_removed`, which keeps the last 30 removed ones. To keep one forever, move its folder somewhere else.
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 

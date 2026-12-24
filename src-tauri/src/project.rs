@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use chrono::NaiveDateTime;
 use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -26,6 +27,10 @@ const TIP_TO_SMOKE: (f64, f64) = (998.96, 827.74);
 /// Smoke position for versions without a cigarette.
 const HIDDEN: i64 = -5000;
 const BACKUPS: usize = 30;
+/// How many removed characters stay in `characters/_removed`, and as many pictures from before an edit.
+const REMOVED: usize = 30;
+const REMOVED_TIME: &str = "%Y-%m-%d_%H-%M-%S";
+const BEFORE_EDIT: &str = " before-edit";
 const SMOKE_JS: &str = include_str!("scripts/smoke_position.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_visible.js");
 const POSITION_JS: &str = include_str!("scripts/characters_position.js");
@@ -280,6 +285,24 @@ pub(crate) fn subfolders(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// Deletes the oldest folders in `characters/_removed`. Edits and removed characters are counted
+/// separately, so many edits never push out a removed character. Anything named differently was not
+/// made by this program and stays.
+fn forget_oldest(removed: &Path, edits: bool) {
+    let time = |name: &str| {
+        let (name, edit) = name.strip_suffix(BEFORE_EDIT).map_or((name, false), |n| (n, true));
+        let (_, time) = name.rsplit_once(' ')?;
+        (edit == edits).then(|| NaiveDateTime::parse_from_str(time, REMOVED_TIME).ok())?
+    };
+    let mut old: Vec<_> =
+        subfolders(removed).unwrap_or_default().into_iter().filter_map(|(name, f)| Some((time(&name)?, f))).collect();
+    old.sort();
+    for (_, folder) in &old[..old.len().saturating_sub(REMOVED)] {
+        // Not worth failing for: it is tried again the next time
+        let _ = fs::remove_dir_all(folder);
+    }
 }
 
 fn exists_or(path: &Path, remove: fn(&Path) -> std::io::Result<()>) -> Result<()> {
@@ -741,7 +764,9 @@ impl Project {
             Start::Copy(from) => {
                 let preview = read(&from.settings())?["preview"].as_str().map(PathBuf::from);
                 let characters = ["materials", "models"].map(|f| Path::new(f).join("characters"));
-                let keep = |path: &Path| !characters.iter().chain(&preview).any(|p| p == path);
+                // Made when it was published, with its characters
+                let package = [PathBuf::from("scene.pkg")];
+                let keep = |path: &Path| !characters.iter().chain(&preview).chain(&package).any(|p| p == path);
                 copy_folder(&from.wallpaper(), &p.wallpaper(), &keep)?;
                 from.load()?
             }
@@ -1066,8 +1091,8 @@ impl Project {
         if cigarette.is_some() {
             files.extend(layers.clone());
         }
-        let kept = self.characters().join("_removed");
-        let kept = kept.join(format!("{} {} before-edit", key.replace('/', "_"), now("%Y-%m-%d_%H-%M-%S")));
+        let removed = self.characters().join("_removed");
+        let kept = removed.join(format!("{} {}{BEFORE_EDIT}", key.replace('/', "_"), now(REMOVED_TIME)));
         fs::create_dir_all(&kept).at(&kept)?;
         let copy_of = |file: &Path| kept.join(file.file_name().unwrap_or_default());
         for file in &files {
@@ -1100,6 +1125,8 @@ impl Project {
                 let _ = fs::copy(copy_of(file), file);
             }
             let _ = self.version(key).and_then(|v| self.put_pictures(&v));
+        } else {
+            forget_oldest(&removed, true);
         }
         done
     }
@@ -1138,7 +1165,7 @@ impl Project {
         }
         let removed = self.characters().join("_removed");
         fs::create_dir_all(&removed).at(&removed)?;
-        let to = removed.join(format!("{} {}", v.key.replace('/', "_"), now("%Y-%m-%d_%H-%M-%S")));
+        let to = removed.join(format!("{} {}", v.key.replace('/', "_"), now(REMOVED_TIME)));
         fs::rename(&v.folder, &to).at(&v.folder)?;
         let left = self.versions()?;
         w.list(&left);
@@ -1147,6 +1174,7 @@ impl Project {
             return Err(problem);
         }
         tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
+        forget_oldest(&removed, false);
         self.remove_asset(&v.asset())?;
         self.remove_asset(&(v.asset() + "_cigarette"))
     }
@@ -1194,6 +1222,31 @@ mod tests {
         assert_eq!(slug("Sitting (can raised)"), "sitting-can-raised");
         assert_eq!(slug("  İstanbul Çılgın ŞÖĞÜ! "), "istanbul-cilgin-sogu");
         assert_eq!(slug("???"), "");
+    }
+
+    #[test]
+    fn only_the_newest_removed_characters_stay() {
+        let folder = tempfile::tempdir().unwrap();
+        let make = |name: String| fs::create_dir(folder.path().join(name)).unwrap();
+        // The names are in another order than the times
+        for n in 0..REMOVED + 2 {
+            let (time, key) = (format!("2026-01-{:02}_10-00-00", n % 28 + 1), format!("k{:02}", 99 - n));
+            let time = if n < 28 { time } else { time.replace("-01-", "-02-") };
+            make(format!("{key} {time}"));
+            make(format!("{key} {time}{BEFORE_EDIT}"));
+        }
+        make("my own folder".into());
+        let exists = |name: &str| folder.path().join(name).exists();
+        let count = || subfolders(folder.path()).unwrap().len();
+
+        forget_oldest(folder.path(), true);
+        assert_eq!(count(), 2 * REMOVED + 3);
+        assert!(!exists("k99 2026-01-01_10-00-00 before-edit") && !exists("k98 2026-01-02_10-00-00 before-edit"));
+        assert!(exists("k99 2026-01-01_10-00-00") && exists("k97 2026-01-03_10-00-00 before-edit"));
+        forget_oldest(folder.path(), false);
+        assert_eq!(count(), 2 * REMOVED + 1);
+        assert!(!exists("k99 2026-01-01_10-00-00") && exists("k97 2026-01-03_10-00-00") && exists("my own folder"));
+        forget_oldest(&folder.path().join("missing"), true);
     }
 
     #[test]

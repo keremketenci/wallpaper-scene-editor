@@ -144,7 +144,7 @@ mod tests {
 
         // Everything but the characters and the preview is copied
         let picture = "materials/characters/alice/sitting_original.png";
-        for file in [picture, "materials/heart.png", "preview.jpg"] {
+        for file in [picture, "materials/heart.png", "preview.jpg", "scene.pkg"] {
             let file = first.wallpaper().join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, "x").unwrap();
@@ -158,7 +158,9 @@ mod tests {
         assert_eq!(create(&all, "Second", Start::Copy(&first)).unwrap(), "second");
         let second = project(&all, "second").unwrap();
         assert!(second.wallpaper().join("materials/heart.png").exists());
-        assert!(!second.wallpaper().join(picture).exists() && !second.wallpaper().join("preview.jpg").exists());
+        for file in [picture, "preview.jpg", "scene.pkg"] {
+            assert!(!second.wallpaper().join(file).exists(), "{file}");
+        }
         assert!(read(&second.wallpaper().join("project.json")).unwrap().get("description").is_none());
         let ids = |p: &Project| -> Vec<u64> {
             let scene = read(&p.wallpaper().join("scene.json")).unwrap();

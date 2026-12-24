@@ -175,7 +175,7 @@
     "folder": "Klasörünü aç",
     "remove": "Wallpaper'dan kaldır",
     "removeTitle": "\"{{name}}\" kaldırılsın mı?",
-    "removeText": "Wallpaper'dan kaybolur. Görselleri characters\\_removed içinde saklanır.",
+    "removeText": "Wallpaper'dan kaybolur. Görselleri characters\\_removed içinde saklanır, orada son 30 silinen durur.",
     "removed": "\"{{name}}\" kaldırıldı. Kullandığın buysa Wallpaper Engine'de Character altından başka birini seç.",
     "discardTitle": "Değişikliklerden vazgeçilsin mi?",
     "discardText": "\"{{name}}\" için yaptığın değişiklikler henüz kaydedilmedi.",

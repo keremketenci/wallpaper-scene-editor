@@ -175,7 +175,7 @@
     "folder": "Open its folder",
     "remove": "Remove from the wallpaper",
     "removeTitle": "Remove \"{{name}}\"?",
-    "removeText": "It disappears from the wallpaper. Its pictures are kept in characters\\_removed.",
+    "removeText": "It disappears from the wallpaper. Its pictures are kept in characters\\_removed, together with the last 30 removed ones.",
     "removed": "Removed \"{{name}}\". If it is the one you were using, pick another one under Character in Wallpaper Engine.",
     "discardTitle": "Discard the changes?",
     "discardText": "The changes to \"{{name}}\" are not saved yet.",
