@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { Cigarette, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
 import { EnlargerHint } from "@/components/Enlarger";
+import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
@@ -16,11 +17,11 @@ import {
   problemText,
   type Details,
   type Editing,
-  type Item,
   type Place,
-  type Point,
+  type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
+import { useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { CHECK_COLOR } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
@@ -29,7 +30,7 @@ import { Input } from "@/shadcn/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/shadcn/ui/toggle-group";
 
 interface Selected {
-  item: Item;
+  item: Version;
   /** null if the version has no layer in the wallpaper (removed in the editor). */
   details: Details | null;
   image: HTMLImageElement;
@@ -43,7 +44,7 @@ interface Edit {
   recut: boolean;
 }
 
-type Mode = "place" | "clean" | "tip";
+type Mode = "place" | "clean" | "items";
 
 interface CharactersProps {
   /** Version to show, changed when a new one was added. */
@@ -63,7 +64,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const [place, setPlace] = useState<Place | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [mode, setMode] = useState<Mode>("place");
-  const [tip, setTip] = useState<Point | null>(null);
+  const items = useItems();
   const [limit, setLimit] = useState(60);
   const [shadow, setShadow] = useState(true);
   const [checkColor, setCheckColor] = useState(false);
@@ -80,7 +81,9 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const old = selected?.details?.place;
   const moved = place !== null && !!old && (place.x !== old.x || place.y !== old.y || place.scale !== old.scale);
   const renamed = selected !== null && label.trim() !== selected.item.label;
-  const edited = edit !== null && (edit.recut || brush.strokes.length > 0 || String(tip) !== String(edit.cut.tip));
+  const itemsChanged =
+    edit !== null && JSON.stringify([items.tip, items.items]) !== JSON.stringify([edit.cut.tip, edit.cut.items]);
+  const edited = edit !== null && (edit.recut || brush.strokes.length > 0 || itemsChanged);
   const changed = moved || renamed || edited;
   guard.current.editing = changed;
 
@@ -97,11 +100,12 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     setMode("place");
     setCheckColor(false);
     brush.clear();
+    items.clear();
   };
 
   const wanted = useRef("");
   const show = useCallback(
-    async (item: Item) => {
+    async (item: Version) => {
       wanted.current = item.key;
       let details: Details | null = null;
       try {
@@ -138,7 +142,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       action: t("characters.discard"),
     });
 
-  const pick = async (item: Item) => {
+  const pick = async (item: Version) => {
     if (busy || item.key === selected?.item.key || (changed && !(await discard()))) return;
     setMessage(null);
     stopEditing();
@@ -168,17 +172,17 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     setEdit({ cut, retouched, recut });
   };
 
-  const startEditing = () =>
+  const startEditing = (first: Mode) =>
     work(async () => {
       if (!selected) return;
       setMessage({ kind: "busy", text: t("characters.opening") });
       const cut = await backend.editVersion(selected.item.key);
       await draw(cut, false);
-      setTip(cut.tip);
+      items.load(cut.items, cut.tip);
       setLimit(cut.limit);
       setShadow(true);
-      setMode("clean");
-      setCheckColor(true);
+      setMode(first);
+      setCheckColor(first === "clean");
       setMessage({ kind: "info", text: t("characters.editing") });
     });
 
@@ -205,7 +209,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       const { key } = selected.item;
       setMessage({ kind: "busy", text: t("characters.saving") });
       if (edited) {
-        await backend.saveEdit(key, brush.strokes, tip);
+        await backend.saveEdit(key, brush.strokes, items.tip, items.items);
         onSaved();
       }
       if (moved || renamed) await backend.changeVersion(key, renamed ? label.trim() : null, moved ? place : null);
@@ -256,14 +260,18 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               size="sm"
               spacing={0}
               value={[mode]}
-              onValueChange={([next]) => next && setMode(next as Mode)}
+              onValueChange={([next]) => {
+                if (!next) return;
+                setMode(next as Mode);
+                setCheckColor(next === "clean");
+              }}
             >
               <ToggleGroupItem value="clean">{t("tools.clean")}</ToggleGroupItem>
-              {edit.cut.tip && <ToggleGroupItem value="tip">{t("tools.tip")}</ToggleGroupItem>}
+              <ToggleGroupItem value="items">{t("tools.items")}</ToggleGroupItem>
               <ToggleGroupItem value="place">{t("tools.place")}</ToggleGroupItem>
             </ToggleGroup>
             {mode === "clean" && <BrushTools brush={brush} />}
-            {mode !== "place" && <ZoomTools view={view} hint={mode === "tip"} />}
+            {mode !== "place" && <ZoomTools view={view} hint={mode === "items"} />}
           </div>
         )}
         <div className="relative min-h-0 flex-1 bg-neutral-800">
@@ -278,14 +286,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               height={edit.cut.height}
               background={color}
               {...(mode === "clean"
-                ? brush.drawing
-                : {
-                    marker: tip,
-                    onPress: ([x, y]: Point) => {
-                      if (busy || x < 0 || y < 0 || x >= edit.cut.width || y >= edit.cut.height) return;
-                      setTip([Math.round(x), Math.round(y)]);
-                    },
-                  })}
+                ? { ...brush.drawing, items: items.items }
+                : items.drawing(edit.cut.width, edit.cut.height, busy))}
             />
           ) : (
             <ScreenPreview
@@ -294,6 +296,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               height={details?.height ?? 0}
               center={edit?.cut.center ?? details?.center ?? 0}
               place={place}
+              items={edit ? items.items : details?.items}
               background={color}
               onPlace={(p) => !busy && setPlace(p)}
             />
@@ -323,7 +326,16 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 <h2 className="text-sm font-medium">{t("characters.edit")}</h2>
                 {edit ? (
                   <>
-                    {mode === "tip" && <p className="text-xs text-muted-foreground">{t("characters.tipHint")}</p>}
+                    <ItemsPanel
+                      items={items}
+                      cut={edit.cut}
+                      smoke={overview?.smoke ?? false}
+                      disabled={busy}
+                      onAdded={() => {
+                        setMode("items");
+                        setCheckColor(false);
+                      }}
+                    />
                     <BackgroundTools
                       background={edit.cut.background}
                       checkColor={checkColor}
@@ -341,18 +353,21 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 ) : (
                   <>
                     <p className="text-xs text-muted-foreground">{t("characters.editHint")}</p>
-                    <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing()}>
+                    <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing("clean")}>
                       <Pencil /> {t("characters.edit")}
+                    </Button>
+                    <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing("items")}>
+                      <Cigarette /> {t("characters.items")}
                     </Button>
                   </>
                 )}
               </section>
             )}
-            {details && !edit && overview?.smoke && (
+            {details?.smoke && !edit && (
               <section className="space-y-1 text-sm">
                 <h2 className="font-medium">{t("characters.cigarette")}</h2>
                 <p className="text-xs text-muted-foreground">
-                  {t(!details.smoke ? "characters.noCigarette" : details.switchable ? "characters.switchable" : "characters.smokeOnly")}
+                  {t(details.switchable ? "characters.switchable" : "characters.smokeOnly")}
                 </p>
               </section>
             )}

@@ -120,7 +120,7 @@
     "fill": "Close-up that fills the screen (arms cut off)"
   },
   "background": {
-    "clear": "Background: transparent.",
+    "clear": "Background: already transparent, nothing has to be cut out.",
     "green": "Background: dark green.",
     "flat": "Background: one plain color. Parts of the character in the same color may disappear, so check the result.",
     "busy": "The background is not one plain color, so it cannot be removed. A painted gray checkerboard also ends up here."
@@ -138,9 +138,6 @@
     "version": "Version",
     "namesHint": "Same pose, but mouth closed or other clothes? Pick the existing pose and type a new version, for example \"Mouth closed\".",
     "nameInList": "Name in Wallpaper Engine: {{name}}",
-    "stepCigarette": "Cigarette",
-    "cigaretteHint": "Zoom in and click the burning tip. The smoke starts there.",
-    "noCigarette": "No cigarette in this picture",
     "stepSize": "Size on the screen",
     "stepCheck": "Check and adjust",
     "opening": "Opening the picture…",
@@ -153,13 +150,22 @@
     "back": "Back",
     "accept": "Add to the wallpaper",
     "missing": "Enlarged without Real-ESRGAN, so the picture is a bit softer. To get it sharp, download Real-ESRGAN, then go back and cut out again.",
-    "failed": "Real-ESRGAN does not work on this PC, probably because of the graphics card. The picture was enlarged without it and is a bit softer."
+    "failed": "Real-ESRGAN does not work on this PC, probably because of the graphics card. The picture was enlarged without it and is a bit softer.",
+    "sizeHint": "Recognized from the picture. It only decides where the character starts on the screen, not how it is cut out. You can still move and resize it.",
+    "otherPoses": "Show poses of other characters",
+    "items": "Items (optional)",
+    "continue": "Continue",
+    "enlarging": "Enlarging, about 15 seconds…",
+    "preparing": "Preparing the picture…",
+    "sharpen": "Enlarge with AI (Real-ESRGAN)",
+    "sharpenSmall": "The picture is small, this makes it sharper on the screen. Off: it is added as it is, which is faster.",
+    "sharpenLarge": "Not needed, the picture is large enough. It is added as it is.",
+    "checkClear": "The picture was already transparent, nothing was cut out. Move the character to its place and add it."
   },
   "characters": {
     "name": "Name in Wallpaper Engine",
     "position": "Position and size",
     "cigarette": "Cigarette setting",
-    "noCigarette": "No effect, there is no cigarette in the picture.",
     "switchable": "Hides the cigarette and the smoke.",
     "smokeOnly": "Hides only the smoke, the cigarette is part of the picture.",
     "save": "Save changes",
@@ -173,15 +179,15 @@
     "discardText": "The changes to \"{{name}}\" are not saved yet.",
     "discard": "Discard",
     "edit": "Edit the picture",
-    "editHint": "Clean up leftovers, bring missing parts back, or move the smoke.",
+    "editHint": "Clean up leftovers, bring missing parts back, or add a cigarette.",
     "stopEdit": "Stop editing",
     "opening": "Opening the picture…",
     "cutting": "Cutting out again…",
     "saving": "Saving…",
     "editing": "Pick above the picture what you want to do. Nothing changes until you save.",
     "recutHint": "The slider cuts the picture out again from the original. Corrections made in earlier edits are lost, the lines drawn now stay.",
-    "tipHint": "Click the burning tip. The smoke starts there.",
-    "none": "There are no characters yet. Add the first one with \"Add a picture\"."
+    "none": "There are no characters yet. Add the first one with \"Add a picture\".",
+    "items": "Items (cigarette)"
   },
   "photo": {
     "hint": "A still picture of the wallpaper for the Windows desktop, for when Wallpaper Engine is closed. Only the character and the background, without clock, media display and smoke.",
@@ -215,7 +221,6 @@
     "nameTaken": "The inbox already has a file called \"{{detail}}\".",
     "namesMissing": "Fill in the character, the pose and the version first.",
     "versionExists": "This pose already has the version \"{{detail}}\". Type another version name.",
-    "tipMissing": "Click the tip of the cigarette first, or tick \"No cigarette in this picture\".",
     "noLayer": "\"{{detail}}\" has no layer in the wallpaper. It was probably removed in the Wallpaper Engine editor.",
     "lastPicture": "This is the only picture in the wallpaper, so it cannot be removed.",
     "busyBackground": "The background is not one plain color, so it cannot be removed. Ask the AI for a plain dark green background, RGB(22, 33, 29).",
@@ -232,7 +237,6 @@
   "tools": {
     "place": "Place on screen",
     "clean": "Clean up by hand",
-    "tip": "Cigarette tip",
     "erase": "Erase",
     "restore": "Bring back",
     "brush": "Brush",
@@ -245,6 +249,18 @@
     "strength": "Remove background",
     "less": "less",
     "more": "more",
-    "shadow": "Remove shadows on the floor"
+    "shadow": "Remove shadows on the floor",
+    "items": "Items"
+  },
+  "items": {
+    "add": "Add an item…",
+    "remove": "Remove",
+    "cigarette": "Cigarette",
+    "cigaretteHint": "Click the mouth to put it there. Drag it to move it, drag the burning tip to turn and resize it. The smoke follows.",
+    "smoke": "Only smoke (the cigarette is in the picture)",
+    "smokeHint": "Zoom in and click the burning tip. The smoke starts there.",
+    "size": "Size",
+    "angle": "Angle",
+    "thickness": "Thickness"
   }
 }

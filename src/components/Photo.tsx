@@ -14,8 +14,8 @@ import {
   problemText,
   type Color,
   type Details,
-  type Item,
   type Place,
+  type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
 import { SCREEN_H, SCREEN_W } from "@/lib/screen";
@@ -24,7 +24,7 @@ import { Button } from "@/shadcn/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shadcn/ui/select";
 
 interface Selected {
-  item: Item;
+  item: Version;
   details: Details;
   image: HTMLImageElement;
 }
@@ -65,7 +65,7 @@ export function Photo({ saves }: { saves: number }) {
 
   const wanted = useRef("");
   const pictures = useRef(0);
-  const show = async (item: Item, keepPlace: boolean) => {
+  const show = async (item: Version, keepPlace: boolean) => {
     wanted.current = item.key;
     try {
       const [details, image] = await Promise.all([
@@ -89,7 +89,7 @@ export function Photo({ saves }: { saves: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision]);
 
-  const pick = (item: Item) => {
+  const pick = (item: Version) => {
     setMessage(null);
     setSaved(null);
     void show(item, false);
@@ -132,6 +132,7 @@ export function Photo({ saves }: { saves: number }) {
           height={selected?.details.height ?? 0}
           center={selected?.details.center ?? 0}
           place={place}
+          items={selected?.details.items}
           background={cssColor(shown)}
           onPlace={(p) => !busy && setPlace(p)}
         />

@@ -120,7 +120,7 @@
     "fill": "Ekranı dolduran yakın çekim (kollar kesik)"
   },
   "background": {
-    "clear": "Arka plan: saydam.",
+    "clear": "Arka plan: zaten saydam, kesilecek bir şey yok.",
     "green": "Arka plan: koyu yeşil.",
     "flat": "Arka plan: tek düz renk. Karakterin aynı renkteki yerleri de silinebilir, sonucu kontrol et.",
     "busy": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Resme çizilmiş gri dama deseni de buna girer."
@@ -138,9 +138,6 @@
     "version": "Versiyon",
     "namesHint": "Aynı poz ama ağzı kapalı ya da kıyafeti mi farklı? Var olan pozu seç ve yeni bir versiyon adı yaz, örneğin \"Mouth closed\".",
     "nameInList": "Wallpaper Engine'deki adı: {{name}}",
-    "stepCigarette": "Sigara",
-    "cigaretteHint": "Yakınlaştır ve yanan ucuna tıkla. Duman oradan çıkar.",
-    "noCigarette": "Bu görselde sigara yok",
     "stepSize": "Ekrandaki boyutu",
     "stepCheck": "Kontrol et ve ayarla",
     "opening": "Görsel açılıyor…",
@@ -153,13 +150,22 @@
     "back": "Geri",
     "accept": "Wallpaper'a ekle",
     "missing": "Real-ESRGAN olmadan büyütüldü, bu yüzden görsel biraz daha yumuşak. Keskin olması için Real-ESRGAN'ı indir, sonra geri dönüp yeniden kes.",
-    "failed": "Real-ESRGAN bu bilgisayarda çalışmadı, nedeni büyük ihtimalle ekran kartı. Görsel onsuz büyütüldü ve biraz daha yumuşak."
+    "failed": "Real-ESRGAN bu bilgisayarda çalışmadı, nedeni büyük ihtimalle ekran kartı. Görsel onsuz büyütüldü ve biraz daha yumuşak.",
+    "sizeHint": "Resimden otomatik anlaşılır. Yalnızca karakterin ekranda nereden başlayacağını belirler, kesim kalitesini etkilemez. Yerini ve boyutunu sonra değiştirebilirsin.",
+    "otherPoses": "Diğer karakterlerin pozlarını göster",
+    "items": "Öğeler (isteğe bağlı)",
+    "continue": "Devam",
+    "enlarging": "Büyütülüyor, yaklaşık 15 saniye…",
+    "preparing": "Görsel hazırlanıyor…",
+    "sharpen": "Yapay zekayla büyüt (Real-ESRGAN)",
+    "sharpenSmall": "Görsel küçük, bu onu ekranda netleştirir. Kapalıyken olduğu gibi eklenir ve daha hızlıdır.",
+    "sharpenLarge": "Gerek yok, görsel yeterince büyük. Olduğu gibi eklenir.",
+    "checkClear": "Görsel zaten saydamdı, hiçbir şey kesilmedi. Karakteri yerine taşı ve ekle."
   },
   "characters": {
     "name": "Wallpaper Engine'deki adı",
     "position": "Konum ve boyut",
     "cigarette": "\"Cigarette\" ayarı",
-    "noCigarette": "Etkisi yok, görselde sigara yok.",
     "switchable": "Sigarayı ve dumanı gizler.",
     "smokeOnly": "Sadece dumanı gizler, sigara görselin parçası.",
     "save": "Değişiklikleri kaydet",
@@ -173,15 +179,15 @@
     "discardText": "\"{{name}}\" için yaptığın değişiklikler henüz kaydedilmedi.",
     "discard": "Vazgeç, kaydetme",
     "edit": "Görseli düzenle",
-    "editHint": "Kalıntıları temizle, eksik yerleri geri getir ya da dumanın yerini değiştir.",
+    "editHint": "Kalıntıları temizle, eksik yerleri geri getir ya da sigara ekle.",
     "stopEdit": "Düzenlemeyi bırak",
     "opening": "Görsel açılıyor…",
     "cutting": "Yeniden kesiliyor…",
     "saving": "Kaydediliyor…",
     "editing": "Ne yapmak istediğini görselin üstünden seç. Kaydedene kadar hiçbir şey değişmez.",
     "recutHint": "Kaydırıcı, görseli asıl halinden yeniden keser. Daha önceki düzenlemelerde yaptığın düzeltmeler kaybolur, şimdi çizdiklerin kalır.",
-    "tipHint": "Yanan ucuna tıkla. Duman oradan çıkar.",
-    "none": "Henüz karakter yok. İlkini \"Görsel ekle\" bölümünden ekle."
+    "none": "Henüz karakter yok. İlkini \"Görsel ekle\" bölümünden ekle.",
+    "items": "Öğeler (sigara)"
   },
   "photo": {
     "hint": "Wallpaper'ın Windows masaüstü için sabit hali, Wallpaper Engine kapalıyken kullanmak için. Yalnızca karakter ve arka plan olur; saat, müzik kutusu ve duman olmaz.",
@@ -215,7 +221,6 @@
     "nameTaken": "Inbox'ta \"{{detail}}\" adlı bir dosya zaten var.",
     "namesMissing": "Önce karakteri, pozu ve versiyonu doldur.",
     "versionExists": "Bu pozun \"{{detail}}\" versiyonu zaten var. Başka bir versiyon adı yaz.",
-    "tipMissing": "Önce sigaranın ucuna tıkla ya da \"Bu görselde sigara yok\" kutusunu işaretle.",
     "noLayer": "\"{{detail}}\" wallpaper'da bir katmana sahip değil. Büyük ihtimalle Wallpaper Engine editöründe silinmiş.",
     "lastPicture": "Wallpaper'daki tek görsel bu, bu yüzden kaldırılamaz.",
     "busyBackground": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Yapay zekadan düz koyu yeşil arka plan iste, RGB(22, 33, 29).",
@@ -232,7 +237,6 @@
   "tools": {
     "place": "Ekrana yerleştir",
     "clean": "Elle temizle",
-    "tip": "Sigara ucu",
     "erase": "Sil",
     "restore": "Geri getir",
     "brush": "Fırça",
@@ -245,6 +249,18 @@
     "strength": "Arka planı sil",
     "less": "az",
     "more": "çok",
-    "shadow": "Zemindeki gölgeleri sil"
+    "shadow": "Zemindeki gölgeleri sil",
+    "items": "Öğeler"
+  },
+  "items": {
+    "add": "Öğe ekle…",
+    "remove": "Kaldır",
+    "cigarette": "Sigara",
+    "cigaretteHint": "Sigarayı koymak için ağza tıkla. Taşımak için sürükle, çevirmek ve boyutlandırmak için yanan ucundan çek. Duman onu takip eder.",
+    "smoke": "Yalnızca duman (sigara resimde var)",
+    "smokeHint": "Yakınlaştırıp yanan uca tıkla. Duman oradan çıkar.",
+    "size": "Boyut",
+    "angle": "Açı",
+    "thickness": "Kalınlık"
   }
 }

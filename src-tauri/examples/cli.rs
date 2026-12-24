@@ -1,6 +1,7 @@
 //! Command line for scripts, so they change a wallpaper in the same way as the window does.
 //! WALLPAPER_PROJECT is the folder of the wallpaper project.
 //!
+//! cargo run --example cli -- new <title>               a wallpaper next to this one: everything but its characters
 //! cargo run --example cli -- refresh <key>...          the pictures changed: update the wallpaper
 //! cargo run --example cli -- add <batch.json> <folder> cut out, write previews to <folder>
 //! cargo run --example cli -- add <batch.json> <folder> install
@@ -9,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
-use wallpaper_scene_editor_lib::project::{self, NewVersion, Project};
+use wallpaper_scene_editor_lib::library;
+use wallpaper_scene_editor_lib::project::{self, NewVersion, Place, Project};
 use image::DynamicImage;
 use serde::Deserialize;
 
@@ -26,6 +28,7 @@ struct Entry {
     limit: Option<u8>,
     crop: Option<[i64; 4]>,
     label: Option<String>,
+    place: Option<Place>,
 }
 
 type Any<T> = Result<T, Box<dyn std::error::Error>>;
@@ -51,12 +54,13 @@ fn add(p: &Project, e: &Entry, folder: &Path, install: bool) -> Any<()> {
     let source_size = [im.width(), im.height()];
     let same = p.same_spot(&e.character, &e.pose, source_size, crop, part.factor, [alpha.width(), alpha.height()])?;
     let label = e.label.clone().unwrap_or_else(|| project::auto_label(&e.character, &e.pose, &e.version));
+    let tip = e.tip.map(|t| [0, 1].map(|i| ((t[i] - crop[i] as f64) * part.factor).round_ties_even() as i64));
     let v = p.add(&NewVersion {
         character: &e.character, pose: &e.pose, version: &e.version, label: &label,
         source: &source, source_size, enlarged: &enlarged, plain: &part.plain, alpha: &alpha,
-        crop, factor: part.factor, tip: e.tip,
+        crop, tip, items: Vec::new(),
         limit: (bg.kind != Kind::Clear).then_some(limit),
-        place: same.unwrap_or_else(|| cutout::auto_place(&alpha, size)),
+        place: e.place.or(same).unwrap_or_else(|| cutout::auto_place(&alpha, size)),
     })?;
     fs::remove_file(&source)?;
     println!("added {} as {}", v.key, v.info.id);
@@ -68,6 +72,10 @@ fn main() -> Any<()> {
     let root = PathBuf::from(env::var_os("WALLPAPER_PROJECT").ok_or("WALLPAPER_PROJECT is not set")?);
     let p = Project::open(&root).ok_or("no wallpaper project found")?;
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["new", title] => {
+            let all = p.root.parent().ok_or("the wallpaper has no folder above it")?;
+            println!("created {}", library::create(all, title, Some(&p))?);
+        }
         ["refresh", keys @ ..] if !keys.is_empty() => {
             for key in keys {
                 p.refresh(key)?;
@@ -81,7 +89,7 @@ fn main() -> Any<()> {
                 add(&p, e, Path::new(folder), rest == ["install"])?;
             }
         }
-        _ => return Err("usage: refresh <key>... | add <batch.json> <folder> [install]".into()),
+        _ => return Err("usage: new <title> | refresh <key>... | add <batch.json> <folder> [install]".into()),
     }
     Ok(())
 }

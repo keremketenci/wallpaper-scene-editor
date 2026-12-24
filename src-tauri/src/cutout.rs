@@ -286,11 +286,16 @@ pub fn find_crop(src: &RgbaImage, bg: &Background, size: Size, limit: u8) -> Res
     Ok([(x0 - 12).max(0), (y0 - 12).max(0), w.min(x1 + 12), h.min(y1 + 12)])
 }
 
+/// Scale from the original picture to the finished one.
+pub fn factor([x0, y0, x1, y1]: [i64; 4]) -> f64 {
+    (MAX_SIZE.0 / (x1 - x0) as f64).min(MAX_SIZE.1 / (y1 - y0) as f64).min(4.0)
+}
+
 /// Cuts the part out of the 4x picture, in the final size.
 pub fn crop_enlarged(big: &RgbImage, crop: [i64; 4]) -> Cropped {
     let [x0, y0, x1, y1] = crop;
     let (w, h) = ((x1 - x0) as f64, (y1 - y0) as f64);
-    let factor = (MAX_SIZE.0 / w).min(MAX_SIZE.1 / h).min(4.0);
+    let factor = factor(crop);
     let to = (round(w * factor) as u32, round(h * factor) as u32);
     Cropped { plain: part_of(big, crop, to), crop, factor }
 }

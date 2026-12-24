@@ -1,19 +1,26 @@
+import { useState } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { ChevronDownIcon } from "lucide-react";
 import { Input } from "@/shadcn/ui/input";
+import { Switch } from "@/shadcn/ui/switch";
 
 interface NameFieldProps {
   label: string;
   value: string;
   /** Names already in use; anything else can be typed too. */
   known: string[];
+  /** More names, listed only after turning on a switch below the others. */
+  more?: { label: string; names: string[] };
   onChange: (value: string) => void;
 }
 
 /** Text field with a list of the names already in use. */
-export function NameField({ label, value, known, onChange }: NameFieldProps) {
+export function NameField({ label, value, known, more, onChange }: NameFieldProps) {
+  const [all, setAll] = useState(false);
+  const extra = more?.names ?? [];
+  const names = all ? [...known, ...extra] : known;
   return (
-    <Autocomplete.Root items={known} mode="none" value={value} onValueChange={onChange} openOnInputClick>
+    <Autocomplete.Root items={names} mode="none" value={value} onValueChange={onChange} openOnInputClick>
       <label className="grid grid-cols-[5.5rem_1fr] items-center gap-2 text-sm">
         {label}
         <span className="relative">
@@ -28,8 +35,10 @@ export function NameField({ label, value, known, onChange }: NameFieldProps) {
       </label>
       <Autocomplete.Portal>
         <Autocomplete.Positioner className="isolate z-50 outline-none" sideOffset={4}>
-          <Autocomplete.Popup className="max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg bg-popover p-1 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 data-empty:hidden">
-            <Autocomplete.List>
+          <Autocomplete.Popup
+            className={`flex max-h-(--available-height) w-(--anchor-width) flex-col rounded-lg bg-popover text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 ${extra.length ? "" : "data-empty:hidden"}`}
+          >
+            <Autocomplete.List className="min-h-0 overflow-y-auto p-1 empty:hidden">
               {(name: string) => (
                 <Autocomplete.Item
                   key={name}
@@ -40,6 +49,16 @@ export function NameField({ label, value, known, onChange }: NameFieldProps) {
                 </Autocomplete.Item>
               )}
             </Autocomplete.List>
+            {more && extra.length > 0 && (
+              // The text field keeps the focus, so the list stays open
+              <label
+                className="flex shrink-0 items-center justify-between gap-2 border-t px-2.5 py-2 text-xs text-muted-foreground select-none"
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                {more.label}
+                <Switch size="sm" checked={all} onCheckedChange={setAll} />
+              </label>
+            )}
           </Autocomplete.Popup>
         </Autocomplete.Positioner>
       </Autocomplete.Portal>

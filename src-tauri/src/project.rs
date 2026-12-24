@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::cutout;
+use crate::items::{self, Item};
 use crate::problem::{At, Problem, Result};
 
 const PROP: &str = "character";
@@ -24,6 +25,11 @@ const HIDDEN: i64 = -5000;
 const BACKUPS: usize = 30;
 const SMOKE_JS: &str = include_str!("scripts/smoke_position.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_visible.js");
+const POSITION_JS: &str = include_str!("scripts/characters_position.js");
+const SIZE_JS: &str = include_str!("scripts/characters_size.js");
+const ITEM_POSITION_JS: &str = include_str!("scripts/item_position.js");
+const ITEM_SCALE_JS: &str = include_str!("scripts/item_scale.js");
+const ITEM_ANGLE_JS: &str = include_str!("scripts/item_angle.js");
 const EMPTY_SCENE: &str = include_str!("templates/scene.json");
 const EMPTY_PROJECT: &str = include_str!("templates/project.json");
 /// Size of the small picture of the whole screen.
@@ -47,7 +53,11 @@ pub struct Info {
     pub pose: String,
     pub version: String,
     pub size: [u32; 2],
+    /// Where smoke starts if the cigarette is part of the picture.
     pub tip: Option<[i64; 2]>,
+    /// Things added to the picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Item>,
     #[serde(default)]
     pub source_size: Option<[u32; 2]>,
     #[serde(default)]
@@ -111,6 +121,20 @@ impl Version {
     }
     fn save(&self) -> Result<()> {
         write(&self.folder.join("info.json"), &self.info)
+    }
+    /// The picture with its items, see `items::draw` for its size.
+    pub fn complete(&self) -> Result<RgbaImage> {
+        items::draw(cutout::open(&self.picture())?, &self.info.items)
+    }
+    /// Has a cigarette that was added here.
+    pub fn smokes(&self) -> bool {
+        self.info.items.iter().any(|i| i.kind == items::CIGARETTE)
+    }
+    /// Where the smoke starts.
+    fn burning(&self) -> Option<[f64; 2]> {
+        let added = self.info.items.iter().find(|i| i.kind == items::CIGARETTE);
+        let added = added.and_then(|i| Some(i.tip(&items::sprite(&i.kind)?)));
+        added.or(self.info.tip.map(|t| t.map(|n| n as f64)))
     }
 }
 
@@ -282,9 +306,9 @@ pub struct NewVersion<'a> {
     pub plain: &'a RgbImage,
     pub alpha: &'a GrayImage,
     pub crop: [i64; 4],
-    pub factor: f64,
-    /// Cigarette tip in pixels of the original picture.
-    pub tip: Option<[f64; 2]>,
+    /// See `Info`.
+    pub tip: Option<[i64; 2]>,
+    pub items: Vec<Item>,
     pub limit: Option<u8>,
     pub place: Place,
 }
@@ -294,10 +318,71 @@ fn put(layer: &mut Value, (x, y): (f64, f64), scale: f64) {
     layer["scale"] = format!("{scale:.5} {scale:.5} {scale:.5}").into();
 }
 
-/// The layer of a picture or its cigarette.
+/// The layer of a picture, its cigarette or its items.
 fn is_character(layer: &Value) -> bool {
     layer["visible"]["user"]["name"] == PROP
-        || layer["image"].as_str().is_some_and(|i| i.starts_with("models/characters/"))
+        || layer["image"].as_str().is_some_and(|i| i.starts_with("models/characters/") || i.starts_with("models/items/"))
+}
+
+/// The layer all characters are below, so that the settings in Wallpaper Engine can move them.
+fn is_group(layer: &Value) -> bool {
+    layer["origin"]["script"].as_str().is_some_and(|s| s.contains("const TOP = "))
+}
+
+/// A setting for one version in Wallpaper Engine: name, text, lowest, highest and normal value,
+/// step. Positions are in pixels of the 1920x1080 scene. An arrow key moves a slider by one step, and
+/// Wallpaper Engine does not accept typed numbers outside of the range.
+type Slider = (&'static str, &'static str, f64, f64, f64, f64);
+const CHARACTER_SLIDERS: [Slider; 3] = [
+    ("characterx", "Position X", -1500.0, 1500.0, 0.0, 1.0),
+    ("charactery", "Position Y", -1500.0, 1500.0, 0.0, 1.0),
+    ("charactersize", "Size", 0.2, 3.0, 1.0, 0.01),
+];
+const CIGARETTE_SLIDERS: [Slider; 4] = [
+    ("cigarettex", "Cigarette position X", -150.0, 150.0, 0.0, 0.5),
+    ("cigarettey", "Cigarette position Y", -150.0, 150.0, 0.0, 0.5),
+    ("cigarettesize", "Cigarette size", 0.2, 3.0, 1.0, 0.01),
+    ("cigaretteangle", "Cigarette angle", -180.0, 180.0, 0.0, 0.5),
+];
+
+/// Is this one of these settings, and of which version?
+fn slider_of<'a>(sliders: &[Slider], name: &'a str) -> Option<&'a str> {
+    let of = |s: &Slider| name.strip_prefix(s.0).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    sliders.iter().find_map(of)
+}
+
+fn order(property: &Value) -> i64 {
+    property["order"].as_i64().unwrap_or(0)
+}
+
+/// Puts the settings of these versions right after the property `after`, and takes out those of
+/// others. `more` is added to the condition under which they are shown.
+fn put_sliders(properties: &mut Map<String, Value>, sliders: &[Slider], after: &str, ids: &[String], more: &str) {
+    properties.retain(|name, _| slider_of(sliders, name).is_none_or(|id| ids.iter().any(|i| i == id)));
+    if ids.is_empty() {
+        return;
+    }
+    let first = order(&properties[after]) + 1;
+    let count = sliders.len() as i64;
+    let other = |name: &str| slider_of(sliders, name).is_none();
+    // The settings below move down if there is no room yet
+    if properties.iter().any(|(name, p)| other(name) && (first..first + count).contains(&order(p))) {
+        for (_, p) in properties.iter_mut().filter(|(name, p)| other(name) && order(p) >= first) {
+            p["order"] = (order(p) + count).into();
+        }
+    }
+    for id in ids {
+        for ((name, text, min, max, value, step), order) in sliders.iter().zip(first..) {
+            let decimals = if *step == 1.0 { 0 } else if *step >= 0.1 { 1 } else { 2 };
+            let number = |n: f64| if decimals == 0 { json!(n as i64) } else { json!(n) };
+            properties.entry(format!("{name}{id}")).or_insert_with(|| json!({
+                "condition": format!("{PROP}.value == '{id}'{more}"), "fraction": decimals > 0, "index": 0,
+                "max": number(*max), "min": number(*min), "order": 0, "precision": decimals,
+                "step": number(*step), "text": text, "type": "slider",
+                "value": number(*value),
+            }))["order"] = order.into();
+        }
+    }
 }
 
 /// The smoke layer: its index, its positions per "Character" value and its own origin.
@@ -333,6 +418,11 @@ impl Wallpaper {
         let model = format!("models/{}_cigarette.json", v.asset());
         self.objects().iter().position(|o| o["image"] == model.as_str())
     }
+    /// The layers of its items.
+    fn is_item(layer: &Value, v: &Version) -> bool {
+        layer["image"].as_str().is_some_and(|i| i.starts_with("models/items/"))
+            && layer["visible"]["script"].as_str().is_some_and(|s| s.contains(&format!("character === '{}'", v.value())))
+    }
     fn place_of(&self, v: &Version) -> Result<Place> {
         let numbers = |o: &Value, key: &str| -> Vec<f64> {
             o[key].as_str().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect()
@@ -361,11 +451,11 @@ impl Wallpaper {
         }
         let mut entries: Vec<_> = all.into_iter().collect();
         entries.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
-        let list: Vec<String> = entries.iter().map(|(k, p)| format!("\"{k}\": [{}, {}]", p[0], p[1])).collect();
+        let list: Vec<String> = entries.iter().map(|(k, p)| format!("\"{k}\": {}", p.to_string().replace(',', ", "))).collect();
         self.objects_mut()[i]["origin"]["script"] = SMOKE_JS.replace("%s", &format!("{{{}}}", list.join(", "))).into();
     }
 
-    /// Moves the picture, its cigarette and its smoke.
+    /// Moves the picture, its cigarette, its items and its smoke.
     fn place(&mut self, v: &Version, p: Place) -> Result<()> {
         let layer = self.layer(v).ok_or_else(|| Problem::new("noLayer", &v.info.label))?;
         let [w, h] = v.info.size.map(f64::from);
@@ -374,11 +464,14 @@ impl Wallpaper {
         if let (Some(i), Some([x, y, n])) = (self.cigarette_layer(v), v.cigarette()?) {
             put(&mut self.objects_mut()[i], at(x + n / 2.0, y + n / 2.0), p.scale);
         }
-        let smoke = match (v.info.tip, self.smoke()) {
+        self.place_items(v, p.scale, at);
+        let smoke = match (v.burning(), self.smoke()) {
             (Some([x, y]), Some((_, _, base))) => {
-                let (x, y) = at(x as f64, y as f64);
+                let (x, y) = at(x, y);
                 let short = |n: f64| format!("{n:.2}").parse::<f64>().unwrap_or(n);
-                json!([short(x + base.0 - TIP_TO_SMOKE.0), short(y + base.1 - TIP_TO_SMOKE.1)])
+                let smoke = |(x, y): (f64, f64)| [short(x + base.0 - TIP_TO_SMOKE.0), short(y + base.1 - TIP_TO_SMOKE.1)];
+                let mouth = v.info.items.iter().find(|i| i.kind == items::CIGARETTE).map(|i| smoke(at(i.x, i.y)));
+                json!([smoke((x, y)).as_slice(), mouth.as_ref().map_or(&[], |m| m.as_slice())].concat())
             }
             _ => json!([0, HIDDEN]),
         };
@@ -386,9 +479,100 @@ impl Wallpaper {
         Ok(())
     }
 
+    /// Makes the layers of the items again, right in front of the picture. `at` tells where a point
+    /// of the picture is on the screen.
+    fn place_items(&mut self, v: &Version, scale: f64, at: impl Fn(f64, f64) -> (f64, f64)) {
+        let mut old = Vec::new();
+        self.objects_mut().retain(|o| {
+            let item = Self::is_item(o, v);
+            if item {
+                old.push(o["id"].clone());
+            }
+            !item
+        });
+        let Some(mut behind) = self.cigarette_layer(v).max(self.layer(v)) else { return };
+        for (item, s) in v.info.items.iter().filter_map(|i| Some((i, items::sprite(&i.kind)?))) {
+            behind += 1;
+            // For now only cigarettes, so they all follow the setting "Cigarette"
+            let visible = json!({ "script": CIGARETTE_JS.replace("%s", &v.value()), "value": false });
+            self.new_layer(&format!("items/{}", item.kind), s.size, visible, behind);
+            let layer = &mut self.objects_mut()[behind];
+            if let Some(id) = old.pop() {
+                layer["id"] = id;
+            }
+            let ([x, y], angle) = (item.middle(&s), -item.angle.to_radians());
+            let (x, y) = at(x, y);
+            let start = at(item.x, item.y);
+            let [along, across] = item.scale(&s).map(|n| n * scale);
+            // The scripts apply the settings of Wallpaper Engine
+            let (sin, cos) = (-angle).sin_cos();
+            let away = (x - start.0, y - start.1);
+            let middle = (away.0 * cos - away.1 * sin, away.0 * sin + away.1 * cos);
+            let script = |text: &str| {
+                text.replace("%id", &v.value())
+                    .replace("%start", &format!("{:.3}, {:.3}", start.0, start.1))
+                    .replace("%middle", &format!("{:.3}, {:.3}", middle.0, middle.1))
+                    .replace("%scale", &format!("{along:.5}, {across:.5}"))
+                    .replace("%angle", &format!("{angle:.5}"))
+            };
+            layer["name"] = format!("{}_{}", v.asset().trim_start_matches("characters/"), item.kind).into();
+            layer["origin"] = json!({ "script": script(ITEM_POSITION_JS), "value": format!("{x:.5} {y:.5} 0.00000") });
+            layer["scale"] = json!({ "script": script(ITEM_SCALE_JS), "value": format!("{along:.5} {across:.5} {along:.5}") });
+            layer["angles"] = json!({ "script": script(ITEM_ANGLE_JS), "value": format!("0.00000 0.00000 {angle:.5}") });
+        }
+    }
+
+    /// Settings for the position and size of every version in Wallpaper Engine. Only those of the
+    /// chosen one are shown there.
+    fn adjustable(&mut self, versions: &[Version]) {
+        let places: Vec<_> = versions.iter().filter_map(|v| Some((v, self.place_of(v).ok()?))).collect();
+        let short = |n: f64| format!("{n:.2}");
+        let top = |(v, p): &(&Version, Place)| {
+            format!("\"{}\": [{}, {}]", v.value(), short(p.x), short(p.y + f64::from(v.info.size[1]) / 2.0 * p.scale))
+        };
+        let list: Vec<String> = places.iter().map(top).collect();
+        let script = POSITION_JS.replace("%s", &format!("{{{}}}", list.join(", ")));
+        if let Some(group) = self.objects_mut().iter_mut().find(|o| is_group(o)) {
+            group["origin"]["script"] = script.into();
+        } else if let Some(first) = self.objects().iter().position(is_character) {
+            let id = self.new_id();
+            self.objects_mut().insert(first, json!({
+                "angles": "0.00000 0.00000 0.00000", "id": id, "name": "Characters",
+                "origin": { "script": script, "value": "0.00000 0.00000 0.00000" },
+                "scale": { "script": SIZE_JS, "value": "1.00000 1.00000 1.00000" }, "visible": true,
+            }));
+        }
+        if let Some(group) = self.objects().iter().find(|o| is_group(o)).map(|o| o["id"].clone()) {
+            for layer in self.objects_mut().iter_mut().filter(|o| is_character(o) || o["id"] == SMOKE_ID) {
+                // Somebody may have put it below another layer in the editor
+                if layer["parent"].is_null() {
+                    layer["parent"] = group.clone();
+                }
+            }
+        }
+
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        let all: Vec<String> = places.iter().map(|(v, _)| v.value()).collect();
+        let smoking: Vec<String> = places.iter().filter(|(v, _)| v.smokes()).map(|(v, _)| v.value()).collect();
+        put_sliders(properties, &CHARACTER_SLIDERS, PROP, &all, "");
+        if !smoking.is_empty() && !properties.contains_key("cigarette") {
+            let after = order(&properties[PROP]) + CHARACTER_SLIDERS.len() as i64;
+            for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) > after) {
+                p["order"] = (order(p) + 1).into();
+            }
+            properties.insert("cigarette".into(), json!({
+                "index": 0, "order": after + 1, "text": "Cigarette", "type": "bool", "value": true,
+            }));
+        }
+        put_sliders(properties, &CIGARETTE_SLIDERS, "cigarette", &smoking, " && cigarette.value");
+    }
+
+    fn new_id(&self) -> u64 {
+        self.objects().iter().filter_map(|o| o["id"].as_u64()).max().unwrap_or(0) + 1
+    }
     /// Adds an image layer in front of the first `behind` layers.
     fn new_layer(&mut self, asset: &str, size: [f64; 2], visible: Value, behind: usize) {
-        let id = self.objects().iter().filter_map(|o| o["id"].as_u64()).max().unwrap_or(0) + 1;
+        let id = self.new_id();
         let name = asset.split_once('/').map_or(asset, |(_, name)| name);
         let layer = json!({
             "disablepropagation": false, "id": id, "image": format!("models/{asset}.json"), "name": name,
@@ -401,7 +585,7 @@ impl Wallpaper {
     /// only the images at the very back, so that it does not cover a clock.
     fn behind_new(&self) -> usize {
         let last = self.objects().iter().rposition(is_character);
-        last.map_or_else(|| self.objects().iter().take_while(|o| o["image"].is_string()).count(), |i| i + 1)
+        last.map_or_else(|| self.objects().iter().take_while(|o| o["image"].is_string() || is_group(o)).count(), |i| i + 1)
     }
 
     /// Takes out everything that belongs to characters.
@@ -415,6 +599,7 @@ impl Wallpaper {
         let prop = &mut self.project["general"]["properties"][PROP];
         prop["options"] = json!([]);
         prop["value"] = "".into();
+        self.adjustable(&[]);
     }
 
     /// Refreshes the "Character" list: names from info.json, sorted by character and pose.
@@ -434,8 +619,8 @@ impl Wallpaper {
 
 fn small(v: &Version, place: Place) -> Result<RgbaImage> {
     let k = f64::from(SMALL.0) / 1920.0;
-    let picture = DynamicImage::from(cutout::open(&v.picture())?);
-    let [w, h] = v.info.size.map(|n| (f64::from(n) * place.scale * k).round().max(1.0));
+    let picture = DynamicImage::from(v.complete()?);
+    let [w, h] = [picture.width(), picture.height()].map(|n| (f64::from(n) * place.scale * k).round().max(1.0));
     let picture = picture.resize_exact(w as u32, h as u32, image::imageops::FilterType::Triangle);
     let mut screen = RgbaImage::new(SMALL.0, SMALL.1);
     let corner = [place.x * k - w / 2.0, (1080.0 - place.y) * k - h / 2.0].map(|n| n.round() as i64);
@@ -509,8 +694,8 @@ impl Project {
         let v = self.version(key)?;
         let width = width.clamp(640, 7680);
         let picture = cutout::open(&v.picture())?;
-        let photo = cutout::photo(&picture, place, color, width);
         let center = cutout::mass_center(&cutout::alpha(&picture)) - f64::from(picture.width()) / 2.0;
+        let photo = cutout::photo(&items::draw(picture, &v.info.items)?, place, color, width);
         let folder = self.root.join("photos");
         fs::create_dir_all(&folder).at(&folder)?;
         let [r, g, b] = color;
@@ -544,7 +729,8 @@ impl Project {
             && w.project["general"]["properties"][PROP]["options"].is_array();
         if good { Ok(w) } else { Err(Problem::new("notThisWallpaper", self.wallpaper().display())) }
     }
-    fn save(&self, w: &Wallpaper) -> Result<()> {
+    fn save(&self, w: &mut Wallpaper) -> Result<()> {
+        w.adjustable(&self.versions()?);
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
         fs::create_dir_all(&folder).at(&folder)?;
@@ -634,12 +820,15 @@ impl Project {
     /// Copies a picture into the wallpaper. Its old .tex is removed, Wallpaper Engine builds a new
     /// one when it opens the wallpaper.
     fn put_asset(&self, asset: &str, png: &Path) -> Result<()> {
+        self.put_asset_data(asset, &fs::read(png).at(png)?)
+    }
+    fn put_asset_data(&self, asset: &str, png: &[u8]) -> Result<()> {
         let [picture, material, texture, built, model] = self.asset_files(asset);
         for file in [&picture, &model] {
             let folder = file.parent().unwrap_or(file);
             fs::create_dir_all(folder).at(folder)?;
         }
-        fs::copy(png, &picture).at(png)?;
+        fs::write(&picture, png).at(&picture)?;
         exists_or(&built, |p| fs::remove_file(p))?;
         write(&material, &json!({ "passes": [{
             "blending": "translucent", "combos": {}, "cullmode": "nocull", "depthtest": "disabled",
@@ -652,6 +841,18 @@ impl Project {
         write(&model, &json!({ "autosize": true, "material": format!("materials/{asset}.json") }))
     }
 
+    /// Copies the pictures of its items into the wallpaper if they are not there yet.
+    fn put_items(&self, v: &Version) -> Result<()> {
+        for (item, s) in v.info.items.iter().filter_map(|i| Some((i, items::sprite(&i.kind)?))) {
+            let asset = format!("items/{}", item.kind);
+            let there = self.asset_files(&asset).iter().all(|f| f.extension().is_some_and(|e| e == "tex") || f.exists());
+            if !there || fs::read(&self.asset_files(&asset)[0]).is_ok_and(|old| old != s.png) {
+                self.put_asset_data(&asset, s.png)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Copies the version's pictures into the wallpaper and creates missing layers.
     /// Returns the position it already had.
     fn put_pictures(&self, v: &Version) -> Result<(Wallpaper, Option<Place>)> {
@@ -660,6 +861,7 @@ impl Project {
         let cigarette = v.cigarette()?;
         let picture = if cigarette.is_some() { v.step("5_no-cigarette.png") } else { v.picture() };
         self.put_asset(&v.asset(), &picture)?;
+        self.put_items(v)?;
         if place.is_none() {
             let visible = json!({ "user": { "condition": v.value(), "name": PROP }, "value": false });
             w.new_layer(&v.asset(), v.info.size.map(f64::from), visible, w.behind_new());
@@ -690,10 +892,6 @@ impl Project {
         let w = self.load()?;
         let listed = w.options().iter().filter_map(|o| o["value"].as_str()?.parse().ok());
         let id = self.versions()?.iter().map(|v| v.info.id).chain(listed).max().unwrap_or(0) + 1;
-        let [x0, y0, ..] = new.crop;
-        let tip = new.tip.map(|[x, y]| {
-            [(x - x0 as f64) * new.factor, (y - y0 as f64) * new.factor].map(|n| n.round_ties_even() as i64)
-        });
         let info = Info {
             id,
             label: new.label.to_owned(),
@@ -701,7 +899,8 @@ impl Project {
             pose: new.pose.to_owned(),
             version: new.version.to_owned(),
             size: [new.plain.width(), new.plain.height()],
-            tip,
+            tip: new.tip,
+            items: new.items.clone(),
             source_size: Some(new.source_size),
             crop: Some(new.crop),
             background_limit: new.limit,
@@ -726,7 +925,7 @@ impl Project {
                 DynamicImage::from(preview).into_rgb8().save(self.wallpaper().join("preview.jpg"))?;
                 w.project["preview"] = "preview.jpg".into();
             }
-            self.save(&w)
+            self.save(&mut w)
         };
         if let Err(problem) = store() {
             // The wallpaper files are written last, so only the new files have to go
@@ -744,13 +943,15 @@ impl Project {
         let v = self.version(key)?;
         let (mut w, place) = self.put_pictures(&v)?;
         w.place(&v, place.ok_or_else(|| Problem::new("noLayer", &v.info.label))?)?;
-        self.save(&w)
+        self.save(&mut w)
     }
 
-    /// Replaces the finished picture (same size) and the tip of the cigarette. `limit` is the new
-    /// strength if the background was removed again. The files before the change are kept in
+    /// Replaces the finished picture (same size), the start of the smoke and the items. `limit` is
+    /// the new strength if the background was removed again. The files before the change are kept in
     /// `characters/_removed`.
-    pub fn edit(&self, key: &str, new: Option<&RgbaImage>, tip: Option<[i64; 2]>, limit: Option<u8>) -> Result<()> {
+    pub fn edit(
+        &self, key: &str, new: Option<&RgbaImage>, tip: Option<[i64; 2]>, items: Vec<Item>, limit: Option<u8>,
+    ) -> Result<()> {
         let mut v = self.version(key)?;
         let place = self.place_of(&v)?;
         let cigarette = v.cigarette()?;
@@ -777,13 +978,15 @@ impl Project {
                 new.save(v.picture())?;
             }
             v.info.tip = tip;
+            v.info.items.clone_from(&items);
             if limit.is_some() {
                 v.info.background_limit = limit;
             }
             v.save()?;
+            self.put_items(&v)?;
             let mut w = if new.is_some() { self.put_pictures(&v)?.0 } else { self.load()? };
             w.place(&v, place)?;
-            self.save(&w)
+            self.save(&mut w)
         };
         let done = store();
         if done.is_err() {
@@ -807,7 +1010,7 @@ impl Project {
             v.save()?;
         }
         w.list(&self.versions()?);
-        self.save(&w)
+        self.save(&mut w)
     }
 
     /// Takes a version out of the wallpaper. Its folder is moved to `characters/_removed`.
@@ -817,6 +1020,7 @@ impl Project {
             return Err(Problem::new("lastPicture", &v.info.label));
         }
         let mut w = self.load()?;
+        w.objects_mut().retain(|o| !Wallpaper::is_item(o, &v));
         let mut layers: Vec<usize> = w.layer(&v).into_iter().chain(w.cigarette_layer(&v)).collect();
         layers.sort_unstable_by(|a, b| b.cmp(a));
         for i in layers {
@@ -832,7 +1036,7 @@ impl Project {
         fs::rename(&v.folder, &to).at(&v.folder)?;
         let left = self.versions()?;
         w.list(&left);
-        if let Err(problem) = self.save(&w) {
+        if let Err(problem) = self.save(&mut w) {
             let _ = fs::rename(&to, &v.folder);
             return Err(problem);
         }
@@ -898,6 +1102,82 @@ mod tests {
     fn names_in_the_list() {
         assert_eq!(auto_label("Alice", "Sitting", "Original"), "Alice: Sitting");
         assert_eq!(auto_label("Alice", "Sitting", "Mouth closed"), "Alice: Sitting, mouth closed");
+    }
+
+    /// Two characters, one with a cigarette: their settings in Wallpaper Engine, and what is left
+    /// after changing and removing them.
+    #[test]
+    fn characters_can_be_adjusted_in_wallpaper_engine() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", None).unwrap();
+        let p = Project::open(&root).unwrap();
+        let source = top.path().join("picture.png");
+        RgbaImage::from_pixel(100, 200, image::Rgba([200, 100, 50, 255])).save(&source).unwrap();
+        let (plain, alpha) = (RgbImage::new(100, 200), GrayImage::from_pixel(100, 200, image::Luma([255])));
+        let place = Place { x: 900.0, y: 500.0, scale: 2.0 };
+        let cigarette = Item {
+            kind: items::CIGARETTE.into(), x: 50.0, y: 40.0, length: 30.0, angle: 90.0, thickness: 1.0,
+        };
+        let add = |character: &str, items: Vec<Item>| {
+            p.add(&NewVersion {
+                character, pose: "Standing", version: "Original", label: character, source: &source,
+                source_size: [100, 200], enlarged: &source, plain: &plain, alpha: &alpha,
+                crop: [0, 0, 100, 200], tip: None, items, limit: None, place,
+            })
+            .unwrap()
+        };
+        let (alice, bob) = (add("Alice", vec![cigarette.clone()]), add("Bob", Vec::new()));
+
+        let layers = |w: &Wallpaper| -> Vec<String> {
+            w.objects().iter().map(|o| o["name"].as_str().unwrap().to_owned()).collect()
+        };
+        let w = p.load().unwrap();
+        assert_eq!(layers(&w), ["Characters", "alice/standing_original", "alice/standing_original_cigarette", "bob/standing_original"]);
+        let group = &w.objects()[0];
+        assert!(w.objects()[1..].iter().all(|o| o["parent"] == group["id"]));
+        // The top of both pictures: 500 + 100 * 2
+        assert!(group["origin"]["script"].as_str().unwrap().contains(r#"{"1": [900.00, 700.00], "2": [900.00, 700.00]}"#));
+        // From the mouth (900, 620) straight down
+        let item = &w.objects()[2];
+        assert_eq!(item["origin"]["value"], "900.00000 590.00000 0.00000");
+        assert_eq!(item["angles"]["value"], "0.00000 0.00000 -1.57080");
+        let script = item["origin"]["script"].as_str().unwrap();
+        assert!(script.contains("START = [900.000, 620.000], MIDDLE = [30.000, "), "{script}");
+        assert!(p.wallpaper().join("materials/items/cigarette.png").exists());
+
+        // Every setting has a number of its own, right after "Character"
+        let sorted = |w: &Wallpaper| -> Vec<String> {
+            let all = w.project["general"]["properties"].as_object().unwrap();
+            let mut all: Vec<_> = all.iter().map(|(name, p)| (order(p), name.clone())).collect();
+            all.sort();
+            all.into_iter().map(|(n, name)| format!("{n} {name}")).collect()
+        };
+        let both = [
+            "98 character", "99 characterx1", "99 characterx2", "100 charactery1", "100 charactery2",
+            "101 charactersize1", "101 charactersize2", "102 cigarette", "103 cigarettex1", "104 cigarettey1",
+            "105 cigarettesize1", "106 cigaretteangle1", "107 backgroundcolor",
+        ];
+        assert_eq!(sorted(&w), both);
+        let id = item["id"].clone();
+        p.change(&alice.key, None, Some(Place { x: 800.0, ..place })).unwrap();
+        let w = p.load().unwrap();
+        assert_eq!(sorted(&w), both);
+        assert_eq!((&w.objects()[2]["id"], &w.objects()[2]["origin"]["value"]), (&id, &json!("800.00000 590.00000 0.00000")));
+
+        // The picture on the screen has the cigarette, the picture in the folder does not
+        assert_ne!(alice_pixel(&p, &alice.key), alice_pixel(&p, &bob.key));
+        p.edit(&alice.key, None, None, Vec::new(), None).unwrap();
+        let w = p.load().unwrap();
+        assert_eq!(layers(&w), ["Characters", "alice/standing_original", "bob/standing_original"]);
+        assert!(sorted(&w).iter().all(|name| !name.contains("cigarettex")));
+        p.remove(&alice.key).unwrap();
+        let w = p.load().unwrap();
+        assert_eq!(layers(&w), ["Characters", "bob/standing_original"]);
+        assert!(sorted(&w).iter().all(|name| !name.ends_with("x1")));
+    }
+    fn alice_pixel(p: &Project, key: &str) -> image::Rgba<u8> {
+        *p.version(key).unwrap().complete().unwrap().get_pixel(50, 55)
     }
 
     /// Files must come out exactly as they went in, otherwise every change would rewrite unrelated

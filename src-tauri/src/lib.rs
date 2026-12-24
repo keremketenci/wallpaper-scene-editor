@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod cutout;
 pub mod enlarger;
+pub mod items;
 pub mod library;
 pub mod mask;
 mod portable;

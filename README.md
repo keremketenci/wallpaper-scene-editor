@@ -18,7 +18,8 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Remove the background of a picture and add it to the wallpaper as a new character, pose or version
 - Clean up a cutout by hand with a brush
 - Move and resize characters on a small copy of the screen, with a grid that snaps to the middle
-- Let cigarette smoke start at the right place
+- Add a cigarette, with smoke at its tip
+- Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
 - Rename and remove characters
 - Save a photo of a character on any background color, for the Windows desktop
 
@@ -79,25 +80,42 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
    | Version | What is different from other pictures of the same pose | `Original`, `Mouth closed`, `Red dress` |
 
    A new version with the same proportions is placed on exactly the same spot, so the character does not jump when you switch.
-3. Zoom in with the mouse wheel and click the burning tip of the cigarette, or tick **No cigarette in this picture**. The right mouse button moves the view.
-4. Check the size. It is guessed from the picture.
-5. Press **Cut out** (about 15 seconds). You see the wallpaper the way it will look.
-6. Check and adjust:
+   The list of poses only has those of this character. The switch at its end adds the poses of all others.
+3. Check the size. It is recognized from the picture and only decides where the character starts on the screen: with the whole body visible, with the legs running out at the bottom, or as wide as the screen. The character is cut out equally well with each.
+4. Press **Cut out** (about 15 seconds). For a picture that is already transparent the button is called **Continue**: nothing is cut out, it is only enlarged with AI if it is small. That can be switched off. You see the wallpaper the way it will look.
+5. Check and adjust:
    - Drag the character to move it, use the mouse wheel for the size.
    - **Yellow background** shows leftovers of the old background.
    - Many leftovers: move **Remove background** to the right. Holes in the character: to the left.
    - **Remove shadows on the floor** clears the dark shadow under the character. Untick it if it takes away black clothes or hair.
    - A few small leftovers or holes: **Clean up by hand**, with **Erase** and **Bring back**. Ctrl+Z takes back the last stroke.
+6. If you like, add something under **Items**, see below.
 7. Press **Add to the wallpaper**. In Wallpaper Engine, click another wallpaper and then this one again.
 
+### Items
+- **Cigarette**: click the mouth to put it there. Drag it to move it, drag the burning tip to turn and resize it, or use the sliders. Zoom with the mouse wheel, the right mouse button moves the view. The smoke starts at the tip.
+- **Only smoke**: for pictures that already have a cigarette. Click its burning tip.
+
+Smoke needs a wallpaper with a smoke layer. Existing characters get items on the page **Characters**.
+
 ## Changing existing characters
-On the page **Characters**:
+On the page **Characters**, click a character on the left to see its poses:
 - **Move or resize**: drag the character or use the mouse wheel. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
 - **Rename**: change **Name in Wallpaper Engine**. Folder names stay the same.
-- **Edit the picture**: clean up by hand, cut it out again, or move the tip of the cigarette. The files from before are kept in `characters/_removed`.
+- **Edit the picture**: clean up by hand or cut it out again. The files from before are kept in `characters/_removed`.
+- **Items**: add, move or remove a cigarette.
 - **Remove**: the files are moved to `characters/_removed`.
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
+
+### In Wallpaper Engine
+Every picture has its own settings there, shown while it is chosen under **Character**:
+- **Position X**, **Position Y** and **Size**. When the size changes, the top of the picture stays where it is, so a smaller character shows its feet.
+- **Cigarette position X**, **Y**, **size** and **angle**, for cigarettes added with this program. A higher angle points further up.
+
+The numbers are pixels of the 1920x1080 scene. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
+
+They are added to what is set in the program, 0 and size 1 change nothing. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
 
 ## Photo for the Windows desktop
 Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:
@@ -138,18 +156,20 @@ cargo clippy --all-targets
 | `src-tauri/src/cutout.rs` | Finds and removes the background, brush lines, automatic position |
 | `src-tauri/src/enlarger.rs` | Real-ESRGAN: download, check, start |
 | `src-tauri/windows/hooks.nsh` | Removes Real-ESRGAN when the program is uninstalled |
+| `src-tauri/src/items.rs`, `items/` | Items such as the cigarette: their pictures, and drawing them into a picture |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
 | `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
 | `src-tauri/src/templates/` | Scene and settings of an empty wallpaper |
 | `src-tauri/src/commands.rs` | What the window can ask for, and the pictures shown in it |
-| `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (smoke, cigarette) |
+| `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (position, size, smoke, cigarette) |
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
 | `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
 | `src/components/AddPicture.tsx`, `Characters.tsx`, `Photo.tsx` | The three pages of a wallpaper |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
+| `src/components/ItemsPanel.tsx`, `src/lib/items.ts` | Adding items, and moving them with the mouse |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
 | `src/lib/backend.ts` | Types and calls of the backend |
 | `src/i18n/locales/` | Texts in English and Turkish, keep the keys identical |
@@ -159,6 +179,8 @@ cargo clippy --all-targets
 - `WALLPAPER_ENGINE` selects another folder of Wallpaper Engine, so tests do not touch the real one. `REAL_ESRGAN` selects another folder with Real-ESRGAN, which `examples/cli.rs` needs.
 - Real-ESRGAN is downloaded in one fixed version, checked with SHA-256. Its last Windows build is from April 2022. For a newer one change `URL`, `SIZE` and `SHA256` in `enlarger.rs`; the program then offers the download again.
 - Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
+- Items are drawn twice as well: in the window (`drawItems` in `items.ts`) and in photos and small pictures (`draw` in `items.rs`). In the wallpaper they are layers of their own. For another item, add its picture to `items/`, to `sprite` in `items.rs` and to `SPRITES` in `items.ts`, and its texts.
+- All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
 
 ### Updates

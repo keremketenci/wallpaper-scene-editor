@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, type PointerEvent, type Ref } from "react";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
-import type { Point } from "@/lib/backend";
+import type { Item, Point } from "@/lib/backend";
+import { drawItems, tipOf, useSprites } from "@/lib/items";
 
 export interface PictureViewHandle {
   zoom: (factor: number) => void;
@@ -17,6 +18,10 @@ interface PictureViewProps {
   background: string;
   /** Cross in pixels of the picture. */
   marker?: Point | null;
+  /** Drawn over the picture, in its pixels. */
+  items?: Item[];
+  /** Show where the items can be turned. */
+  handles?: boolean;
   /** Radius of the brush on the screen; shows a ring instead of the cross pointer. */
   brush?: number;
   onPress?: (point: Point, zoom: number) => void;
@@ -31,8 +36,9 @@ const MAX_ZOOM = 24;
  * view. The left button is reported in pixels of the picture.
  */
 export function PictureView(props: PictureViewProps) {
-  const { image, width, height, background, marker, brush, onPress, onDrag, onRelease } = props;
+  const { image, width, height, background, marker, items, handles, brush, onPress, onDrag, onRelease } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
+  useSprites();
   // Zoom and the picture position at the canvas corner
   const view = useRef({ k: 1, x: 0, y: 0, fitted: true });
   const pointer = useRef<Point | null>(null);
@@ -60,6 +66,13 @@ export function PictureView(props: PictureViewProps) {
       context.fillRect(left, top, width * k, height * k);
       context.imageSmoothingEnabled = k < 4;
       context.drawImage(image, left, top, width * k, height * k);
+      if (items?.length) {
+        context.save();
+        context.translate(left, top);
+        context.scale(k, k);
+        drawItems(context, items);
+        context.restore();
+      }
       const line = (path: () => void) => {
         for (const [color, w] of [["black", 4], ["#00ff66", 2]] as const) {
           context.strokeStyle = color;
@@ -78,6 +91,10 @@ export function PictureView(props: PictureViewProps) {
             context.lineTo(mx + dx * 17, my + dy * 17);
           }
         });
+      }
+      for (const item of handles && items ? items : []) {
+        const [tx, ty] = tipOf(item);
+        line(() => context.arc((tx - x) * k, (ty - y) * k, 8, 0, 2 * Math.PI));
       }
       if (brush && pointer.current) {
         const [px, py] = pointer.current;

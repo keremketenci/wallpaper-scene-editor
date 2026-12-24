@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EnlargerHint } from "@/components/Enlarger";
+import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { NameField } from "@/components/NameField";
 import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
@@ -19,10 +20,10 @@ import {
   type Names,
   type Picture,
   type Place,
-  type Point,
   type Size,
 } from "@/lib/backend";
 import { autoLabel, knownSpelling, slug } from "@/lib/names";
+import { useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { cssColor } from "@/lib/color";
 import { CHECK_COLOR } from "@/lib/screen";
@@ -58,14 +59,14 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   const { overview, reload, guard } = useProject();
   const [source, setSource] = useState<Source | null>(null);
   const [names, setNames] = useState<Names>(NO_NAMES);
-  const [tip, setTip] = useState<Point | null>(null);
-  const [noCigarette, setNoCigarette] = useState(false);
+  const items = useItems();
   const [size, setSize] = useState<Size>("full");
   const [limit, setLimit] = useState(60);
   const [shadow, setShadow] = useState(true);
+  const [sharpen, setSharpen] = useState(true);
   const [result, setResult] = useState<Result | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
-  const [mode, setMode] = useState<"place" | "clean">("place");
+  const [mode, setMode] = useState<"place" | "clean" | "items">("place");
   const [checkColor, setCheckColor] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
@@ -76,11 +77,9 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
 
   const versions = overview?.versions ?? [];
   const inbox = overview?.inbox ?? [];
-  // Without smoke in the scene nobody has to be asked about the cigarette
-  const smoke = overview?.smoke ?? true;
-  const withoutTip = noCigarette || !smoke;
   const spelled = knownSpelling(names, versions);
   const complete = [spelled.character, spelled.pose, spelled.version].every((n) => slug(n) !== "");
+  const clear = source?.info.background === "clear";
   const usable = source !== null && source.info.background !== "busy";
   guard.current.busy = busy;
   guard.current.adding = result !== null;
@@ -108,14 +107,13 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
     setResult(null);
     setPlace(null);
     brush.clear();
+    items.clear();
     setMode("place");
     setCheckColor(false);
   };
 
   const load = async (name: string, note?: MessageContent) => {
     drop();
-    setTip(null);
-    setNoCigarette(false);
     setShadow(true);
     await run(t("add.opening"), async () => {
       setSource(null);
@@ -124,6 +122,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
       setSource({ name, info, image });
       setSize(info.size);
       setLimit(info.limit);
+      setSharpen(info.small);
       const kind = note?.kind ?? (info.background === "busy" ? "problem" : "info");
       const about = t(`background.${info.background}`);
       setMessage({ kind, text: note ? `${note.text}\n\n${about}` : about });
@@ -189,15 +188,16 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
 
   const cut = async (change: { size?: Size; limit?: number; shadow?: boolean } = {}) => {
     const next = { size, limit, shadow, ...change };
-    await run(t(result ? "add.cuttingAgain" : "add.cutting"), async () => {
-      const done = await backend.cut(next.size, next.limit, next.shadow);
+    const text = clear ? (sharpen ? "add.enlarging" : "add.preparing") : result ? "add.cuttingAgain" : "add.cutting";
+    await run(t(text), async () => {
+      const done = await backend.cut(next.size, next.limit, next.shadow, sharpen);
       const n = ++revision.current;
       const [cutout, plain] = await Promise.all([
         loadImage(pictureUrl("cutout", n)),
         loadImage(pictureUrl("plain", n)),
       ]);
       // Nothing exists behind a picture that was already transparent
-      const original = source?.info.background === "clear" ? cutout : plain;
+      const original = clear ? cutout : plain;
       const retouched = new Retouched(done, cutout, original);
       retouched.redraw(brush.strokes);
       // Keep the place chosen by hand as long as the same part of the picture is used
@@ -205,9 +205,10 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
       if (!same || !place) {
         setPlace(await backend.suggestPlace(spelled.character, spelled.pose, next.size));
       }
+      if (result) items.follow(result.cut, done);
       setResult({ cut: done, size: next.size, retouched });
-      const soft = done.how === "sharp" ? "" : `\n\n${t(`add.${done.how}`)}`;
-      setMessage({ kind: "info", text: t("add.check") + soft });
+      const soft = done.how === "sharp" || done.how === "plain" ? "" : `\n\n${t(`add.${done.how}`)}`;
+      setMessage({ kind: "info", text: t(clear ? "add.checkClear" : "add.check") + soft });
     });
   };
 
@@ -217,9 +218,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
       ? "namesMissing"
       : versions.some((v) => v.key === key)
         ? "versionExists"
-        : !tip && !withoutTip
-          ? "tipMissing"
-          : null;
+        : null;
     if (problem) {
       setMessage({ kind: "problem", text: t(`problems.${problem}`, { detail: spelled.version }) });
     } else void cut();
@@ -229,7 +228,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
     if (!place) return;
     let key: string | null = null;
     await run(t("add.adding"), async () => {
-      key = await backend.addVersion(spelled, withoutTip ? null : tip, brush.strokes, place);
+      key = await backend.addVersion(spelled, items.tip, items.items, brush.strokes, place);
       drop();
       setSource(null);
       setNames({ ...spelled, pose: "", version: "Original" });
@@ -240,9 +239,13 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   };
 
   const cleaning = result !== null && mode === "clean";
+  const adding = result !== null && mode === "items";
   const color = checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const similar = versions.filter((v) => slug(v.character) === slug(names.character));
   const unique = (list: string[]) => [...new Set(list)];
+  const poses = unique(similar.map((v) => v.pose));
+  const known = new Set(poses.map(slug));
+  const otherPoses = unique(versions.map((v) => v.pose)).filter((pose) => !known.has(slug(pose)));
 
   return (
     <div ref={page} className="flex h-full">
@@ -257,15 +260,18 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               onValueChange={([next]) => {
                 if (!next) return;
                 setMode(next as typeof mode);
-                if (next === "clean") setCheckColor(true);
+                setCheckColor(next === "clean");
               }}
             >
               <ToggleGroupItem value="place">{t("tools.place")}</ToggleGroupItem>
               <ToggleGroupItem value="clean">{t("tools.clean")}</ToggleGroupItem>
+              {(items.items.length > 0 || items.inPicture) && (
+                <ToggleGroupItem value="items">{t("tools.items")}</ToggleGroupItem>
+              )}
             </ToggleGroup>
           )}
           {cleaning && <BrushTools brush={brush} />}
-          {(cleaning || (!result && source)) && <ZoomTools view={view} hint={!cleaning} />}
+          {(cleaning || adding || (!result && source)) && <ZoomTools view={view} hint={!cleaning} />}
         </div>
         <div className="relative min-h-0 flex-1 bg-neutral-800">
           {!source && !busy && (
@@ -284,26 +290,21 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               width={source.info.width}
               height={source.info.height}
               background={CHECK_COLOR}
-              marker={tip && !withoutTip ? tip : null}
-              onPress={([x, y]) => {
-                if (busy || !smoke || x < 0 || y < 0 || x >= source.info.width || y >= source.info.height) return;
-                setTip([x, y]);
-                setNoCigarette(false);
-              }}
             />
           )}
-          {result && !cleaning && (
+          {result && !cleaning && !adding && (
             <ScreenPreview
               image={result.retouched.canvas}
               width={result.cut.width}
               height={result.cut.height}
               center={result.cut.center}
               place={place}
+              items={items.items}
               background={color}
               onPlace={(p) => !busy && setPlace(p)}
             />
           )}
-          {cleaning && (
+          {result && (cleaning || adding) && (
             <PictureView
               key="clean"
               ref={view}
@@ -311,7 +312,9 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               width={result.cut.width}
               height={result.cut.height}
               background={color}
-              {...brush.drawing}
+              {...(cleaning
+                ? { ...brush.drawing, items: items.items }
+                : items.drawing(result.cut.width, result.cut.height, busy))}
             />
           )}
         </div>
@@ -354,7 +357,8 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               <NameField
                 label={t("add.pose")}
                 value={names.pose}
-                known={unique(similar.map((v) => v.pose))}
+                known={poses}
+                more={{ label: t("add.otherPoses"), names: otherPoses }}
                 onChange={(pose) => setNames((n) => ({ ...n, pose }))}
               />
               <NameField
@@ -369,21 +373,8 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
             </p>
           </Step>
 
-          {smoke && (
-            <Step number={3} title={t("add.stepCigarette")}>
-              <p className="text-xs text-muted-foreground">{t("add.cigaretteHint")}</p>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={noCigarette}
-                  disabled={busy || result !== null}
-                  onCheckedChange={(checked) => setNoCigarette(checked)}
-                />
-                {t("add.noCigarette")}
-              </label>
-            </Step>
-          )}
-
-          <Step number={smoke ? 4 : 3} title={t("add.stepSize")}>
+          <Step number={3} title={t("add.stepSize")}>
+            <p className="text-xs text-muted-foreground">{t("add.sizeHint")}</p>
             <div className="grid gap-1" role="radiogroup" aria-label={t("add.stepSize")}>
               {SIZES.map((s) => (
                 <label key={s} className="flex items-center gap-2 text-sm">
@@ -402,10 +393,26 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
                 </label>
               ))}
             </div>
+            {clear && !result && (
+              <label className="flex items-start gap-2 pt-1 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={sharpen}
+                  disabled={busy}
+                  onCheckedChange={(on) => setSharpen(on === true)}
+                />
+                <span>
+                  {t("add.sharpen")}
+                  <span className="block text-xs text-muted-foreground">
+                    {t(source?.info.small ? "add.sharpenSmall" : "add.sharpenLarge")}
+                  </span>
+                </span>
+              </label>
+            )}
           </Step>
 
           {result && (
-            <Step number={smoke ? 5 : 4} title={t("add.stepCheck")}>
+            <Step number={4} title={t("add.stepCheck")}>
               <PlaceButtons
                 place={busy ? null : place}
                 width={result.cut.width}
@@ -432,6 +439,21 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               )}
             </Step>
           )}
+          {result && (
+            <section className="space-y-2">
+              <h2 className="text-sm text-muted-foreground">{t("add.items")}</h2>
+              <ItemsPanel
+                items={items}
+                cut={result.cut}
+                smoke={overview?.smoke ?? false}
+                disabled={busy}
+                onAdded={() => {
+                  setMode("items");
+                  setCheckColor(false);
+                }}
+              />
+            </section>
+          )}
         </div>
 
         <div className="space-y-3 border-t p-4">
@@ -456,7 +478,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
             </div>
           ) : (
             <Button size="lg" className="w-full" disabled={busy || !usable} onClick={start}>
-              {t("add.cut")}
+              {t(clear ? "add.continue" : "add.cut")}
             </Button>
           )}
         </div>

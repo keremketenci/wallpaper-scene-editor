@@ -16,12 +16,25 @@ export interface Place {
   scale: number;
 }
 
-export interface Item {
+/** One selectable picture. */
+export interface Version {
   key: string;
   label: string;
   character: string;
   pose: string;
   version: string;
+}
+
+/** Something added to a character, in pixels of its finished picture, see items.rs. */
+export interface Item {
+  kind: string;
+  /** The end in the mouth of a cigarette. */
+  x: number;
+  y: number;
+  length: number;
+  /** Degrees, clockwise; 0 points to the right. */
+  angle: number;
+  thickness: number;
 }
 
 /** A wallpaper in the list. */
@@ -47,7 +60,7 @@ export interface Overview {
   extras: Extra[];
   background: Color;
   inbox: string[];
-  versions: Item[];
+  versions: Version[];
 }
 
 export interface Picture {
@@ -56,6 +69,8 @@ export interface Picture {
   background: Background;
   limit: number;
   size: Size;
+  /** Clearly smaller than the finished picture, so enlarging makes it sharper. */
+  small: boolean;
 }
 
 export interface Cut {
@@ -64,8 +79,8 @@ export interface Cut {
   crop: [number, number, number, number];
   factor: number;
   center: number;
-  /** Sharp with Real-ESRGAN; softer if that is missing or does not work here. */
-  how: "sharp" | "missing" | "failed";
+  /** Sharp with Real-ESRGAN; softer if that is missing or does not work here; plain if not wanted. */
+  how: "sharp" | "missing" | "failed" | "plain";
 }
 
 export interface Details {
@@ -75,6 +90,7 @@ export interface Details {
   place: Place;
   smoke: boolean;
   switchable: boolean;
+  items: Item[];
 }
 
 /** The picture of a version that is being edited; its crop stays as it is. */
@@ -83,6 +99,7 @@ export interface Editing extends Cut {
   limit: number;
   /** In pixels of the finished picture. */
   tip: Point | null;
+  items: Item[];
 }
 
 /** A brush line, in pixels of the original picture. */
@@ -120,18 +137,19 @@ export const backend = {
   overview: () => invoke<Overview>("overview"),
   importPicture: (path: string) => invoke<string>("import_picture", { path }),
   openPicture: (name: string) => invoke<Picture>("open_picture", { name }),
-  cut: (size: Size, limit: number, shadow: boolean) => invoke<Cut>("cut", { size, limit, shadow }),
+  cut: (size: Size, limit: number, shadow: boolean, sharpen: boolean) =>
+    invoke<Cut>("cut", { size, limit, shadow, sharpen }),
   suggestPlace: (character: string, pose: string, size: Size) =>
     invoke<Place>("suggest_place", { character, pose, size }),
-  addVersion: (names: Names, tip: Point | null, strokes: Stroke[], place: Place) =>
-    invoke<string>("add_version", { names, tip, strokes, place }),
+  addVersion: (names: Names, tip: Point | null, items: Item[], strokes: Stroke[], place: Place) =>
+    invoke<string>("add_version", { names, tip, items, strokes, place }),
   versionDetails: (key: string) => invoke<Details>("version_details", { key }),
   changeVersion: (key: string, label: string | null, place: Place | null) =>
     invoke<void>("change_version", { key, label, place }),
   editVersion: (key: string) => invoke<Editing>("edit_version", { key }),
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
-  saveEdit: (key: string, strokes: Stroke[], tip: Point | null) =>
-    invoke<void>("save_edit", { key, strokes, tip }),
+  saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
+    invoke<void>("save_edit", { key, strokes, tip, items }),
   savePhoto: (key: string, place: Place, color: Color, width: number) =>
     invoke<string>("save_photo", { key, place, color, width }),
   removeVersion: (key: string) => invoke<void>("remove_version", { key }),
@@ -140,7 +158,7 @@ export const backend = {
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>, wallpaper/<name>.
+ * small/<key>, item/<kind>, wallpaper/<name>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);

@@ -14,6 +14,7 @@ use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::enlarger;
+use crate::items::{self, Item as Added};
 use crate::library;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
@@ -26,6 +27,8 @@ enum Enlarged {
     Missing,
     /// It does not work on this PC.
     Failed,
+    /// Not wanted: the picture keeps its own details.
+    Plain,
 }
 
 /// The picture that is being added. Nothing in the project changes until `add_version`.
@@ -273,6 +276,9 @@ pub struct Picture {
     background: Kind,
     limit: u8,
     size: Size,
+    /// Clearly smaller than the finished picture, so Real-ESRGAN makes it sharper. Up to 1.5 times it
+    /// still has more pixels than a 1080p or 1440p screen shows.
+    small: bool,
 }
 
 /// Opens a picture of the inbox.
@@ -287,12 +293,15 @@ pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
     let path = p.inbox().join(&name);
     let source = cutout::open(&path)?;
     let background = cutout::background(&source);
+    let size = cutout::guess_size(&source, &background);
+    let crop = cutout::find_crop(&source, &background, size, background.default_limit());
     let picture = Picture {
         width: source.width(),
         height: source.height(),
         background: background.kind,
         limit: background.default_limit(),
-        size: cutout::guess_size(&source, &background),
+        size,
+        small: crop.map_or(true, |crop| cutout::factor(crop) > 1.5),
     };
     *work = Some(Work {
         path,
@@ -319,27 +328,36 @@ pub struct Cut {
     how: Enlarged,
 }
 
-/// Removes the background. The first time also enlarges the picture, which takes a while.
+/// Removes the background, if it is not transparent already. The first time also enlarges the
+/// picture, which takes a while with Real-ESRGAN. Only transparent pictures can do without that
+/// (`sharpen`), the others are cut out more exactly in the large picture.
 #[tauri::command(async)]
-pub fn cut(size: Size, limit: u8, shadow: bool, session: State<Session>) -> Result<Cut> {
+pub fn cut(size: Size, limit: u8, shadow: bool, sharpen: bool, session: State<Session>) -> Result<Cut> {
     let mut work = lock(&session.work);
     let w = work.as_mut().ok_or_else(no_picture)?;
     if w.background.kind == Kind::Busy {
         return Err(Problem::new("busyBackground", ""));
     }
-    if w.how == Enlarged::Missing && enlarger::ready() {
-        w.enlarged = None; // it was downloaded meanwhile
+    let sharpen = sharpen || w.background.kind != Kind::Clear;
+    // Chosen differently, or Real-ESRGAN was downloaded meanwhile
+    if sharpen == (w.how == Enlarged::Plain) || w.how == Enlarged::Missing && enlarger::ready() {
+        w.enlarged = None;
     }
     let crop = cutout::find_crop(&w.source, &w.background, size, limit)?;
     if w.enlarged.is_none() {
         let path = w.folder.path().join("enlarged.png");
-        w.how = match cutout::enlarge(&w.source, &path) {
-            Ok(()) => Enlarged::Sharp,
-            Err(_) => {
-                cutout::enlarge_softly(&w.source, &path)?;
-                if enlarger::ready() { Enlarged::Failed } else { Enlarged::Missing }
-            }
+        w.how = if !sharpen {
+            Enlarged::Plain
+        } else if cutout::enlarge(&w.source, &path).is_ok() {
+            Enlarged::Sharp
+        } else if enlarger::ready() {
+            Enlarged::Failed
+        } else {
+            Enlarged::Missing
         };
+        if w.how != Enlarged::Sharp {
+            cutout::enlarge_softly(&w.source, &path)?;
+        }
         w.part = None;
         w.enlarged = Some(DynamicImage::from(cutout::open(&path)?).into_rgb8());
     }
@@ -382,10 +400,14 @@ pub struct Names {
     version: String,
 }
 
-/// Puts the cutout into the wallpaper. Returns the key of the new version.
+fn pixel(at: [f64; 2]) -> [i64; 2] {
+    at.map(|n| n.round() as i64)
+}
+
+/// Puts the cutout into the wallpaper. The tip and the items are in its pixels. Returns the key of the new version.
 #[tauri::command(async)]
 pub fn add_version(
-    names: Names, tip: Option<[f64; 2]>, strokes: Vec<Stroke>, place: Place, session: State<Session>,
+    names: Names, tip: Option<[f64; 2]>, items: Vec<Added>, strokes: Vec<Stroke>, place: Place, session: State<Session>,
 ) -> Result<String> {
     let mut work = lock(&session.work);
     let p = session.project()?;
@@ -405,8 +427,8 @@ pub fn add_version(
         plain: &part.plain,
         alpha: &alpha,
         crop: part.crop,
-        factor: part.factor,
-        tip,
+        tip: tip.map(pixel),
+        items,
         limit: w.limit,
         place,
     })?;
@@ -427,6 +449,7 @@ pub struct Details {
     smoke: bool,
     /// The cigarette itself can be switched off, not only its smoke.
     switchable: bool,
+    items: Vec<Added>,
 }
 
 #[tauri::command(async)]
@@ -439,8 +462,9 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
         height,
         center: cutout::mass_center(&cutout::alpha_of(&v.picture())?),
         place: p.place_of(&v)?,
-        smoke: v.info.tip.is_some(),
-        switchable: v.cigarette()?.is_some(),
+        smoke: v.info.tip.is_some() || v.smokes(),
+        switchable: v.cigarette()?.is_some() || v.smokes(),
+        items: v.info.items,
     })
 }
 
@@ -457,6 +481,7 @@ pub struct Editing {
     limit: u8,
     /// In pixels of the finished picture.
     tip: Option<[i64; 2]>,
+    items: Vec<Added>,
 }
 
 /// Opens the picture of a version for editing. Slow only if its enlarged picture is missing, which
@@ -501,6 +526,7 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
         background: background.kind,
         limit: v.info.background_limit.unwrap_or(background.default_limit()),
         tip: v.info.tip,
+        items: v.info.items,
     };
     *edit = Some(Edit { key, picture, source, background, part, most, recut: None });
     Ok(editing)
@@ -517,9 +543,11 @@ pub fn recut(limit: u8, shadow: bool, session: State<Session>) -> Result<f64> {
     Ok(center)
 }
 
-/// Stores the edited picture and the tip of its cigarette (pixels of the finished picture).
+/// Stores the edited picture, the start of its smoke and its items (pixels of the finished picture).
 #[tauri::command(async)]
-pub fn save_edit(key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, session: State<Session>) -> Result<()> {
+pub fn save_edit(
+    key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, items: Vec<Added>, session: State<Session>,
+) -> Result<()> {
     let mut edit = lock(&session.edit);
     let e = edit.as_ref().filter(|e| e.key == key).ok_or_else(no_picture)?;
     let new = (e.recut.is_some() || !strokes.is_empty()).then(|| {
@@ -531,9 +559,8 @@ pub fn save_edit(key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, sessi
         cutout::retouch(&mut alpha, &strokes, e.part.crop, e.part.factor, e.most.as_ref());
         cutout::with_alpha(start, &alpha, &e.part.plain)
     });
-    let tip = tip.map(|t| t.map(|n| n.round() as i64));
     let limit = e.recut.as_ref().map(|(_, limit)| *limit);
-    session.project()?.edit(&key, new.as_ref(), tip, limit)?;
+    session.project()?.edit(&key, new.as_ref(), tip.map(pixel), items, limit)?;
     *edit = None;
     Ok(())
 }
@@ -584,7 +611,11 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
     }
     if let Some(key) = path.strip_prefix("small/") {
         let v = session.project()?.version(key)?;
-        return made(DynamicImage::from(cutout::open(&v.picture())?).thumbnail(96, 96));
+        return made(DynamicImage::from(v.complete()?).thumbnail(96, 96));
+    }
+    if let Some(kind) = path.strip_prefix("item/") {
+        let item = items::sprite(kind).ok_or_else(no_picture)?;
+        return Ok(("image/png".to_owned(), item.png.to_vec()));
     }
     if let Some(path) = path.strip_prefix("edit/") {
         let edit = lock(&session.edit);

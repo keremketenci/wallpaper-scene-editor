@@ -1,4 +1,4 @@
-import type { Item, Names } from "@/lib/backend";
+import type { Names, Version } from "@/lib/backend";
 
 const TURKISH: Record<string, string> = { ı: "i", ç: "c", ğ: "g", ö: "o", ş: "s", ü: "u", "\u0307": "" };
 
@@ -12,7 +12,7 @@ export function slug(text: string): string {
 }
 
 /** Typed names, in the spelling already used if only capitals or punctuation differ. */
-export function knownSpelling(names: Names, versions: Item[]): Names {
+export function knownSpelling(names: Names, versions: Version[]): Names {
   const typed = {
     character: names.character.trim(),
     pose: names.pose.trim(),

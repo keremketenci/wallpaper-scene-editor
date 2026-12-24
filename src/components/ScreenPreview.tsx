@@ -1,7 +1,8 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { Place } from "@/lib/backend";
+import type { Item, Place } from "@/lib/backend";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
+import { drawItems, useSprites } from "@/lib/items";
 import { centered, FURNITURE, SCREEN_H, SCREEN_W, zoomed } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
@@ -13,6 +14,8 @@ interface ScreenPreviewProps {
   /** Column of the centre of visual mass. */
   center: number;
   place: Place | null;
+  /** Drawn over the picture, in its pixels. */
+  items?: Item[];
   background: string;
   /** Without the clock and other things on the screen. */
   plain?: boolean;
@@ -28,12 +31,13 @@ const SNAP = 8;
  * the grid, its centre jumps to the middle of the screen when it comes close.
  */
 export function ScreenPreview(props: ScreenPreviewProps) {
-  const { image, width, height, center, place, background, plain = false, onPlace } = props;
+  const { image, width, height, center, place, items, background, plain = false, onPlace } = props;
   const { t } = useTranslation();
   const { grid, gridColumns } = useSettings().settings;
   const { overview } = useProject();
   const extras = (!plain && overview?.extras) || [];
   const canvas = useRef<HTMLCanvasElement>(null);
+  useSprites();
   const zoom = useRef(1);
   // Several mouse events can arrive before React renders again
   const latest = useRef(place);
@@ -76,6 +80,13 @@ export function ScreenPreview(props: ScreenPreviewProps) {
     if (image && place) {
       const [pw, ph] = [width * place.scale, height * place.scale];
       context.drawImage(image, place.x - pw / 2, SCREEN_H - place.y - ph / 2, pw, ph);
+      if (items?.length) {
+        context.save();
+        context.translate(place.x - pw / 2, SCREEN_H - place.y - ph / 2);
+        context.scale(place.scale, place.scale);
+        drawItems(context, items);
+        context.restore();
+      }
     }
     if (grid) {
       // The middle of the screen, over the character
