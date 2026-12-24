@@ -96,7 +96,7 @@ export function useItems() {
     change,
     /** Starts near the face of a standing character. */
     add: (kind: string, cut: Cut) =>
-      load([{ kind, x: cut.center, y: cut.height * 0.17, length: cut.height * 0.055, angle: 30, thickness: 1 }], null),
+      load([{ kind, x: cut.center, y: cut.height * 0.17, length: cut.height * 0.025, angle: 30, thickness: 1 }], null),
     addSmoke: () => {
       load([], null);
       setInPicture(true);

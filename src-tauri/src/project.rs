@@ -17,6 +17,8 @@ use crate::items::{self, Item};
 use crate::problem::{At, Problem, Result};
 
 const PROP: &str = "character";
+/// Switch of a cigarette that is a layer of its own, followed by the number of the version.
+const OWN: &str = "cigaretteshow";
 const SMOKE_ID: u64 = 140;
 /// Cigarette tip that belongs to the smoke layer's own origin; other tips are moved relative to it.
 const TIP_TO_SMOKE: (f64, f64) = (998.96, 827.74);
@@ -130,9 +132,30 @@ impl Version {
     pub fn smokes(&self) -> bool {
         self.info.items.iter().any(|i| i.kind == items::CIGARETTE)
     }
+    /// The cigarette of a picture that has none: near the face, switched off, but it can be switched
+    /// on and moved in Wallpaper Engine.
+    fn spare(&self) -> Option<Item> {
+        let has_one = self.smokes() || self.info.tip.is_some() || self.folder.join("cigarette.json").exists();
+        let [w, h] = self.info.size.map(f64::from);
+        (!has_one).then(|| Item {
+            kind: items::CIGARETTE.into(), x: w / 2.0, y: h * 0.17, length: h * 0.025, angle: 30.0, thickness: 1.0,
+        })
+    }
+    /// All items that are layers in the wallpaper.
+    fn layers(&self) -> impl Iterator<Item = Item> {
+        self.info.items.iter().cloned().chain(self.spare())
+    }
+    /// Its cigarette is not part of the picture, so it has a switch of its own, which is off at first.
+    fn own_switch(&self) -> bool {
+        self.layers().any(|i| i.kind == items::CIGARETTE) && !self.folder.join("cigarette.json").exists()
+    }
+    /// Its switch in Wallpaper Engine. Pictures that were drawn with a cigarette share one.
+    fn switch(&self) -> String {
+        if self.own_switch() { format!("{OWN}{}", self.value()) } else { "cigarette".into() }
+    }
     /// Where the smoke starts.
     fn burning(&self) -> Option<[f64; 2]> {
-        let added = self.info.items.iter().find(|i| i.kind == items::CIGARETTE);
+        let added = self.layers().find(|i| i.kind == items::CIGARETTE);
         let added = added.and_then(|i| Some(i.tip(&items::sprite(&i.kind)?)));
         added.or(self.info.tip.map(|t| t.map(|n| n as f64)))
     }
@@ -313,6 +336,13 @@ pub struct NewVersion<'a> {
     pub place: Place,
 }
 
+/// How far the end of an item in the mouth is from the left, right, lower and upper edge of the
+/// picture on the screen: that is how far it can be moved in Wallpaper Engine.
+fn way(v: &Version, item: &Item, scale: f64) -> [f64; 4] {
+    let [w, h] = v.info.size.map(f64::from);
+    [item.x, w - item.x, h - item.y, item.y].map(|n| (n * scale).max(50.0))
+}
+
 fn put(layer: &mut Value, (x, y): (f64, f64), scale: f64) {
     layer["origin"] = format!("{x:.5} {y:.5} 0.00000").into();
     layer["scale"] = format!("{scale:.5} {scale:.5} {scale:.5}").into();
@@ -330,25 +360,34 @@ fn is_group(layer: &Value) -> bool {
 }
 
 /// A setting for one version in Wallpaper Engine: name, text, lowest, highest and normal value,
-/// step. Positions are in pixels of the 1920x1080 scene. An arrow key moves a slider by one step, and
-/// Wallpaper Engine does not accept typed numbers outside of the range.
+/// step. Positions go from one end (-100) to the other (100); the scripts know how far that is for the
+/// picture and its size. An arrow key moves a slider by one step, and Wallpaper Engine does not accept
+/// typed numbers outside of the range.
 type Slider = (&'static str, &'static str, f64, f64, f64, f64);
 const CHARACTER_SLIDERS: [Slider; 3] = [
-    ("characterx", "Position X", -1500.0, 1500.0, 0.0, 1.0),
-    ("charactery", "Position Y", -1500.0, 1500.0, 0.0, 1.0),
+    ("characterposx", "Position X", -100.0, 100.0, 0.0, 0.05),
+    ("characterposy", "Position Y", -100.0, 100.0, 0.0, 0.05),
     ("charactersize", "Size", 0.2, 3.0, 1.0, 0.01),
 ];
 const CIGARETTE_SLIDERS: [Slider; 4] = [
-    ("cigarettex", "Cigarette position X", -150.0, 150.0, 0.0, 0.5),
-    ("cigarettey", "Cigarette position Y", -150.0, 150.0, 0.0, 0.5),
+    ("cigaretteposx", "Cigarette position X", -100.0, 100.0, 0.0, 0.05),
+    ("cigaretteposy", "Cigarette position Y", -100.0, 100.0, 0.0, 0.05),
     ("cigarettesize", "Cigarette size", 0.2, 3.0, 1.0, 0.01),
     ("cigaretteangle", "Cigarette angle", -180.0, 180.0, 0.0, 0.5),
 ];
 
 /// Is this one of these settings, and of which version?
 fn slider_of<'a>(sliders: &[Slider], name: &'a str) -> Option<&'a str> {
-    let of = |s: &Slider| name.strip_prefix(s.0).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
-    sliders.iter().find_map(of)
+    sliders.iter().find_map(|s| number_after(s.0, name))
+}
+/// The number of the version at the end of the name of a setting.
+fn number_after<'a>(start: &str, name: &'a str) -> Option<&'a str> {
+    name.strip_prefix(start).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The script of a cigarette layer: shown for this version while `switch` is on.
+fn shown_with(switch: &str, v: &Version) -> String {
+    CIGARETTE_JS.replace("%setting", switch).replace("%s", &v.value())
 }
 
 fn order(property: &Value) -> i64 {
@@ -356,8 +395,11 @@ fn order(property: &Value) -> i64 {
 }
 
 /// Puts the settings of these versions right after the property `after`, and takes out those of
-/// others. `more` is added to the condition under which they are shown.
-fn put_sliders(properties: &mut Map<String, Value>, sliders: &[Slider], after: &str, ids: &[String], more: &str) {
+/// others. They are shown while the version is chosen and its `switch`, if there is one, is on.
+fn put_sliders(
+    properties: &mut Map<String, Value>, sliders: &[Slider], after: &str, ids: &[String],
+    switch: impl Fn(&str) -> Option<String>,
+) {
     properties.retain(|name, _| slider_of(sliders, name).is_none_or(|id| ids.iter().any(|i| i == id)));
     if ids.is_empty() {
         return;
@@ -375,12 +417,15 @@ fn put_sliders(properties: &mut Map<String, Value>, sliders: &[Slider], after: &
         for ((name, text, min, max, value, step), order) in sliders.iter().zip(first..) {
             let decimals = if *step == 1.0 { 0 } else if *step >= 0.1 { 1 } else { 2 };
             let number = |n: f64| if decimals == 0 { json!(n as i64) } else { json!(n) };
-            properties.entry(format!("{name}{id}")).or_insert_with(|| json!({
-                "condition": format!("{PROP}.value == '{id}'{more}"), "fraction": decimals > 0, "index": 0,
+            let more = switch(id).map(|s| format!(" && {s}.value")).unwrap_or_default();
+            let slider = properties.entry(format!("{name}{id}")).or_insert_with(|| json!({
+                "condition": "", "fraction": decimals > 0, "index": 0,
                 "max": number(*max), "min": number(*min), "order": 0, "precision": decimals,
                 "step": number(*step), "text": text, "type": "slider",
                 "value": number(*value),
-            }))["order"] = order.into();
+            }));
+            slider["condition"] = format!("{PROP}.value == '{id}'{more}").into();
+            slider["order"] = order.into();
         }
     }
 }
@@ -470,8 +515,13 @@ impl Wallpaper {
                 let (x, y) = at(x, y);
                 let short = |n: f64| format!("{n:.2}").parse::<f64>().unwrap_or(n);
                 let smoke = |(x, y): (f64, f64)| [short(x + base.0 - TIP_TO_SMOKE.0), short(y + base.1 - TIP_TO_SMOKE.1)];
-                let mouth = v.info.items.iter().find(|i| i.kind == items::CIGARETTE).map(|i| smoke(at(i.x, i.y)));
-                json!([smoke((x, y)).as_slice(), mouth.as_ref().map_or(&[], |m| m.as_slice())].concat())
+                let mut numbers = smoke((x, y)).to_vec();
+                if let Some(i) = v.layers().find(|i| i.kind == items::CIGARETTE) {
+                    numbers.extend(smoke(at(i.x, i.y)));
+                    numbers.extend(way(v, &i, p.scale).map(short));
+                    numbers.push(if v.own_switch() { 1.0 } else { 0.0 });
+                }
+                json!(numbers)
             }
             _ => json!([0, HIDDEN]),
         };
@@ -491,10 +541,10 @@ impl Wallpaper {
             !item
         });
         let Some(mut behind) = self.cigarette_layer(v).max(self.layer(v)) else { return };
-        for (item, s) in v.info.items.iter().filter_map(|i| Some((i, items::sprite(&i.kind)?))) {
+        for (item, s) in v.layers().filter_map(|i| items::sprite(&i.kind).map(|s| (i, s))) {
             behind += 1;
-            // For now only cigarettes, so they all follow the setting "Cigarette"
-            let visible = json!({ "script": CIGARETTE_JS.replace("%s", &v.value()), "value": false });
+            // For now only cigarettes, so they all follow a setting "Cigarette"
+            let visible = json!({ "script": shown_with(&v.switch(), v), "value": false });
             self.new_layer(&format!("items/{}", item.kind), s.size, visible, behind);
             let layer = &mut self.objects_mut()[behind];
             if let Some(id) = old.pop() {
@@ -508,8 +558,10 @@ impl Wallpaper {
             let (sin, cos) = (-angle).sin_cos();
             let away = (x - start.0, y - start.1);
             let middle = (away.0 * cos - away.1 * sin, away.0 * sin + away.1 * cos);
+            let way = way(v, &item, scale).map(|n| format!("{n:.2}")).join(", ");
             let script = |text: &str| {
                 text.replace("%id", &v.value())
+                    .replace("%way", &way)
                     .replace("%start", &format!("{:.3}, {:.3}", start.0, start.1))
                     .replace("%middle", &format!("{:.3}, {:.3}", middle.0, middle.1))
                     .replace("%scale", &format!("{along:.5}, {across:.5}"))
@@ -528,7 +580,8 @@ impl Wallpaper {
         let places: Vec<_> = versions.iter().filter_map(|v| Some((v, self.place_of(v).ok()?))).collect();
         let short = |n: f64| format!("{n:.2}");
         let top = |(v, p): &(&Version, Place)| {
-            format!("\"{}\": [{}, {}]", v.value(), short(p.x), short(p.y + f64::from(v.info.size[1]) / 2.0 * p.scale))
+            let [w, h] = v.info.size.map(|n| f64::from(n) * p.scale);
+            format!("\"{}\": [{}]", v.value(), [p.x, p.y + h / 2.0, w, h].map(short).join(", "))
         };
         let list: Vec<String> = places.iter().map(top).collect();
         let script = POSITION_JS.replace("%s", &format!("{{{}}}", list.join(", ")));
@@ -553,18 +606,55 @@ impl Wallpaper {
 
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
         let all: Vec<String> = places.iter().map(|(v, _)| v.value()).collect();
-        let smoking: Vec<String> = places.iter().filter(|(v, _)| v.smokes()).map(|(v, _)| v.value()).collect();
-        put_sliders(properties, &CHARACTER_SLIDERS, PROP, &all, "");
+        let own: Vec<String> = places.iter().filter(|(v, _)| v.own_switch()).map(|(v, _)| v.value()).collect();
+        let smoking: Vec<String> =
+            places.iter().filter(|(v, _)| v.smokes() || v.spare().is_some()).map(|(v, _)| v.value()).collect();
+        put_sliders(properties, &CHARACTER_SLIDERS, PROP, &all, |_| None);
         if !smoking.is_empty() && !properties.contains_key("cigarette") {
-            let after = order(&properties[PROP]) + CHARACTER_SLIDERS.len() as i64;
-            for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) > after) {
-                p["order"] = (order(p) + 1).into();
+            // A category reaches to the next one, and Wallpaper Engine has none inside of others: it
+            // comes after everything that belongs to the character
+            let start = order(&properties[PROP]);
+            let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > start).min();
+            let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(start) + 1);
+            for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
+                p["order"] = (order(p) + 2).into();
             }
+            properties.insert("groupcigarette".into(), json!({
+                "index": 0, "open": false, "order": at, "text": "Cigarette", "type": "group", "value": "",
+            }));
             properties.insert("cigarette".into(), json!({
-                "index": 0, "order": after + 1, "text": "Cigarette", "type": "bool", "value": true,
+                "index": 0, "order": at + 1, "text": "Cigarette", "type": "bool", "value": true,
             }));
         }
-        put_sliders(properties, &CIGARETTE_SLIDERS, "cigarette", &smoking, " && cigarette.value");
+        // All at the same place, only the one of the chosen version is shown
+        properties.retain(|name, _| number_after(OWN, name).is_none_or(|id| own.iter().any(|i| i == id)));
+        let others: Vec<String> = own.iter().map(|id| format!("{PROP}.value != '{id}'")).collect();
+        let others = others.join(" && ");
+        if let Some(shared) = properties.get_mut("cigarette").and_then(Value::as_object_mut) {
+            if own.is_empty() {
+                shared.shift_remove("condition");
+            } else {
+                shared.insert("condition".into(), others.clone().into());
+            }
+        }
+        // No cigarette, no smoke
+        if properties.contains_key("cigarette") && properties.contains_key("cigarettesmoke") {
+            let mut on: Vec<String> =
+                own.iter().map(|id| format!("({PROP}.value == '{id}' && {OWN}{id}.value)")).collect();
+            on.push(if own.is_empty() { "cigarette.value".into() } else { format!("({others} && cigarette.value)") });
+            properties["cigarettesmoke"]["condition"] = on.join(" || ").into();
+        }
+        put_sliders(properties, &CIGARETTE_SLIDERS, "cigarette", &smoking, |id| {
+            Some(if own.iter().any(|i| i == id) { format!("{OWN}{id}") } else { "cigarette".into() })
+        });
+        if let Some(at) = properties.get("cigarette").map(order) {
+            for id in &own {
+                properties.entry(format!("{OWN}{id}")).or_insert_with(|| json!({
+                    "condition": format!("{PROP}.value == '{id}'"), "index": 0, "order": 0, "text": "Cigarette",
+                    "type": "bool", "value": false,
+                }))["order"] = at.into();
+            }
+        }
     }
 
     fn new_id(&self) -> u64 {
@@ -730,7 +820,16 @@ impl Project {
         if good { Ok(w) } else { Err(Problem::new("notThisWallpaper", self.wallpaper().display())) }
     }
     fn save(&self, w: &mut Wallpaper) -> Result<()> {
-        w.adjustable(&self.versions()?);
+        let versions = self.versions()?;
+        for v in versions.iter().filter(|v| v.spare().is_some()) {
+            // Added by an older version of this program
+            let Ok(place) = w.place_of(v) else { continue };
+            if !w.objects().iter().any(|o| Wallpaper::is_item(o, v)) {
+                self.put_items(v)?;
+                w.place(v, place)?;
+            }
+        }
+        w.adjustable(&versions);
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
         fs::create_dir_all(&folder).at(&folder)?;
@@ -843,7 +942,7 @@ impl Project {
 
     /// Copies the pictures of its items into the wallpaper if they are not there yet.
     fn put_items(&self, v: &Version) -> Result<()> {
-        for (item, s) in v.info.items.iter().filter_map(|i| Some((i, items::sprite(&i.kind)?))) {
+        for (item, s) in v.layers().filter_map(|i| items::sprite(&i.kind).map(|s| (i, s))) {
             let asset = format!("items/{}", item.kind);
             let there = self.asset_files(&asset).iter().all(|f| f.extension().is_some_and(|e| e == "tex") || f.exists());
             if !there || fs::read(&self.asset_files(&asset)[0]).is_ok_and(|old| old != s.png) {
@@ -870,7 +969,7 @@ impl Project {
             let asset = v.asset() + "_cigarette";
             self.put_asset(&asset, &v.step("5_cigarette-only.png"))?;
             if w.cigarette_layer(v).is_none() {
-                let visible = json!({ "script": CIGARETTE_JS.replace("%s", &v.value()), "value": false });
+                let visible = json!({ "script": shown_with("cigarette", v), "value": false });
                 let behind = w.layer(v).map_or_else(|| w.behind_new(), |i| i + 1);
                 w.new_layer(&asset, [n, n], visible, behind);
             }
@@ -1133,18 +1232,29 @@ mod tests {
             w.objects().iter().map(|o| o["name"].as_str().unwrap().to_owned()).collect()
         };
         let w = p.load().unwrap();
-        assert_eq!(layers(&w), ["Characters", "alice/standing_original", "alice/standing_original_cigarette", "bob/standing_original"]);
+        assert_eq!(layers(&w), ["Characters", "alice/standing_original", "alice/standing_original_cigarette", "bob/standing_original", "bob/standing_original_cigarette"]);
         let group = &w.objects()[0];
         assert!(w.objects()[1..].iter().all(|o| o["parent"] == group["id"]));
-        // The top of both pictures: 500 + 100 * 2
-        assert!(group["origin"]["script"].as_str().unwrap().contains(r#"{"1": [900.00, 700.00], "2": [900.00, 700.00]}"#));
+        // The top of both pictures: 500 + 100 * 2, and their size on the screen
+        let tops = r#"{"1": [900.00, 700.00, 200.00, 400.00], "2": [900.00, 700.00, 200.00, 400.00]}"#;
+        assert!(group["origin"]["script"].as_str().unwrap().contains(tops));
         // From the mouth (900, 620) straight down
         let item = &w.objects()[2];
         assert_eq!(item["origin"]["value"], "900.00000 590.00000 0.00000");
         assert_eq!(item["angles"]["value"], "0.00000 0.00000 -1.57080");
         let script = item["origin"]["script"].as_str().unwrap();
         assert!(script.contains("START = [900.000, 620.000], MIDDLE = [30.000, "), "{script}");
+        assert!(script.contains("WAY = [100.00, 100.00, 320.00, 80.00]"), "{script}");
         assert!(p.wallpaper().join("materials/items/cigarette.png").exists());
+
+        // Bob has none, but one can be switched on for him too. Both are off at first
+        let setting = |w: &Wallpaper, name: &str| w.project["general"]["properties"][name].clone();
+        let shown = |w: &Wallpaper, layer: usize| w.objects()[layer]["visible"]["script"].as_str().unwrap().to_owned();
+        assert!(shown(&w, 2).contains("SETTING = 'cigaretteshow1'") && shown(&w, 4).contains("SETTING = 'cigaretteshow2'"));
+        assert!(setting(&w, "cigaretteshow1")["value"] == false && setting(&w, "cigaretteshow2")["value"] == false);
+        assert_eq!(setting(&w, "cigarette")["condition"], "character.value != '1' && character.value != '2'");
+        assert_eq!(setting(&w, "cigaretteposx1")["condition"], "character.value == '1' && cigaretteshow1.value");
+        assert_eq!(setting(&w, "cigaretteposx2")["condition"], "character.value == '2' && cigaretteshow2.value");
 
         // Every setting has a number of its own, right after "Character"
         let sorted = |w: &Wallpaper| -> Vec<String> {
@@ -1154,9 +1264,11 @@ mod tests {
             all.into_iter().map(|(n, name)| format!("{n} {name}")).collect()
         };
         let both = [
-            "98 character", "99 characterx1", "99 characterx2", "100 charactery1", "100 charactery2",
-            "101 charactersize1", "101 charactersize2", "102 cigarette", "103 cigarettex1", "104 cigarettey1",
-            "105 cigarettesize1", "106 cigaretteangle1", "107 backgroundcolor",
+            "98 character", "99 characterposx1", "99 characterposx2", "100 characterposy1", "100 characterposy2",
+            "101 charactersize1", "101 charactersize2", "102 backgroundcolor", "103 groupcigarette", "104 cigarette",
+            "104 cigaretteshow1", "104 cigaretteshow2", "105 cigaretteposx1", "105 cigaretteposx2",
+            "106 cigaretteposy1", "106 cigaretteposy2", "107 cigarettesize1", "107 cigarettesize2",
+            "108 cigaretteangle1", "108 cigaretteangle2",
         ];
         assert_eq!(sorted(&w), both);
         let id = item["id"].clone();
@@ -1169,12 +1281,34 @@ mod tests {
         assert_ne!(alice_pixel(&p, &alice.key), alice_pixel(&p, &bob.key));
         p.edit(&alice.key, None, None, Vec::new(), None).unwrap();
         let w = p.load().unwrap();
-        assert_eq!(layers(&w), ["Characters", "alice/standing_original", "bob/standing_original"]);
-        assert!(sorted(&w).iter().all(|name| !name.contains("cigarettex")));
-        p.remove(&alice.key).unwrap();
+        assert!(shown(&w, 2).contains("SETTING = 'cigaretteshow1'"));
+        // Alice's cigarette is part of the picture now: that has the shared switch, and no smoke without it
+        p.edit(&alice.key, None, Some([50, 40]), Vec::new(), None).unwrap();
+        let mut w = p.load().unwrap();
+        let smoke = json!({ "index": 0, "order": 109, "text": "Cigarette smoke", "type": "bool", "value": true });
+        w.project["general"]["properties"]["cigarettesmoke"] = smoke;
+        write(&p.settings(), &w.project).unwrap();
+        p.edit(&bob.key, None, None, vec![cigarette.clone()], None).unwrap();
         let w = p.load().unwrap();
-        assert_eq!(layers(&w), ["Characters", "bob/standing_original"]);
+        assert_eq!(layers(&w).len(), 4);
+        assert!(setting(&w, "cigaretteshow1").is_null() && shown(&w, 3).contains("SETTING = 'cigaretteshow2'"));
+        assert_eq!(setting(&w, "cigarette")["condition"], "character.value != '2'");
+        assert_eq!(
+            setting(&w, "cigarettesmoke")["condition"],
+            "(character.value == '2' && cigaretteshow2.value) || (character.value != '2' && cigarette.value)",
+        );
+        p.remove(&alice.key).unwrap();
+        let mut w = p.load().unwrap();
+        assert_eq!(layers(&w), ["Characters", "bob/standing_original", "bob/standing_original_cigarette"]);
         assert!(sorted(&w).iter().all(|name| !name.ends_with("x1")));
+
+        // A wallpaper of an older version gets the cigarette with the next change
+        p.edit(&bob.key, None, None, Vec::new(), None).unwrap();
+        w = p.load().unwrap();
+        w.objects_mut().retain(|o| !Wallpaper::is_item(o, &bob));
+        write(&p.scene(), &w.scene).unwrap();
+        p.change(&bob.key, Some("Bobby"), None).unwrap();
+        assert_eq!(layers(&p.load().unwrap()).len(), 3);
     }
     fn alice_pixel(p: &Project, key: &str) -> image::Rgba<u8> {
         *p.version(key).unwrap().complete().unwrap().get_pixel(50, 55)

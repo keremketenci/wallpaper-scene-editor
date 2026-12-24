@@ -3,6 +3,8 @@
 //!
 //! cargo run --example cli -- new <title>               a wallpaper next to this one: everything but its characters
 //! cargo run --example cli -- refresh <key>...          the pictures changed: update the wallpaper
+//! cargo run --example cli -- cigarette <key> <x> <y> <length> <angle>
+//!                                                      where its cigarette is, in pixels of its picture
 //! cargo run --example cli -- add <batch.json> <folder> cut out, write previews to <folder>
 //! cargo run --example cli -- add <batch.json> <folder> install
 
@@ -10,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
+use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
 use wallpaper_scene_editor_lib::project::{self, NewVersion, Place, Project};
 use image::DynamicImage;
@@ -82,6 +85,13 @@ fn main() -> Any<()> {
                 println!("refreshed {key}");
             }
         }
+        ["cigarette", key, numbers @ ..] if numbers.len() == 4 => {
+            let n = numbers.iter().map(|n| n.parse()).collect::<Result<Vec<f64>, _>>()?;
+            let kind = CIGARETTE.to_owned();
+            let item = Item { kind, x: n[0], y: n[1], length: n[2], angle: n[3], thickness: 1.0 };
+            p.edit(key, None, p.version(key)?.info.tip, vec![item], None)?;
+            println!("placed the cigarette of {key}");
+        }
         ["add", batch, folder, rest @ ..] => {
             fs::create_dir_all(folder)?;
             let entries: Vec<Entry> = serde_json::from_str(&fs::read_to_string(batch)?)?;
@@ -89,7 +99,7 @@ fn main() -> Any<()> {
                 add(&p, e, Path::new(folder), rest == ["install"])?;
             }
         }
-        _ => return Err("usage: new <title> | refresh <key>... | add <batch.json> <folder> [install]".into()),
+        _ => return Err("usage: new <title> | refresh <key>... | cigarette <key> <x> <y> <length> <angle> | add <batch.json> <folder> [install]".into()),
     }
     Ok(())
 }

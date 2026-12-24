@@ -111,11 +111,11 @@ Do not change a wallpaper here and in the Wallpaper Engine editor at the same ti
 ### In Wallpaper Engine
 Every picture has its own settings there, shown while it is chosen under **Character**:
 - **Position X**, **Position Y** and **Size**. When the size changes, the top of the picture stays where it is, so a smaller character shows its feet.
-- **Cigarette position X**, **Y**, **size** and **angle**, for cigarettes added with this program. A higher angle points further up.
+- The category **Cigarette**: on or off (off at first), **position X**, **Y**, **size** and **angle**. A higher angle points further up. Pictures without a cigarette have one too, it starts near the face. If the cigarette is part of the picture, there is only the switch, and it is on at first.
 
-The numbers are pixels of the 1920x1080 scene. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
+Positions go from -100 to 100. At the ends, only an edge of the character is left on the screen; at 100, **Position Y** shows the feet, whatever the size. A cigarette reaches every edge of the picture. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
 
-They are added to what is set in the program, 0 and size 1 change nothing. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
+What is set in the program is the default: position 0 and size 1. Wallpaper Engine remembers its own changes for every picture. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
 
 ## Photo for the Windows desktop
 Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:
@@ -181,6 +181,8 @@ cargo clippy --all-targets
 - Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
 - Items are drawn twice as well: in the window (`drawItems` in `items.ts`) and in photos and small pictures (`draw` in `items.rs`). In the wallpaper they are layers of their own. For another item, add its picture to `items/`, to `sprite` in `items.rs` and to `SPRITES` in `items.ts`, and its texts.
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
+- A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
+- Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So **Cigarette** comes after everything that belongs to **Character**.
 - Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
 
 ### Updates
