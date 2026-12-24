@@ -131,13 +131,22 @@ With two or more characters there is the category **Change Automatically** in Wa
 To see a certain one in between, or to change its position, pick it under **Character**. It stays until the next change. All of its own settings are used whenever it is shown.
 
 ## Characters that move
-On the page **Motion** a still picture learns to breathe, sway a little, blink and move its hair. It works for every pose, because you show where everything is. Nothing changes until you press **Save changes**.
+On the page **Motion** a still picture learns to breathe, sway a little, blink and move its hair. The program finds the body, the eyes and the hair by itself, in every pose, and you only correct what does not fit. Nothing changes until you press **Save changes**.
 
-1. Pick a version and turn on **This character moves**.
-2. **Body**: drag the points to the neck, the chest, the waist and to what stays in place: the feet, the seat, or the lower edge of a picture that is cut off. The line across the chest reaches from side to side. A spot that is not on the picture, like the waist in a close-up, goes where it would be, below the picture.
-3. **Eyes**: turn on **Blinking** and put four points on each open eye: both corners, the highest point of the upper lashes and the lowest point of the eye. **Close the eyes** shows how it looks closed. For a face from the side choose **One eye**.
-4. **Hair**: turn on **Hair in the wind**, paint over the loose hair and put the point where it starts. The further away from it, the more the hair moves. **Only similar colors** keeps a wide brush away from the face and the eyes. Paint a strand in front of an eye without it, with a small brush. Ribbons and other loose things can be painted too. Hair in front of an eye stays there when it blinks.
-5. **Play** shows all of it as it will look in Wallpaper Engine. Every part has its own strength and speed, blinking also the time between two blinks, and the hair how much of its movement are waves.
+For this it needs three small neural networks. The page offers to download them (103 MB) into the folder `Motion Models` next to the program, uninstalling removes them too. They run on this PC, also without internet, and no picture is sent anywhere. Without them you can put every point yourself.
+
+1. Pick a version and turn on **This character moves**. Everything is looked for, which takes a second, and the strength fits the pose: the legs rest while a character sits, lies or is seen from behind, and a close-up moves less. If something is not sure, for example an eye that is hidden by the hair, the program says where to have a look. **Find automatically** looks again and keeps your strength and speed.
+2. Press **Play**, and **Close the eyes** under **Eyes**. If it looks right, save it.
+
+**Set up all that never moved** does this for all of them at once. It is there while a character without motion is picked, and characters that were set up already do not change.
+
+To correct something:
+
+- **Body**: drag the points to the neck, the chest, the waist and to what stays in place: the feet, the seat, or the lower edge of a picture that is cut off. The line across the chest reaches from side to side. A spot that is not on the picture, like the waist in a close-up, goes where it would be, below the picture.
+- **Eyes**: turn on **Blinking** and put four points on each open eye: both corners, the highest point of the upper lashes and the lowest point of the eye. **Close the eyes** shows how it looks closed. For a face from the side choose **One eye**.
+- **Hair**: turn on **Hair in the wind**, paint over the loose hair and put the point where it starts. The further away from it, the more the hair moves. **Only similar colors** keeps a wide brush away from the face and the eyes. Paint a strand in front of an eye without it, with a small brush. Ribbons and other loose things can be painted too. Hair in front of an eye stays there when it blinks.
+
+**Play** shows all of it as it will look in Wallpaper Engine. Every part has its own strength and speed, blinking also the time between two blinks, and the hair how much of its movement are waves.
 
 Everything can be changed later: the page opens with the points, the painted hair and the sliders as they were saved. Turning a character's motion off keeps them too.
 
@@ -201,13 +210,15 @@ cargo clippy --all-targets
 |---|---|
 | `src-tauri/src/cutout.rs` | Finds and removes the background, brush lines, automatic position |
 | `src-tauri/src/enlarger.rs` | Real-ESRGAN: download, check, start |
-| `src-tauri/windows/hooks.nsh` | Removes Real-ESRGAN when the program is uninstalled |
+| `src-tauri/windows/hooks.nsh` | Removes the downloads when the program is uninstalled |
 | `src-tauri/src/items.rs`, `items/` | Items such as the cigarette: their pictures, and drawing them into a picture |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. Together with `motion.rs` and `removed.rs` the only place that changes them |
 | `src-tauri/src/removed.rs` | Brings back removed characters and pictures from before an edit |
 | `src-tauri/src/align.rs` | Finds the face, the eyes and the body on another version of a pose |
 | `src-tauri/src/motion.rs`, `motion/` | Moving characters: `motion.json`, the mask, the effect with its script and settings |
+| `src-tauri/src/find.rs` | Finds the body, the eyes and the hair on a picture |
+| `src-tauri/src/models.rs` | The neural networks for that: download, check, load |
 | `src-tauri/src/change.rs` | The category "Change Automatically" |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
@@ -217,7 +228,8 @@ cargo clippy --all-targets
 | `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (position, size, smoke, cigarette, automatic change) |
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
-| `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
+| `src/components/Download.tsx` | A download with its button and explanation |
+| `src/components/Enlarger.tsx`, `Finder.tsx` | The two downloads: Real-ESRGAN, and what finds the motion |
 | `src/components/AddPicture.tsx`, `Characters.tsx`, `Motion.tsx`, `Photo.tsx` | The pages of a wallpaper |
 | `src/components/SavedPhotos.tsx` | The list of saved photos |
 | `src/components/BringBack.tsx` | The list of what can be brought back |
@@ -244,6 +256,8 @@ cargo clippy --all-targets
 - Motion is one effect for all characters, `motion/character_motion.frag`. Where the body, the eyes and the hair are comes from `motion.json` and `motion-hair.png` in the folder of the version. The preview runs the same shader and the same `motion_state.js` as the wallpaper, so it cannot look different; the few things around them exist twice and have to stay alike: `constants`, `mask` and `skin_of` in `motion.rs`, `setUp`, `mask` and `skin` in `motion.ts`. All numbers of the movement itself are in the shader and in `motion_state.js`.
 - The effect bends the picture, there are no separate parts. Near the edge of the picture it only moves as far as there is free space.
 - `align.rs` finds the parts of a pose on a picture that was drawn again. It compares shades of gray, from coarse to fine, first the head, then each eye and the points of the body around it.
+- `find.rs` runs three networks with [rten](https://github.com/robertknight/rten), without a graphics card: the face ([anime_face_detection](https://huggingface.co/deepghs/anime_face_detection), MIT), 28 points of the face ([anime-face-detector](https://github.com/hysts/anime-face-detector), MIT) and 26 of the body ([RTMPose](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose), Apache 2.0). They only say about where things are. From there it follows the dark line of the lashes, and learns the color of the hair from the strands above the brows. The numbers in it were measured on 11 pictures that were set up by hand, and tried on 9 other poses, mirrored pictures and six other hair colors.
+- The networks are downloaded in fixed versions, checked with SHA-256. `SOURCES` in `models.rs` has their addresses, `MOTION_MODELS` selects another folder with them. `cli.rs find <folder>` writes what would be found without changing the wallpaper.
 - Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
 
 ### Updates

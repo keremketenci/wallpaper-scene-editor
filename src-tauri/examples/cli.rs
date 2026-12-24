@@ -8,6 +8,8 @@
 //!                                                      where its cigarette is, in pixels of its picture
 //! cargo run --example cli -- motion <key> <motion.json> <hair.png>
 //!                                                      how it moves, see motion.rs
+//! cargo run --example cli -- find <folder>             where all characters would move, see find.rs
+//! cargo run --example cli -- find-all                  makes all characters move that were never set up
 //! cargo run --example cli -- same-motion <key>         like another version of the same pose
 //! cargo run --example cli -- add <batch.json> <folder> cut out, write previews to <folder>
 //! cargo run --example cli -- add <batch.json> <folder> install
@@ -18,6 +20,7 @@ use std::{env, fs};
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
 use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
+use wallpaper_scene_editor_lib::models::Models;
 use wallpaper_scene_editor_lib::motion::Motion;
 use wallpaper_scene_editor_lib::project::{self, NewVersion, Place, Project};
 use wallpaper_scene_editor_lib::templates::Start;
@@ -106,15 +109,31 @@ fn main() -> Any<()> {
         }
         ["motion", key, motion, hair] => {
             let motion = Motion::from_file(serde_json::from_str(&fs::read_to_string(motion)?)?)?;
-            p.save_motion(key, motion, &fs::read(hair)?)?;
+            p.save_motion(key, motion, &image::open(hair)?.into_luma8())?;
             println!("{key} moves");
+        }
+        // Writes what the finder would do, without changing the wallpaper
+        ["find", folder] => {
+            let models = Models::load()?;
+            for v in p.versions()? {
+                let start = std::time::Instant::now();
+                let found = p.find_motion(&v, &models)?;
+                let to = Path::new(folder).join(v.key.replace('/', "_"));
+                fs::create_dir_all(&to)?;
+                fs::write(to.join("motion.json"), serde_json::to_string_pretty(&found.motion)?)?;
+                found.hair.save(to.join("motion-hair.png"))?;
+                println!("{} {:?} unsure: {:?}", v.key, start.elapsed(), found.unsure);
+            }
+        }
+        ["find-all"] => {
+            for done in p.find_all(&Models::load()?, |_| ())? {
+                println!("{} unsure: {:?}", done.key, done.unsure);
+            }
         }
         ["same-motion", key] => {
             let v = p.version(key)?;
             let (motion, hair) = p.pose_motion(&v)?.ok_or("no other version of this pose moves")?;
-            let mut png = std::io::Cursor::new(Vec::new());
-            hair.write_to(&mut png, image::ImageFormat::Png)?;
-            p.save_motion(key, motion, png.get_ref())?;
+            p.save_motion(key, motion, &hair)?;
             println!("{key} moves");
         }
         ["add", batch, folder, rest @ ..] => {
@@ -124,7 +143,7 @@ fn main() -> Any<()> {
                 add(&p, e, Path::new(folder), rest == ["install"])?;
             }
         }
-        _ => return Err("usage: new <title> | refresh <key>... | cigarette <key> <x> <y> <length> <angle> | motion <key> <motion.json> <hair.png> | same-motion <key> | add <batch.json> <folder> [install]".into()),
+        _ => return Err("usage: new <title> | refresh <key>... | cigarette <key> <x> <y> <length> <angle> | motion <key> <motion.json> <hair.png> | same-motion <key> | find <folder> | find-all | add <batch.json> <folder> [install]".into()),
     }
     Ok(())
 }

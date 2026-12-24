@@ -52,7 +52,7 @@ pub async fn install(progress: impl Fn(f64)) -> Result<()> {
         return Ok(());
     }
     let done = async {
-        let zip = download(progress).await.map_err(|e| Problem::new("downloadFailed", e))?;
+        let zip = download(URL, SIZE, progress).await.map_err(|e| Problem::new("downloadFailed", e))?;
         unpack(&zip, SHA256, &folder()?)
     }
     .await;
@@ -60,7 +60,12 @@ pub async fn install(progress: impl Fn(f64)) -> Result<()> {
     done
 }
 
-async fn download(progress: impl Fn(f64)) -> std::result::Result<Vec<u8>, reqwest::Error> {
+/// Gets a file whose size is known. `progress` gets the finished part, 0 to 1.
+pub(crate) async fn download(
+    url: &str,
+    size: usize,
+    progress: impl Fn(f64),
+) -> std::result::Result<Vec<u8>, reqwest::Error> {
     // The same as in the updater. Fails if there already is one, which is fine.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -68,16 +73,16 @@ async fn download(progress: impl Fn(f64)) -> std::result::Result<Vec<u8>, reqwes
         .user_agent("wallpaper-scene-editor")
         .read_timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let mut answer = client.get(URL).send().await?.error_for_status()?;
-    let mut zip = Vec::with_capacity(SIZE);
+    let mut answer = client.get(url).send().await?.error_for_status()?;
+    let mut data = Vec::with_capacity(size);
     while let Some(part) = answer.chunk().await? {
-        zip.extend_from_slice(&part);
-        if zip.len() > SIZE {
+        data.extend_from_slice(&part);
+        if data.len() > size {
             break; // not the expected file, the check will refuse it
         }
-        progress(zip.len() as f64 / SIZE as f64);
+        progress(data.len() as f64 / size as f64);
     }
-    Ok(zip)
+    Ok(data)
 }
 
 /// Writes nothing if the zip is not exactly the expected one.

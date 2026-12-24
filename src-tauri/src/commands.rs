@@ -15,8 +15,10 @@ use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::enlarger;
+use crate::find::{SetUp, Unsure};
 use crate::items::{self, Item as Added};
 use crate::library;
+use crate::models::{self, Models};
 use crate::motion::Motion;
 use crate::photos::Shot;
 use crate::problem::{At, Problem, Result};
@@ -73,6 +75,8 @@ pub struct Session {
     project: Mutex<Option<Project>>,
     work: Mutex<Option<Work>>,
     edit: Mutex<Option<Edit>>,
+    /// The hair `find_motion` found last, and on which version.
+    found: Mutex<Option<(String, GrayImage)>>,
 }
 
 /// A crash in one command must not block all later ones.
@@ -91,6 +95,7 @@ impl Session {
     fn open(&self, project: Option<Project>) {
         *lock(&self.work) = None;
         *lock(&self.edit) = None;
+        *lock(&self.found) = None;
         *lock(&self.project) = project;
     }
 }
@@ -196,20 +201,21 @@ pub fn close_wallpaper(session: State<Session>) {
     session.open(None);
 }
 
+/// Something the user can download with a button.
 #[derive(Serialize)]
-pub struct EnlargerInfo {
+pub struct DownloadInfo {
     ready: bool,
-    page: &'static str,
+    pages: Vec<&'static str>,
     folder: PathBuf,
     /// Bytes to download.
     size: usize,
 }
 
 #[tauri::command(async)]
-pub fn enlarger_info() -> Result<EnlargerInfo> {
-    Ok(EnlargerInfo {
+pub fn enlarger_info() -> Result<DownloadInfo> {
+    Ok(DownloadInfo {
         ready: enlarger::ready(),
-        page: enlarger::PAGE,
+        pages: vec![enlarger::PAGE],
         folder: enlarger::folder()?,
         size: enlarger::SIZE,
     })
@@ -223,6 +229,25 @@ pub async fn install_enlarger(progress: Channel<f64>) -> Result<()> {
     .await
 }
 
+/// What finds where a character moves.
+#[tauri::command(async)]
+pub fn finder_info() -> Result<DownloadInfo> {
+    Ok(DownloadInfo {
+        ready: models::ready(),
+        pages: models::pages().to_vec(),
+        folder: models::folder()?,
+        size: models::size(),
+    })
+}
+
+#[tauri::command]
+pub async fn install_finder(progress: Channel<f64>) -> Result<()> {
+    models::install(|part| {
+        let _ = progress.send(part);
+    })
+    .await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
@@ -231,6 +256,8 @@ pub struct Item {
     character: String,
     pose: String,
     version: String,
+    /// It moves or was set up to move.
+    motion: bool,
 }
 
 #[derive(Serialize)]
@@ -251,6 +278,7 @@ pub struct Overview {
 pub fn overview(session: State<Session>) -> Result<Overview> {
     let p = session.project()?;
     let versions = p.versions()?.into_iter().map(|v| Item {
+        motion: v.was_set_up(),
         key: v.key,
         label: v.info.label,
         character: v.info.character,
@@ -657,10 +685,33 @@ pub fn pose_motion(key: String, session: State<Session>) -> Result<Option<Motion
     Ok(p.pose_motion(&p.version(&key)?)?.map(|(motion, _)| motion))
 }
 
+#[derive(Serialize)]
+pub struct FoundMotion {
+    motion: Motion,
+    unsure: Vec<Unsure>,
+}
+
+/// Finds where a version moves. The hair is the picture `found-hair/<key>`.
+#[tauri::command(async)]
+pub fn find_motion(key: String, session: State<Session>) -> Result<FoundMotion> {
+    let p = session.project()?;
+    let found = p.find_motion(&p.version(&key)?, &Models::load()?)?;
+    *lock(&session.found) = Some((key, found.hair));
+    Ok(FoundMotion { motion: found.motion, unsure: found.unsure })
+}
+
+/// Makes every version move that was never set up.
+#[tauri::command(async)]
+pub fn find_all_motion(progress: Channel<f64>, session: State<Session>) -> Result<Vec<SetUp>> {
+    session.project()?.find_all(&Models::load()?, |part| {
+        let _ = progress.send(part);
+    })
+}
+
 /// `hair` is a PNG, white where hair was painted.
 #[tauri::command(async)]
 pub fn save_motion(key: String, motion: Motion, hair: Vec<u8>, session: State<Session>) -> Result<()> {
-    session.project()?.save_motion(&key, motion, &hair)
+    session.project()?.save_motion(&key, motion, &image::load_from_memory(&hair)?.into_luma8())
 }
 
 #[tauri::command(async)]
@@ -727,6 +778,10 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
         let p = session.project()?;
         let hair = p.pose_motion(&p.version(key)?)?.map(|(_, hair)| hair);
         return made(hair.unwrap_or_else(|| image::GrayImage::new(1, 1)).into());
+    }
+    if let Some(key) = path.strip_prefix("found-hair/") {
+        let hair = lock(&session.found).as_ref().filter(|(of, _)| of == key).map(|(_, hair)| hair.clone());
+        return made(hair.unwrap_or_else(|| GrayImage::new(1, 1)).into());
     }
     if let Some(key) = path.strip_prefix("small/") {
         let v = session.project()?.version(key)?;

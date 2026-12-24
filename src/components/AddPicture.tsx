@@ -3,7 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { EnlargerHint } from "@/components/Enlarger";
+import { enlarger } from "@/components/Enlarger";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { NameField } from "@/components/NameField";
@@ -469,7 +469,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
 
         <div className="space-y-3 border-t p-4">
           <Message message={message} />
-          <EnlargerHint />
+          <enlarger.Hint />
           {result ? (
             <div className="flex gap-2">
               <Button

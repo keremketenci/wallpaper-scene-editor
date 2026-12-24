@@ -3,9 +3,11 @@ mod change;
 pub mod commands;
 pub mod cutout;
 pub mod enlarger;
+pub mod find;
 pub mod items;
 pub mod library;
 pub mod mask;
+pub mod models;
 pub mod motion;
 pub mod photos;
 mod portable;
@@ -53,6 +55,8 @@ pub fn run() {
             portable_update::install_portable_update,
             commands::enlarger_info,
             commands::install_enlarger,
+            commands::finder_info,
+            commands::install_finder,
             commands::open_library,
             commands::wallpapers,
             commands::create_wallpaper,
@@ -75,6 +79,8 @@ pub fn run() {
             commands::save_photo,
             commands::motion,
             commands::pose_motion,
+            commands::find_motion,
+            commands::find_all_motion,
             commands::save_motion,
             commands::remove_version,
             commands::removed,

@@ -33,7 +33,7 @@ const PART: u32 = 2;
 const SOFT: f64 = 0.03;
 const SWITCH: &str = "charactermotion";
 
-type Point = [f64; 2];
+pub(crate) type Point = [f64; 2];
 type Color = [f64; 3];
 
 /// All places are in pixels of the finished picture.
@@ -143,13 +143,16 @@ impl Alignment {
     }
 }
 
-fn minus(a: Point, b: Point) -> Point {
+pub(crate) fn minus(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
 }
-fn dot(a: Point, b: Point) -> f64 {
+pub(crate) fn middle(a: Point, b: Point) -> Point {
+    [0, 1].map(|i| (a[i] + b[i]) / 2.0)
+}
+pub(crate) fn dot(a: Point, b: Point) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
-fn length(a: Point) -> f64 {
+pub(crate) fn length(a: Point) -> f64 {
     a[0].hypot(a[1])
 }
 
@@ -160,6 +163,19 @@ impl Eye {
         let width = length(line).max(1.0);
         let right = [line[0] / width, line[1] / width];
         (width, right, [-right[1], right[0]])
+    }
+    /// The upper lid, an arch from corner to corner. `height` makes it higher.
+    pub(crate) fn lid(&self, height: f64) -> Vec<Point> {
+        let (width, right, down) = self.axes();
+        let from = minus(self.top, self.corners[0]);
+        let (top, high) = (dot(from, right) / width, dot(from, down) * height);
+        let top = top.clamp(0.05, 0.95);
+        let point = |n: f64| {
+            let away = (n - top) / if n < top { top } else { 1.0 - top };
+            let up = high * (1.0 - away * away);
+            [0, 1].map(|i| self.corners[0][i] + right[i] * n * width + down[i] * up)
+        };
+        (0..=20).map(|i| point(f64::from(i) / 20.0)).collect()
     }
     /// The effect expects the corners so that the lower lid is below the line through them.
     fn sorted(mut self) -> Self {
@@ -236,7 +252,6 @@ impl Motion {
         let way = way.or_else(|| Alignment::of_shapes(old, new))?;
         let (old, new) = (Shades::new(old), Shades::new(new));
         let torso = length(minus(self.neck, self.waist)).max(1.0);
-        let middle = |a: Point, b: Point| [0, 1].map(|i| (a[i] + b[i]) / 2.0);
         // The head reaches from the neck about 0.65 of the torso up
         let up = minus(self.neck, self.waist).map(|n| n * 0.33);
         let face = match self.eyes.as_slice() {
@@ -322,6 +337,9 @@ impl Version {
     fn mask_size(&self) -> (u32, u32) {
         (self.info.size[0].div_ceil(PART), self.info.size[1].div_ceil(PART))
     }
+    pub fn was_set_up(&self) -> bool {
+        self.motion_file().exists()
+    }
     /// `None` if it was never set up.
     pub fn motion(&self) -> Result<Option<Motion>> {
         let path = self.motion_file();
@@ -367,11 +385,11 @@ impl Version {
 }
 
 impl Project {
-    /// Changes how a version moves. `hair` is a PNG with the painted hair in white.
-    pub fn save_motion(&self, key: &str, motion: Motion, hair: &[u8]) -> Result<()> {
+    /// Changes how a version moves. `hair` is the painted hair in white.
+    pub fn save_motion(&self, key: &str, motion: Motion, hair: &GrayImage) -> Result<()> {
         let v = self.version(key)?;
         let place = self.place_of(&v)?;
-        v.write_motion(motion, Some(&image::load_from_memory(hair)?.into_luma8()))?;
+        v.write_motion(motion, Some(hair))?;
         self.put_motion(&v)?;
         let mut w = self.load()?;
         // The cigarette and the smoke get scripts that follow the character
@@ -698,9 +716,7 @@ mod tests {
 
         // Only the hair at the left is painted
         let hair = GrayImage::from_fn(50, 100, |x, _| Luma([if x < 10 { 255 } else { 0 }]));
-        let mut png = std::io::Cursor::new(Vec::new());
-        hair.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        p.save_motion(&first.key, motion(), png.get_ref()).unwrap();
+        p.save_motion(&first.key, motion(), &hair).unwrap();
 
         let saved = first.motion().unwrap().unwrap();
         assert_eq!((saved.breathing.strength, saved.eyes[0].corners), (2.0, [[40.0, 30.0], [60.0, 30.0]]));
@@ -792,7 +808,7 @@ mod tests {
 
         // Off again: nothing is left in the wallpaper, but it can be turned on again
         p.remove(&red.key).unwrap();
-        p.save_motion(&first.key, Motion { on: false, ..after.clone() }, png.get_ref()).unwrap();
+        p.save_motion(&first.key, Motion { on: false, ..after.clone() }, &hair_before).unwrap();
         let mut w = p.load().unwrap();
         assert!(settings(&w).is_empty() && effect(&w, &first).is_none());
         assert_eq!(w.group_mut().unwrap()["angles"], before);

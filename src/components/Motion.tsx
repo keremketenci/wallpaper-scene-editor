@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye as EyeIcon, Pause, Play, Undo2 } from "lucide-react";
+import { Eye as EyeIcon, Pause, Play, Undo2, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
+import { finder } from "@/components/Finder";
 import { Message, type MessageContent } from "@/components/Message";
 import { ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
@@ -14,6 +15,7 @@ import {
   type Motion as Movement,
   type MotionPart,
   type Point,
+  type Unsure,
   type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
@@ -130,6 +132,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const { overview, revision, reload, guard } = useProject();
+  const canFind = finder.use().info?.ready === true;
   const [selected, setSelected] = useState<Selected | null>(null);
   /** What will be saved. Kept while the character stands still, so it can be turned on again. */
   const [wish, setMotion] = useState<Movement | null>(null);
@@ -294,13 +297,83 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const changeHair = (to: Partial<NonNullable<Movement["hair"]>>) =>
     motion?.hair && setMotion({ ...motion, hair: { ...motion.hair, ...to } });
 
-  /** For the first time: like another version of the same pose, or a guess. */
+  const unsureText = (unsure: Unsure[]) => unsure.map((part) => t(`motion.${part}`)).join(", ");
+
+  /** Looks for the body, the eyes and the hair on the picture. How strong and fast it moves stays. */
+  const find = async ({ item, painted, pixels }: Selected, old: Movement | null) => {
+    const { motion: found, unsure } = await backend.findMotion(item.key);
+    painted.load(await loadImage(pictureUrl(`found-hair/${item.key}`, ++pictures.current), true));
+    painted.redraw([]);
+    setLines([]);
+    const { sway, legs, breathing, steady, blink } = old ?? found;
+    const hair = found.hair && { ...found.hair, ...(old?.hair && { ...old.hair, top: found.hair.top }) };
+    const next = { ...found, sway, legs, breathing, steady, blink, hair };
+    setMotion(next);
+    setBounds(boundsOf(pixels, next));
+    setMessage({
+      kind: "info",
+      text: unsure.length ? t("motion.foundPart", { parts: unsureText(unsure) }) : t("motion.found"),
+    });
+    return next;
+  };
+  const findAgain = async () => {
+    if (!selected || !motion) return;
+    setBusy(true);
+    setMessage({ kind: "busy", text: t("motion.finding") });
+    try {
+      // Values that were never saved are only a first guess
+      const next = await find(selected, selected.saved && motion);
+      setShowing("points");
+      if (mode === "eyes") lookAt(mode, next);
+    } catch (e) {
+      fail(e);
+    }
+    setBusy(false);
+  };
+
+  const never = versions.filter((v) => !v.motion).length;
+  /** Everyone who was never set up. */
+  const findAll = async () => {
+    const ok = await confirm({
+      title: t("motion.allTitle", { count: never }),
+      text: t("motion.allText"),
+      action: t("motion.allAction"),
+    });
+    if (!ok) return;
+    setBusy(true);
+    const progress = (part: number) =>
+      setMessage({ kind: "busy", text: t("motion.allBusy", { percent: Math.floor(part * 100) }) });
+    progress(0);
+    try {
+      const done = await backend.findAllMotion(progress);
+      const labels = done
+        .filter((d) => d.unsure.length)
+        .map((d) => `${versions.find((v) => v.key === d.key)?.label}: ${unsureText(d.unsure)}`);
+      const text = t("motion.allDone", { count: done.length });
+      setMessage({ kind: "done", text: labels.length ? `${text}\n\n${t("motion.allUnsure")}\n${labels.join("\n")}` : text });
+    } catch (e) {
+      fail(e);
+    }
+    // Also after a problem: some may be done
+    await reload();
+    if (selected) await show(selected.item);
+    setBusy(false);
+  };
+
+  /** For the first time: like another version of the same pose, else it is looked for, or a guess. */
   const setUp = async () => {
     if (!selected) return;
     const { item, painted, pixels } = selected;
     setBusy(true);
+    setMessage(null);
     try {
       const other = await backend.poseMotion(item.key);
+      if (!other && canFind) {
+        setMessage({ kind: "busy", text: t("motion.finding") });
+        await find(selected, null);
+        setBusy(false);
+        return;
+      }
       if (other) {
         painted.load(await loadImage(pictureUrl(`pose-hair/${item.key}`, ++pictures.current), true));
         painted.redraw([]);
@@ -564,6 +637,17 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                 if (on) work("body");
               })}
               <p className="text-xs text-muted-foreground">{t(motion ? "motion.hint" : "motion.offHint")}</p>
+              {motion && canFind && (
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void findAgain()}>
+                  <WandSparkles /> {t("motion.find")}
+                </Button>
+              )}
+              {!motion && canFind && never > 0 && (
+                <Button variant="outline" size="sm" disabled={busy || changed} onClick={() => void findAll()}>
+                  <WandSparkles /> {t("motion.all", { count: never })}
+                </Button>
+              )}
+              <finder.Hint />
             </section>
           )}
           {motion && (

@@ -32,6 +32,9 @@ percent-encoding = "2"
 png = "0.18"
 rayon = "1"
 # Same TLS setup as the updater
+# Runs the small neural networks that find where a character moves
+rten = "0.28"
+rten-tensor = "0.28"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.11"

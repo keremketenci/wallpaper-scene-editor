@@ -5,7 +5,8 @@ import { AddPicture } from "@/components/AddPicture";
 import { AppUpdateBanner, AppUpdateProvider } from "@/components/AppUpdate";
 import { Characters } from "@/components/Characters";
 import { ConfirmProvider } from "@/components/Confirm";
-import { EnlargerProvider, useEnlarger, Welcome } from "@/components/Enlarger";
+import { enlarger, Welcome } from "@/components/Enlarger";
+import { finder } from "@/components/Finder";
 import { Motion } from "@/components/Motion";
 import { Photo } from "@/components/Photo";
 import { SettingsPanel } from "@/components/SettingsPanel";
@@ -19,11 +20,13 @@ export default function App() {
   return (
     <AppUpdateProvider>
       <ConfirmProvider>
-        <EnlargerProvider>
-          <ProjectProvider>
-            <Window />
-          </ProjectProvider>
-        </EnlargerProvider>
+        <enlarger.Provider>
+          <finder.Provider>
+            <ProjectProvider>
+              <Window />
+            </ProjectProvider>
+          </finder.Provider>
+        </enlarger.Provider>
       </ConfirmProvider>
     </AppUpdateProvider>
   );
@@ -32,10 +35,10 @@ export default function App() {
 function Window() {
   const { library, overview } = useProject();
   const { settings } = useSettings();
-  const enlarger = useEnlarger();
+  const { info, loading } = enlarger.use();
   if (overview) return <Editor key={overview.root} />;
-  if (enlarger.loading) return null;
-  if (enlarger.info && !enlarger.info.ready && !settings.enlargerSkipped) {
+  if (loading) return null;
+  if (info && !info.ready && !settings.enlargerSkipped) {
     return (
       <div className="flex h-dvh flex-col select-none">
         <Header>

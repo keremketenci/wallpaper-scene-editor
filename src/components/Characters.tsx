@@ -3,7 +3,7 @@ import { Cigarette, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BringBack } from "@/components/BringBack";
 import { useConfirm } from "@/components/Confirm";
-import { EnlargerHint } from "@/components/Enlarger";
+import { enlarger } from "@/components/Enlarger";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
@@ -405,7 +405,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
           </>
         )}
         <Message message={message} />
-        {needsEnlarger && <EnlargerHint />}
+        {needsEnlarger && <enlarger.Hint />}
         <div className="mt-auto grid gap-2">
           {selected && (
             <Button variant="outline" onClick={() => backend.showFolder(selected.item.key).catch(fail)}>

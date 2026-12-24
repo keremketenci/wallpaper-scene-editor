@@ -23,6 +23,8 @@ export interface Version {
   character: string;
   pose: string;
   version: string;
+  /** It moves or was set up to move. */
+  motion: boolean;
 }
 
 /** Something added to a character, in pixels of its finished picture, see items.rs. */
@@ -180,18 +182,24 @@ export interface Motion {
   blink: { speed: number; pause: number; lash: number };
 }
 
-/** Real-ESRGAN, which enlarges the pictures. */
-export interface EnlargerInfo {
+/** What the program is not sure about, so the user should have a look. */
+export type Unsure = "body" | "eyes" | "hair";
+
+/** Something that is downloaded with a button. */
+export interface DownloadInfo {
   ready: boolean;
-  page: string;
+  pages: string[];
   folder: string;
   size: number;
 }
 
 export const backend = {
-  enlargerInfo: () => invoke<EnlargerInfo>("enlarger_info"),
+  enlargerInfo: () => invoke<DownloadInfo>("enlarger_info"),
   installEnlarger: (onProgress: (part: number) => void) =>
     invoke<void>("install_enlarger", { progress: new Channel(onProgress) }),
+  finderInfo: () => invoke<DownloadInfo>("finder_info"),
+  installFinder: (onProgress: (part: number) => void) =>
+    invoke<void>("install_finder", { progress: new Channel(onProgress) }),
   openLibrary: (folder: string | null, chosen: boolean) =>
     invoke<{ library: string; project: string | null } | null>("open_library", { folder, chosen }),
   wallpapers: () => invoke<Wallpaper[]>("wallpapers"),
@@ -219,6 +227,11 @@ export const backend = {
   motion: (key: string) => invoke<Motion | null>("motion", { key }),
   /** From another version of the same pose, null if there is none that moves. */
   poseMotion: (key: string) => invoke<Motion | null>("pose_motion", { key }),
+  /** Looks for it on the picture. The hair is the picture `found-hair/<key>`. */
+  findMotion: (key: string) => invoke<{ motion: Motion; unsure: Unsure[] }>("find_motion", { key }),
+  /** Makes all move that were never set up. */
+  findAllMotion: (onProgress: (part: number) => void) =>
+    invoke<{ key: string; unsure: Unsure[] }[]>("find_all_motion", { progress: new Channel(onProgress) }),
   /** `hair` is a PNG, white where hair was painted. */
   saveMotion: (key: string, motion: Motion, hair: number[]) =>
     invoke<void>("save_motion", { key, motion, hair }),
@@ -237,7 +250,7 @@ export const backend = {
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
+ * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);

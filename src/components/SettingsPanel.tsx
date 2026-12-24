@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Loader2, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAppUpdate } from "@/components/AppUpdate";
-import { EnlargerSettings } from "@/components/Enlarger";
+import { enlarger } from "@/components/Enlarger";
+import { finder } from "@/components/Finder";
 import { Button } from "@/shadcn/ui/button";
 import {
   Sheet,
@@ -78,7 +79,8 @@ export function SettingsPanel() {
             </section>
 
             <ProjectFolder />
-            <EnlargerSettings />
+            <enlarger.Section />
+            <finder.Section />
             <UpdateSettings />
           </div>
         </SheetContent>
