@@ -1,0 +1,17 @@
+{
+	"version" : 1,
+	"replacementkey" : "heart",
+	"name" : "Heart",
+	"description" : "",
+	"group" : "enhance",
+	"passes" : [
+		{
+			"material" : "materials/effects/heart.json"
+		}
+	],
+	"dependencies" : [
+		"materials/effects/heart.json",
+		"shaders/effects/heart.frag",
+		"shaders/effects/heart.vert"
+	]
+}

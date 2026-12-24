@@ -1,0 +1,11 @@
+{
+	"passes" : [
+		{
+			"shader" : "effects/mouse_trail",
+			"blending" : "normal",
+			"cullmode" : "nocull",
+			"depthtest" : "disabled",
+			"depthwrite" : "disabled"
+		}
+	]
+}

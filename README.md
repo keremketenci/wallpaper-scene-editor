@@ -64,6 +64,7 @@ It needs a graphics card with Vulkan. You can skip it: pictures can still be add
 The program starts with a list of the wallpapers in the folder. Click one to edit it, and **My wallpapers** at the top left to go back.
 
 **New wallpaper** makes another one, starting with:
+- **Character Stage**: a clock, a media display, a heart that beats with the bass, audio bars and a mouse trail, all with their own settings in Wallpaper Engine. You only add your character.
 - **Nothing**: only a background color, which can be changed in Wallpaper Engine.
 - **Another wallpaper without its characters**: everything else is copied, for example the clock, the media display and the settings. If it is based on somebody else's work, ask them before you publish the copy.
 
@@ -161,7 +162,7 @@ cargo clippy --all-targets
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
 | `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
-| `src-tauri/src/templates/` | Scene and settings of an empty wallpaper |
+| `src-tauri/src/templates.rs`, `templates/` | What a new wallpaper can start with: `empty` and `character-stage` |
 | `src-tauri/src/commands.rs` | What the window can ask for, and the pictures shown in it |
 | `src-tauri/src/scripts/` | Scripts that are written into the wallpaper (position, size, smoke, cigarette) |
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
@@ -180,6 +181,7 @@ cargo clippy --all-targets
 - Real-ESRGAN is downloaded in one fixed version, checked with SHA-256. Its last Windows build is from April 2022. For a newer one change `URL`, `SIZE` and `SHA256` in `enlarger.rs`; the program then offers the download again.
 - Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
 - Items are drawn twice as well: in the window (`drawItems` in `items.ts`) and in photos and small pictures (`draw` in `items.rs`). In the wallpaper they are layers of their own. For another item, add its picture to `items/`, to `sprite` in `items.rs` and to `SPRITES` in `items.ts`, and its texts.
+- `templates/character-stage` is a Scene project without characters, preview and Workshop data. A new file in it also has to be added to `FILES` in `templates.rs`, a test checks that.
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So **Cigarette** comes after everything that belongs to **Character**.

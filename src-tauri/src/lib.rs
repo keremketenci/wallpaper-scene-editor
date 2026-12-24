@@ -9,6 +9,7 @@ mod portable;
 mod portable_update;
 pub mod problem;
 pub mod project;
+pub mod templates;
 mod update;
 
 use tauri::utils::config::AppDirectoriesOverride;

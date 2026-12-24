@@ -2,6 +2,7 @@
 //! WALLPAPER_PROJECT is the folder of the wallpaper project.
 //!
 //! cargo run --example cli -- new <title>               a wallpaper next to this one: everything but its characters
+//! cargo run --example cli -- stage <title>             the same with the template Character Stage
 //! cargo run --example cli -- refresh <key>...          the pictures changed: update the wallpaper
 //! cargo run --example cli -- cigarette <key> <x> <y> <length> <angle>
 //!                                                      where its cigarette is, in pixels of its picture
@@ -15,6 +16,7 @@ use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
 use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
 use wallpaper_scene_editor_lib::project::{self, NewVersion, Place, Project};
+use wallpaper_scene_editor_lib::templates::Start;
 use image::DynamicImage;
 use serde::Deserialize;
 
@@ -77,7 +79,11 @@ fn main() -> Any<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["new", title] => {
             let all = p.root.parent().ok_or("the wallpaper has no folder above it")?;
-            println!("created {}", library::create(all, title, Some(&p))?);
+            println!("created {}", library::create(all, title, Start::Copy(&p))?);
+        }
+        ["stage", title] => {
+            let all = p.root.parent().ok_or("the wallpaper has no folder above it")?;
+            println!("created {}", library::create(all, title, Start::CharacterStage)?);
         }
         ["refresh", keys @ ..] if !keys.is_empty() => {
             for key in keys {

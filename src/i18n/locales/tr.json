@@ -62,6 +62,8 @@
     "newText": "Kendi klasöründe oluşturulur ve Wallpaper Engine'de Yüklü bölümünde de görünür.",
     "name": "Ad",
     "start": "Başlangıç",
+    "fromStage": "Character Stage: saat, müzik, kalp ve ses barları",
+    "fromStageHint": "Her şey hazır gelir ve Wallpaper Engine'de değiştirilebilir. Yalnızca kendi karakterini eklersin.",
     "fromNothing": "Boş, yalnızca arka plan rengi",
     "fromNothingHint": "Karakterleri sonra eklersin.",
     "copyOf": "\"{{name}}\", karakterleri olmadan",

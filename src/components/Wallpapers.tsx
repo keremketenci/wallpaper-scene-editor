@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FolderOpen, ImageOff, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Message, type MessageContent } from "@/components/Message";
-import { backend, pictureUrl, problemText, type Wallpaper } from "@/lib/backend";
+import { backend, pictureUrl, problemText, type StartWith, type Wallpaper } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
 import { useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
@@ -88,7 +88,14 @@ export function Wallpapers() {
   );
 }
 
-const EMPTY = "";
+const STAGE = "stage";
+const EMPTY = "empty";
+const COPY = "copy:";
+
+function startWith(choice: string): StartWith {
+  if (choice.startsWith(COPY)) return { copy: choice.slice(COPY.length) };
+  return choice === STAGE ? "characterStage" : "empty";
+}
 
 interface NewWallpaperProps {
   open: boolean;
@@ -101,19 +108,22 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
   const { t } = useTranslation();
   const { wallpapers, openWallpaper, refresh } = useProject();
   const [title, setTitle] = useState("");
-  const [from, setFrom] = useState(EMPTY);
+  const [choice, setChoice] = useState(STAGE);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
   const start = (value: string | null) => {
-    const source = wallpapers.find((w) => w.name === value);
-    return source ? t("wallpapers.copyOf", { name: source.title }) : t("wallpapers.fromNothing");
+    const source = wallpapers.find((w) => COPY + w.name === value);
+    if (source) return t("wallpapers.copyOf", { name: source.title });
+    return t(value === STAGE ? "wallpapers.fromStage" : "wallpapers.fromNothing");
   };
+
+  const hint = choice === STAGE ? "fromStageHint" : choice === EMPTY ? "fromNothingHint" : "copyHint";
 
   const create = async () => {
     setBusy(true);
     setMessage(null);
     try {
-      const name = await backend.createWallpaper(title, from || null);
+      const name = await backend.createWallpaper(title, startWith(choice));
       setTitle("");
       onOpenChange(false);
       try {
@@ -154,21 +164,19 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
           </label>
           <div className="space-y-2">
             <h3 className="text-sm font-medium">{t("wallpapers.start")}</h3>
-            <Select value={from} disabled={busy} onValueChange={(next) => setFrom(next ?? EMPTY)}>
+            <Select value={choice} disabled={busy} onValueChange={(next) => setChoice(next ?? STAGE)}>
               <SelectTrigger className="w-full" aria-label={t("wallpapers.start")}>
                 <SelectValue className="truncate">{start}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {[EMPTY, ...wallpapers.map((w) => w.name)].map((name) => (
-                  <SelectItem key={name} value={name}>
-                    {start(name)}
+                {[STAGE, EMPTY, ...wallpapers.map((w) => COPY + w.name)].map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {start(value)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">
-              {t(from ? "wallpapers.copyHint" : "wallpapers.fromNothingHint")}
-            </p>
+            <p className="text-xs text-muted-foreground">{t(`wallpapers.${hint}`)}</p>
           </div>
           <Message message={message} />
           <Button type="submit" size="lg" className="w-full" disabled={busy || !title.trim()}>

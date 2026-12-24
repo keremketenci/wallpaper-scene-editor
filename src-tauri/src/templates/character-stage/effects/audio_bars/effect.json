@@ -1,0 +1,17 @@
+{
+	"version" : 1,
+	"replacementkey" : "audio_bars",
+	"name" : "Audio bars",
+	"description" : "",
+	"group" : "enhance",
+	"passes" : [
+		{
+			"material" : "materials/effects/audio_bars.json"
+		}
+	],
+	"dependencies" : [
+		"materials/effects/audio_bars.json",
+		"shaders/effects/audio_bars.frag",
+		"shaders/effects/audio_bars.vert"
+	]
+}

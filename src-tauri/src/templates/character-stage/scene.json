@@ -1,0 +1,540 @@
+{
+	"camera" : {
+		"center" : "0 0 -1",
+		"eye" : "0 0 0",
+		"up" : "0 1 0"
+	},
+	"general" : {
+		"ambientcolor" : "0.3 0.3 0.3",
+		"bloom" : false,
+		"bloomhdrfeather" : 0.1,
+		"bloomhdriterations" : 8,
+		"bloomhdrscatter" : 1.619,
+		"bloomhdrstrength" : 2.0,
+		"bloomhdrthreshold" : 1.0,
+		"bloomstrength" : 2.0,
+		"bloomthreshold" : 0.64999998,
+		"bloomtint" : "1 1 1",
+		"camerafade" : true,
+		"cameraparallax" : false,
+		"cameraparallaxamount" : 0.5,
+		"cameraparallaxdelay" : 0.1,
+		"cameraparallaxmouseinfluence" : 0.5,
+		"camerapreview" : true,
+		"camerashake" : false,
+		"camerashakeamplitude" : 0.5,
+		"camerashakeroughness" : 1.0,
+		"camerashakespeed" : 3.0,
+		"clearcolor" : {
+			"user" : "backgroundcolor",
+			"value" : "0 0 0"
+		},
+		"clearenabled" : true,
+		"farz" : 10000.0,
+		"fov" : 50.0,
+		"gravitydirection" : "0 -1 0",
+		"gravitystrength" : 1.0,
+		"hdr" : false,
+		"nearz" : 0.0099999998,
+		"orthogonalprojection" : {
+			"height" : 1080,
+			"width" : 1920
+		},
+		"perspectiveoverridefov" : 90.0,
+		"skylightcolor" : "0.3 0.3 0.3",
+		"winddirection" : "0.707 0.707 0",
+		"windenabled" : false,
+		"windstrength" : 1.0,
+		"zoom" : 1.0
+	},
+	"objects" : [
+		{
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"id" : 317,
+			"name" : "Characters",
+			"origin" : {
+				"script" : "'use strict';\n// \"Position X\", \"Position Y\" and \"Size\" of each \"Character\" value. Written by Wallpaper Scene Editor.\n// All characters are below this layer. The top middle of the picture stays where it is when the\n// size changes, so a smaller character shows its feet.\n// Top middle, width and height of each picture at size 1\nconst TOP = {};\nconst SCREEN = { x: 1920, y: 1080 };\n// What stays on the screen at the ends of the sliders\nconst LEFT_OVER = 140;\n// 0 is the place set in the program, -100 and 100 are the ends. Every part of the slider does something.\nfunction part(slider, down, up) {\n\tconst n = Math.max(-100, Math.min(100, slider || 0)) / 100;\n\treturn n * (n < 0 ? Math.max(down, 100) : Math.max(up, 100));\n}\nexport function update(value) {\n\tconst settings = engine.userProperties;\n\tconst id = settings.character;\n\tconst place = TOP[id];\n\tvalue.x = value.y = 0;\n\tif (!place) return value;\n\tconst size = settings['charactersize' + id] > 0 ? settings['charactersize' + id] : 1;\n\tconst [x, top, width, height] = [place[0], place[1], place[2] * size, place[3] * size];\n\t// From only the right edge on the screen to only the left edge\n\tconst moveX = part(settings['characterposx' + id], x + width / 2 - LEFT_OVER, SCREEN.x - LEFT_OVER - x + width / 2);\n\t// From only the top on the screen to the feet in the middle of it, or the whole character at the top\n\tconst feet = Math.max(SCREEN.y / 2, SCREEN.y - height);\n\tconst moveY = part(settings['characterposy' + id], top - LEFT_OVER, feet - (top - height));\n\tvalue.x = x * (1 - size) + moveX;\n\tvalue.y = top * (1 - size) + moveY;\n\treturn value;\n}\n",
+				"value" : "0 0 0"
+			},
+			"parallaxDepth" : "1 1",
+			"scale" : {
+				"script" : "'use strict';\n// \"Size\" of each \"Character\" value. Written by Wallpaper Scene Editor.\nexport function update(value) {\n\tconst settings = engine.userProperties;\n\tconst size = settings['charactersize' + settings.character];\n\tvalue.x = value.y = value.z = size > 0 ? size : 1;\n\treturn value;\n}\n",
+				"value" : "1 1 1"
+			},
+			"solid" : true
+		},
+		{
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"effects" : [
+				{
+					"file" : "effects/audio_bars/effect.json",
+					"id" : 340,
+					"name" : "",
+					"passes" : [
+						{
+							"constantshadervalues" : {
+								"color" : {
+									"user" : "audiobarcolor",
+									"value" : "0.42745 0.00000 0.27059"
+								},
+								"count" : {
+									"user" : "audiobarcount",
+									"value" : 95
+								},
+								"spacing" : {
+									"user" : "audiobarspacing",
+									"value" : 0.3
+								},
+								"stretch" : 1.0
+							},
+							"id" : 360
+						}
+					],
+					"visible" : true
+				}
+			],
+			"id" : 300,
+			"image" : "models/util/solidlayer.json",
+			"name" : "Audio Bars",
+			"origin" : {
+				"script" : "'use strict';\n// Puts the audio bars at one side of the screen. They are drawn by the effect \"audio_bars\", which\n// always lets them grow to the left; the layer is turned for the other sides.\nconst RIGHT = 0, LEFT = 1, TOP = 2, BOTTOM = 3;\n// Size of the layer: the longest bar, and the height it was made for\nconst REACH = 440, HEIGHT = 1080;\n// \"Layer\" setting: in front of the character or behind. Moves the layers of all parts to the right\n// place, from back to front in this order.\nconst BEHIND = '2';\nconst PARTS = [\n\t['audiobarlayer', ['Audio Bars']],\n\t['heartlayer', ['Heart']],\n\t['datetimelayer', ['Date/Time', 'Clock Line 1', 'Clock Line 2', 'Clock Line 3', 'Clock Colon 1', 'Clock Colon 2']],\n\t['mediadisplaylayer', ['Media Display', 'Media Title', 'Media Artist', 'Media Elapsed', 'Media Total']],\n];\n\nfunction arrangeLayers() {\n\tconst at = (layer) => thisScene.getLayerIndex(layer);\n\tconst pictures = thisScene.getLayer('Characters').getChildren().filter((l) => l.name !== 'Cigarette Smoke');\n\tif (!pictures.length) return;\n\tpictures.sort((a, b) => at(a) - at(b));\n\tconst first = pictures[0];\n\tlet front = pictures[pictures.length - 1];\n\tfor (const [setting, names] of PARTS) {\n\t\tconst behind = String(engine.userProperties[setting]) === BEHIND;\n\t\tfor (const name of names) {\n\t\t\tconst layer = thisScene.getLayer(name);\n\t\t\tif (!layer) continue;\n\t\t\t// Taking it out moves everything after it one place down\n\t\t\tconst from = at(layer), next = at(behind ? first : front) + (behind ? 0 : 1);\n\t\t\tconst to = from < next ? next - 1 : next;\n\t\t\tif (from !== to) thisScene.sortLayer(layer, to);\n\t\t\tif (!behind) front = layer;\n\t\t}\n\t}\n}\nlet side = RIGHT;\n\nexport function applyUserProperties(changed) {\n\tif (changed.hasOwnProperty('audiobarlayer')) arrangeLayers();\n\tif (changed.hasOwnProperty('audiobarside')) side = Number(changed.audiobarside) || RIGHT;\n}\n\nexport function update(value) {\n\tconst screen = engine.canvasSize;\n\tconst upright = side === RIGHT || side === LEFT;\n\tconst stretch = (upright ? screen.y : screen.x) / HEIGHT;\n\tthisLayer.getEffect(0).getMaterial(0).stretch = stretch;\n\t// Mirrored, so that the left channel is at the top or on the left everywhere\n\tthisLayer.angles = new Vec3(0, 0, upright ? 0 : side === TOP ? 90 : -90);\n\tthisLayer.scale = new Vec3(side === LEFT ? -1 : 1, side === BOTTOM ? -stretch : stretch, 1);\n\tvalue.x = side === RIGHT ? screen.x - REACH / 2 : side === LEFT ? REACH / 2 : screen.x / 2;\n\tvalue.y = side === TOP ? screen.y - REACH / 2 : side === BOTTOM ? REACH / 2 : screen.y / 2;\n\treturn value;\n}\n",
+				"value" : "1700 540 0"
+			},
+			"parallaxDepth" : "0 0",
+			"scale" : "1 1 1",
+			"size" : "440 1080",
+			"visible" : {
+				"user" : "audiobars",
+				"value" : true
+			}
+		},
+		{
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"effects" : [
+				{
+					"file" : "effects/heart/effect.json",
+					"id" : 341,
+					"name" : "",
+					"passes" : [
+						{
+							"constantshadervalues" : {
+								"beat" : 0,
+								"color" : {
+									"user" : "heartcolor",
+									"value" : "0.92941 0.16078 0.32941"
+								},
+								"soft" : 0.012
+							},
+							"id" : 361
+						}
+					],
+					"visible" : true
+				}
+			],
+			"id" : 301,
+			"image" : "models/util/solidlayer.json",
+			"name" : "Heart",
+			"origin" : {
+				"script" : "'use strict';\n// Heart that beats with the bass. The shape is drawn by the effect \"heart\".\nconst PRIORITY = 1;\nconst LOCK = 'lockheart';\nconst STORE = 'heartPosition';\n// Pixels of the layer. More than it shows at size 1, so that a large heart stays sharp\nconst LAYER = 1200;\nconst audio = engine.registerAudioBuffers(engine.AUDIO_RESOLUTION_32);\n// Dragging with the left mouse button. If several parts are under the cursor, only the one with\n// the highest PRIORITY moves. Needs: PRIORITY, LOCK, inside(point), moveBy(dx, dy), dropped().\nlet locked = false;\nlet last = null;\n\nexport function cursorDown(event) {\n\tconst p = event.worldPosition;\n\tif (locked || !inside(p)) return;\n\tconst other = shared.drag;\n\tif (other && Date.now() - other.time < 100 && other.priority > PRIORITY) return;\n\tshared.drag = { priority: PRIORITY, time: Date.now() };\n\tlast = { x: p.x, y: p.y };\n}\n\nexport function cursorMove(event) {\n\tif (!last) return;\n\tif (locked || shared.drag.priority !== PRIORITY) {\n\t\tlast = null;\n\t\treturn;\n\t}\n\tconst p = event.worldPosition;\n\tmoveBy(p.x - last.x, p.y - last.y);\n\tlast = { x: p.x, y: p.y };\n}\n\nexport function cursorUp() {\n\tif (last) dropped();\n\tlast = null;\n}\n// \"Layer\" setting: in front of the character or behind. Moves the layers of all parts to the right\n// place, from back to front in this order.\nconst BEHIND = '2';\nconst PARTS = [\n\t['audiobarlayer', ['Audio Bars']],\n\t['heartlayer', ['Heart']],\n\t['datetimelayer', ['Date/Time', 'Clock Line 1', 'Clock Line 2', 'Clock Line 3', 'Clock Colon 1', 'Clock Colon 2']],\n\t['mediadisplaylayer', ['Media Display', 'Media Title', 'Media Artist', 'Media Elapsed', 'Media Total']],\n];\n\nfunction arrangeLayers() {\n\tconst at = (layer) => thisScene.getLayerIndex(layer);\n\tconst pictures = thisScene.getLayer('Characters').getChildren().filter((l) => l.name !== 'Cigarette Smoke');\n\tif (!pictures.length) return;\n\tpictures.sort((a, b) => at(a) - at(b));\n\tconst first = pictures[0];\n\tlet front = pictures[pictures.length - 1];\n\tfor (const [setting, names] of PARTS) {\n\t\tconst behind = String(engine.userProperties[setting]) === BEHIND;\n\t\tfor (const name of names) {\n\t\t\tconst layer = thisScene.getLayer(name);\n\t\t\tif (!layer) continue;\n\t\t\t// Taking it out moves everything after it one place down\n\t\t\tconst from = at(layer), next = at(behind ? first : front) + (behind ? 0 : 1);\n\t\t\tconst to = from < next ? next - 1 : next;\n\t\t\tif (from !== to) thisScene.sortLayer(layer, to);\n\t\t\tif (!behind) front = layer;\n\t\t}\n\t}\n}\n\nlet size = 1, position, material;\nlet loudest = 0.2, average = 0, beat = 0;\n\nfunction inside(p) {\n\treturn Math.hypot(p.x - position.x, p.y - position.y) < 125 * size;\n}\n\nfunction moveBy(dx, dy) {\n\tconst area = engine.canvasSize;\n\tposition = {\n\t\tx: Math.min(Math.max(position.x + dx, 0), area.x),\n\t\ty: Math.min(Math.max(position.y + dy, 0), area.y),\n\t};\n}\n\nfunction dropped() {\n\tlocalStorage.set(STORE, position);\n}\n\nexport function init(value) {\n\tmaterial = thisLayer.getEffect(0).getMaterial(0);\n\tconst stored = localStorage.get(STORE);\n\tposition = stored && isFinite(stored.x) && isFinite(stored.y) ? stored : { x: value.x, y: value.y };\n\treturn value;\n}\n\nexport function applyUserProperties(changed) {\n\tif (changed.hasOwnProperty('heartlayer')) arrangeLayers();\n\tif (changed.hasOwnProperty(LOCK)) locked = changed[LOCK];\n\tif (changed.hasOwnProperty('heartsize')) size = Number(changed.heartsize) || 1;\n}\n\nexport function update() {\n\tconst dt = Math.min(engine.frametime, 0.1);\n\tconst bass = (audio.average[0] + audio.average[1] + audio.average[2]) / 3;\n\t// Works the same for quiet and loud music: measured against the loudest of the last seconds\n\tloudest = Math.max(bass, loudest - loudest * 0.15 * dt, 0.03);\n\taverage += (bass - average) * (1 - Math.exp(-3 * dt));\n\tconst hit = Math.min(1, Math.max(0, (bass - average * 0.75) / loudest) * 1.4);\n\t// Fast up, slow down\n\tbeat += (hit - beat) * (1 - Math.exp(-(hit > beat ? 32 : 7) * dt));\n\tmaterial.beat = beat;\n\tconst s = 300 / LAYER * size * (1 + 0.16 * beat);\n\t// Edge as wide as one pixel of the screen: the shader counts 4.2 for the whole layer\n\tconst pixels = LAYER * s * engine.screenResolution.x / engine.canvasSize.x;\n\tmaterial.soft = 4.2 * Math.max(1.3 / pixels, 1.2 / LAYER);\n\tthisLayer.scale = new Vec3(s, s, 1);\n\treturn new Vec3(position.x, position.y, 0);\n}\n",
+				"value" : "370 490 0"
+			},
+			"parallaxDepth" : "0 0",
+			"scale" : "0.25 0.25 1",
+			"size" : "1200 1200",
+			"visible" : {
+				"user" : "audioresponsiveheart",
+				"value" : true
+			}
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"id" : 302,
+			"image" : "models/util/solidlayer.json",
+			"name" : "Date/Time",
+			"origin" : {
+				"script" : "'use strict';\n// Date and time. This one script controls the text layers below this layer.\nconst PRIORITY = 2;\nconst LOCK = 'lockdatetime';\nconst STORE = 'clockPosition';\nconst CLASSIC = 1, MINIMAL = 2, DIGITAL = 3;\nconst SEGOE = 'systemfont_segoe', SEGMENTS = 'fonts/Segment7Standard.otf', MONO = 'fonts/RobotoMono-Regular.ttf';\n// Dragging with the left mouse button. If several parts are under the cursor, only the one with\n// the highest PRIORITY moves. Needs: PRIORITY, LOCK, inside(point), moveBy(dx, dy), dropped().\nlet locked = false;\nlet last = null;\n\nexport function cursorDown(event) {\n\tconst p = event.worldPosition;\n\tif (locked || !inside(p)) return;\n\tconst other = shared.drag;\n\tif (other && Date.now() - other.time < 100 && other.priority > PRIORITY) return;\n\tshared.drag = { priority: PRIORITY, time: Date.now() };\n\tlast = { x: p.x, y: p.y };\n}\n\nexport function cursorMove(event) {\n\tif (!last) return;\n\tif (locked || shared.drag.priority !== PRIORITY) {\n\t\tlast = null;\n\t\treturn;\n\t}\n\tconst p = event.worldPosition;\n\tmoveBy(p.x - last.x, p.y - last.y);\n\tlast = { x: p.x, y: p.y };\n}\n\nexport function cursorUp() {\n\tif (last) dropped();\n\tlast = null;\n}\n// \"Layer\" setting: in front of the character or behind. Moves the layers of all parts to the right\n// place, from back to front in this order.\nconst BEHIND = '2';\nconst PARTS = [\n\t['audiobarlayer', ['Audio Bars']],\n\t['heartlayer', ['Heart']],\n\t['datetimelayer', ['Date/Time', 'Clock Line 1', 'Clock Line 2', 'Clock Line 3', 'Clock Colon 1', 'Clock Colon 2']],\n\t['mediadisplaylayer', ['Media Display', 'Media Title', 'Media Artist', 'Media Elapsed', 'Media Total']],\n];\n\nfunction arrangeLayers() {\n\tconst at = (layer) => thisScene.getLayerIndex(layer);\n\tconst pictures = thisScene.getLayer('Characters').getChildren().filter((l) => l.name !== 'Cigarette Smoke');\n\tif (!pictures.length) return;\n\tpictures.sort((a, b) => at(a) - at(b));\n\tconst first = pictures[0];\n\tlet front = pictures[pictures.length - 1];\n\tfor (const [setting, names] of PARTS) {\n\t\tconst behind = String(engine.userProperties[setting]) === BEHIND;\n\t\tfor (const name of names) {\n\t\t\tconst layer = thisScene.getLayer(name);\n\t\t\tif (!layer) continue;\n\t\t\t// Taking it out moves everything after it one place down\n\t\t\tconst from = at(layer), next = at(behind ? first : front) + (behind ? 0 : 1);\n\t\t\tconst to = from < next ? next - 1 : next;\n\t\t\tif (from !== to) thisScene.sortLayer(layer, to);\n\t\t\tif (!behind) front = layer;\n\t\t}\n\t}\n}\n\nconst NAMES = {\n\ten: [['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],\n\t\t['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']],\n\ttr: [['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'],\n\t\t['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']],\n\tde: [['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],\n\t\t['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']],\n\tes: [['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'],\n\t\t['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']],\n\tfr: [['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],\n\t\t['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']],\n};\n// Font, size, letter spacing, height and opacity of the lines in every look\nconst LINES = {\n\t[CLASSIC]: [[SEGOE, 25, 34, 62, 1], [SEGOE, 9.5, 12, -28, 0.8], [SEGOE, 9.5, 12, -84, 0.8]],\n\t[MINIMAL]: [[SEGOE, 42, 0, 40, 1], [SEGOE, 10.5, 2, -92, 0.75], [SEGOE, 9, 0, 0, 0]],\n\t[DIGITAL]: [[SEGMENTS, 38, 6, 34, 1], [MONO, 10, 4, -82, 0.75], [SEGMENTS, 38, 6, 34, 0.07]],\n};\n\nlet style = CLASSIC, size = 1, language = 'en', full = true, seconds = false;\nlet lines, colons, position, opacity = 0;\n\nfunction inside(p) {\n\tconst s = 0.5 * size;\n\tlet w = 200;\n\tfor (const line of lines) if (line.alpha > 0.1) w = Math.max(w, line.size.x);\n\treturn Math.abs(p.x - position.x) <= w / 2 * s && Math.abs(p.y - position.y) <= 130 * s;\n}\n\nfunction moveBy(dx, dy) {\n\tconst area = engine.canvasSize;\n\tposition = {\n\t\tx: Math.min(Math.max(position.x + dx, 0), area.x),\n\t\ty: Math.min(Math.max(position.y + dy, 0), area.y),\n\t};\n}\n\nfunction dropped() {\n\tlocalStorage.set(STORE, position);\n}\n\nfunction upper(text) {\n\treturn (language === 'tr' ? text.replace(/i/g, 'İ') : text).toUpperCase();\n}\n\nfunction two(n) {\n\treturn ('0' + n).slice(-2);\n}\n\nfunction texts() {\n\tconst d = new Date(), h = d.getHours();\n\tconst day = NAMES[language][0][d.getDay()], month = NAMES[language][1][d.getMonth()];\n\tconst hour = full ? two(h) : String(h % 12 || 12);\n\tconst time = hour + ':' + two(d.getMinutes()) + (seconds ? ':' + two(d.getSeconds()) : '');\n\tconst half = full ? '' : h < 12 ? ' AM' : ' PM';\n\tif (style === MINIMAL) return [time + half, day + ', ' + d.getDate() + ' ' + month, ''];\n\tif (style === DIGITAL) {\n\t\tconst date = two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear();\n\t\t// The third line are the unlit segments behind the time\n\t\t// The font has no colon, so there are gaps for separate ones\n\t\tconst gaps = time.replace(/:/g, ' ');\n\t\treturn [gaps, upper(day) + '  ' + date + half, gaps.replace(/\\d/g, '8')];\n\t}\n\treturn [upper(day), d.getDate() + ' ' + upper(month) + ' ' + d.getFullYear(), '–  ' + time + half + '  –'];\n}\n\nfunction setStyle() {\n\tlines.forEach((line, i) => {\n\t\tconst [font, points, spacing, y] = LINES[style][i];\n\t\tline.font = font;\n\t\tline.pointsize = points;\n\t\tline.spacing = new Vec2(spacing, 0);\n\t\tline.origin = new Vec3(0, y, 0);\n\t});\n\topacity = 0;\n}\n\nexport function init(value) {\n\tlines = [1, 2, 3].map((n) => thisScene.getLayer('Clock Line ' + n));\n\tcolons = [1, 2].map((n) => thisScene.getLayer('Clock Colon ' + n));\n\tconst stored = localStorage.get(STORE);\n\tposition = stored && isFinite(stored.x) && isFinite(stored.y) ? stored : { x: value.x, y: value.y };\n\tsetStyle();\n\treturn value;\n}\n\nexport function applyUserProperties(changed) {\n\tif (changed.hasOwnProperty('datetimelayer')) arrangeLayers();\n\tconst has = (key) => changed.hasOwnProperty(key);\n\tif (has(LOCK)) locked = changed[LOCK];\n\tif (has('datetimesize')) size = Number(changed.datetimesize) || 1;\n\tif (has('datetimelanguage')) language = NAMES[changed.datetimelanguage] ? changed.datetimelanguage : 'en';\n\tif (has('datetime24h')) full = changed.datetime24h;\n\tif (has('datetimeseconds')) seconds = changed.datetimeseconds;\n\tif (has('datetimecolor') && lines) for (const line of lines.concat(colons)) line.color = new Vec3(changed.datetimecolor);\n\tif (has('datetimestyle')) {\n\t\tstyle = LINES[changed.datetimestyle] ? Number(changed.datetimestyle) : CLASSIC;\n\t\tif (lines) setStyle();\n\t}\n}\n\nexport function update() {\n\topacity += (1 - opacity) * (1 - Math.exp(-4 * Math.min(engine.frametime, 0.1)));\n\ttexts().forEach((text, i) => {\n\t\tif (lines[i].text !== text) lines[i].text = text;\n\t\tlines[i].alpha = opacity * LINES[style][i][4];\n\t});\n\tconst gaps = style === DIGITAL ? lines[0].text : '';\n\tlet from = 0;\n\tfor (const colon of colons) {\n\t\tconst at = gaps.indexOf(' ', from);\n\t\tcolon.alpha = at < 0 ? 0 : opacity;\n\t\t// All characters of the font have the same width\n\t\tif (at >= 0) colon.origin = new Vec3((at - (gaps.length - 1) / 2) * lines[0].size.x / gaps.length, 38, 0);\n\t\tfrom = at < 0 ? gaps.length : at + 1;\n\t}\n\tthisLayer.scale = new Vec3(0.5 * size, 0.5 * size, 1);\n\treturn new Vec3(position.x, position.y, 0);\n}\n",
+				"value" : "370 700 0"
+			},
+			"parallaxDepth" : "0 0",
+			"scale" : "0.5 0.5 1",
+			"size" : "1100 300",
+			"visible" : {
+				"user" : "datetime",
+				"value" : true
+			}
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"color" : {
+				"user" : "datetimecolor",
+				"value" : "1 1 1"
+			},
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 303,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Clock Line 1",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 302,
+			"pointsize" : 10.0,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"color" : {
+				"user" : "datetimecolor",
+				"value" : "1 1 1"
+			},
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 304,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Clock Line 2",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 302,
+			"pointsize" : 10.0,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"color" : {
+				"user" : "datetimecolor",
+				"value" : "1 1 1"
+			},
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 305,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Clock Line 3",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 302,
+			"pointsize" : 10.0,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"color" : {
+				"user" : "datetimecolor",
+				"value" : "1 1 1"
+			},
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 308,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Clock Colon 1",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 302,
+			"pointsize" : 30.0,
+			"scale" : "1 1 1",
+			"size" : "21 166",
+			"spacing" : "0 0",
+			"text" : ":",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"color" : {
+				"user" : "datetimecolor",
+				"value" : "1 1 1"
+			},
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 309,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Clock Colon 2",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 302,
+			"pointsize" : 30.0,
+			"scale" : "1 1 1",
+			"size" : "21 166",
+			"spacing" : "0 0",
+			"text" : ":",
+			"verticalalign" : "center"
+		},
+		{
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"effects" : [
+				{
+					"file" : "effects/mouse_trail/effect.json",
+					"id" : 371,
+					"name" : "",
+					"passes" : [
+						{
+							"constantshadervalues" : {
+								"bend" : "0 0",
+								"fade" : 0,
+								"from" : "0 0",
+								"power" : "0 0",
+								"radius" : 30,
+								"to" : "0 0"
+							},
+							"id" : 372
+						},
+						{
+							"id" : 373
+						},
+						{
+							"constantshadervalues" : {
+								"color" : {
+									"user" : "mousetrailcolor",
+									"value" : "1.00000 1.00000 1.00000"
+								},
+								"from" : "0 0",
+								"power" : 0,
+								"radius" : 30,
+								"to" : "0 0"
+							},
+							"id" : 374
+						}
+					],
+					"visible" : true
+				}
+			],
+			"id" : 306,
+			"image" : "models/util/solidlayer.json",
+			"name" : "Mouse Trail",
+			"origin" : {
+				"script" : "'use strict';\n// Trail of light behind the mouse. It is drawn by the effect \"mouse_trail\", which gets the last\n// places of the mouse from here.\nlet size = 1, length = 0.5;\nlet last, before, end, power = 0;\n\nexport function applyUserProperties(changed) {\n\tif (changed.hasOwnProperty('mousetrailsize')) size = Number(changed.mousetrailsize) || 1;\n\tif (changed.hasOwnProperty('mousetraillength')) length = Number(changed.mousetraillength) || 0.5;\n}\n\nconst middle = (a, b) => new Vec2((a.x + b.x) / 2, (a.y + b.y) / 2);\n\nexport function update(value) {\n\tconst effect = thisLayer.getEffect(0);\n\tconst draw = effect.getMaterial(0), show = effect.getMaterial(2);\n\tconst dt = Math.min(Math.max(engine.frametime, 0.001), 0.1);\n\tconst cursor = input.cursorWorldPosition;\n\t// Pixels of the scene, from the top like in the effect\n\tconst now = new Vec2(cursor.x, 1080 - cursor.y);\n\tlet way = last ? Math.hypot(now.x - last.x, now.y - last.y) : 0;\n\t// It came back from somewhere else, for example from another screen\n\tif (!last || way > 1500) {\n\t\tlast = before = end = now;\n\t\tway = power = 0;\n\t}\n\t// Full from 500 pixels a second, nothing while the mouse rests\n\tconst wanted = Math.min(1, way / dt / 500);\n\tconst old = power;\n\tpower += (wanted - power) * (1 - Math.exp(-(wanted > power ? 25 : 10) * dt));\n\tif (power < 0.02) power = 0;\n\n\tconst fade = dt / length;\n\tconst to = middle(last, now);\n\tdraw.from = end;\n\tdraw.bend = last;\n\tdraw.to = to;\n\tdraw.power = way > 0.01 || last !== before ? new Vec2(Math.max(0, old - fade), power) : new Vec2(0, 0);\n\tdraw.fade = fade;\n\tdraw.radius = show.radius = 30 * size;\n\tshow.from = to;\n\tshow.to = now;\n\tshow.power = way > 0.01 ? power : 0;\n\n\tend = to;\n\tbefore = last;\n\tlast = way > 0.01 ? now : last;\n\treturn value;\n}\n",
+				"value" : "960 540 0"
+			},
+			"parallaxDepth" : "0 0",
+			"scale" : "1 1 1",
+			"size" : "1920 1080",
+			"visible" : {
+				"user" : "mousetrail",
+				"value" : true
+			}
+		},
+		{
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"id" : 140,
+			"name" : "Cigarette Smoke",
+			"origin" : {
+				"script" : "'use strict';\n// Smoke position per \"Character\" value. Written by Wallpaper Scene Editor.\n// For a cigarette that is a layer of its own also: the end in the mouth, how far its sliders move it\n// to the left, right, down and up, and 1 if it has its own switch. The smoke follows its settings.\nconst SMOKE = {\"\": [0, -5000]};\nlet base, last;\nexport function init(value) {\n\tbase = new Vec3(value.x, value.y, value.z);\n}\nfunction part(slider, down, up) {\n\treturn (slider || 0) / 100 * (slider < 0 ? down : up);\n}\nexport function update(value) {\n\tconst settings = engine.userProperties;\n\tconst id = settings.character;\n\tconst p = SMOKE[id];\n\tvalue.x = p ? p[0] : base.x;\n\tvalue.y = p ? p[1] : base.y;\n\tif (p && p.length > 2) {\n\t\tconst size = settings['cigarettesize' + id] || 1;\n\t\tconst x = (p[0] - p[2]) * size, y = (p[1] - p[3]) * size;\n\t\tconst turn = (settings['cigaretteangle' + id] || 0) * (x < 0 ? -1 : 1) * Math.PI / 180;\n\t\tvalue.x = p[2] + part(settings['cigaretteposx' + id], p[4], p[5]) + x * Math.cos(turn) - y * Math.sin(turn);\n\t\tvalue.y = p[3] + part(settings['cigaretteposy' + id], p[6], p[7]) + x * Math.sin(turn) + y * Math.cos(turn);\n\t}\n\t// no cigarette, no smoke: move it far below the screen\n\tconst on = p && p[8] ? settings['cigaretteshow' + id] : settings.cigarette !== false;\n\tif (!on) value.y = -5000;\n\t// The smoke is one long ribbon: after a jump it would reach across the screen, so start again\n\t// The layer above moves with the character\n\tconst parent = thisLayer.getParent();\n\tconst x = parent ? parent.origin.x + value.x * parent.scale.x : value.x;\n\tconst y = parent ? parent.origin.y + value.y * parent.scale.y : value.y;\n\tif (last && Math.hypot(x - last.x, y - last.y) > 40) {\n\t\tthisLayer.stop();\n\t\tthisLayer.play();\n\t}\n\tlast = { x, y };\n\treturn value;\n}\n",
+				"value" : "990.471436 823.885681 0"
+			},
+			"parallaxDepth" : "1 1",
+			"parent" : 317,
+			"particle" : "particles/cigarette_smoke.json",
+			"scale" : "0.41191 0.41191 0.41191",
+			"solid" : true,
+			"visible" : {
+				"user" : "cigarettesmoke",
+				"value" : true
+			}
+		},
+		{
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"effects" : [
+				{
+					"file" : "effects/media_card/effect.json",
+					"id" : 350,
+					"name" : "",
+					"passes" : [
+						{
+							"constantshadervalues" : {
+								"back" : "0.09 0.1 0.12",
+								"bar" : "-250 80 -58 3",
+								"card" : "300 90 32 1",
+								"cover" : "200 0 78 22",
+								"opacity" : 0,
+								"second" : "0.09 0.1 0.12",
+								"state" : "0 1 0 1",
+								"text" : "1 1 1"
+							},
+							"id" : 370,
+							"usertextures" : [
+								null,
+								{
+									"name" : "$mediaThumbnail",
+									"type" : "system"
+								},
+								{
+									"name" : "$mediaPreviousThumbnail",
+									"type" : "system"
+								}
+							],
+							"textures" : [
+								null,
+								"util/black",
+								"util/black"
+							]
+						}
+					],
+					"visible" : true
+				}
+			],
+			"id" : 310,
+			"image" : "models/util/solidlayer.json",
+			"name" : "Media Display",
+			"origin" : {
+				"script" : "'use strict';\n// Media display. This one script controls the card (effect \"media_card\") and its text layers.\n// All sizes are in pixels of this layer, which is shown at half size.\nconst PRIORITY = 3;\nconst LOCK = 'lockmediadisplay';\nconst SCALE = 0.5;\nconst STORE = 'mediaCorner';\nconst CARD = 1, MINIMAL = 2, LARGE = 3;\nconst RIGHT_TO_LEFT = 1, LEFT_TO_RIGHT = 2;\nconst WHITE = new Vec3(1, 1, 1);\nconst DARK = new Vec3(0.09, 0.1, 0.12);\n// Dragging with the left mouse button. If several parts are under the cursor, only the one with\n// the highest PRIORITY moves. Needs: PRIORITY, LOCK, inside(point), moveBy(dx, dy), dropped().\nlet locked = false;\nlet last = null;\n\nexport function cursorDown(event) {\n\tconst p = event.worldPosition;\n\tif (locked || !inside(p)) return;\n\tconst other = shared.drag;\n\tif (other && Date.now() - other.time < 100 && other.priority > PRIORITY) return;\n\tshared.drag = { priority: PRIORITY, time: Date.now() };\n\tlast = { x: p.x, y: p.y };\n}\n\nexport function cursorMove(event) {\n\tif (!last) return;\n\tif (locked || shared.drag.priority !== PRIORITY) {\n\t\tlast = null;\n\t\treturn;\n\t}\n\tconst p = event.worldPosition;\n\tmoveBy(p.x - last.x, p.y - last.y);\n\tlast = { x: p.x, y: p.y };\n}\n\nexport function cursorUp() {\n\tif (last) dropped();\n\tlast = null;\n}\n// \"Layer\" setting: in front of the character or behind. Moves the layers of all parts to the right\n// place, from back to front in this order.\nconst BEHIND = '2';\nconst PARTS = [\n\t['audiobarlayer', ['Audio Bars']],\n\t['heartlayer', ['Heart']],\n\t['datetimelayer', ['Date/Time', 'Clock Line 1', 'Clock Line 2', 'Clock Line 3', 'Clock Colon 1', 'Clock Colon 2']],\n\t['mediadisplaylayer', ['Media Display', 'Media Title', 'Media Artist', 'Media Elapsed', 'Media Total']],\n];\n\nfunction arrangeLayers() {\n\tconst at = (layer) => thisScene.getLayerIndex(layer);\n\tconst pictures = thisScene.getLayer('Characters').getChildren().filter((l) => l.name !== 'Cigarette Smoke');\n\tif (!pictures.length) return;\n\tpictures.sort((a, b) => at(a) - at(b));\n\tconst first = pictures[0];\n\tlet front = pictures[pictures.length - 1];\n\tfor (const [setting, names] of PARTS) {\n\t\tconst behind = String(engine.userProperties[setting]) === BEHIND;\n\t\tfor (const name of names) {\n\t\t\tconst layer = thisScene.getLayer(name);\n\t\t\tif (!layer) continue;\n\t\t\t// Taking it out moves everything after it one place down\n\t\t\tconst from = at(layer), next = at(behind ? first : front) + (behind ? 0 : 1);\n\t\t\tconst to = from < next ? next - 1 : next;\n\t\t\tif (from !== to) thisScene.sortLayer(layer, to);\n\t\t\tif (!behind) front = layer;\n\t\t}\n\t}\n}\n\nlet style = CARD, direction = 0, size = 1;\n// The corner of the card that is nearest to the edge of the screen, so it stays when the width changes\nlet corner = { x: 64, y: 75, right: false, top: false };\nlet title, artist, elapsed, total, card;\nlet song = { title: '', artist: '' }, shownSong = song;\nlet playing = false, stopped = true;\nlet position = 0, duration = 0;\nlet hasCover = false;\nlet coverFade = 1;\nlet colors = { back: DARK, second: DARK }, now = { back: DARK, second: DARK };\n// Animated values\nlet box = null, width = 0, opacity = 0, textOpacity = 0, pause = 0, side = null, bar = 0;\n\nfunction approach(from, to, speed) {\n\treturn from + (to - from) * (1 - Math.exp(-speed * Math.min(engine.frametime, 0.1)));\n}\n\nfunction limit(value, min, max) {\n\treturn Math.min(Math.max(value, min), max);\n}\n\n/** The color of a cover, dark enough for white text. */\nfunction calm(color) {\n\tconst light = color.x * 0.3 + color.y * 0.59 + color.z * 0.11;\n\treturn color.multiply(Math.min(1, 0.2 / Math.max(light, 0.01))).mix(DARK, 0.25);\n}\n\n/** Where everything goes, measured from the middle of the card, with the cover on the right. */\nfunction layout() {\n\tconst wide = Math.max(title.size.x, artist.size.x);\n\tif (style === LARGE) {\n\t\treturn { w: 468, h: 634, radius: 40, cover: [0, 83, 210, 26], text: 210, rows: [-172, -222], bar: [-210, 210, -262], times: -288 };\n\t}\n\tif (style === MINIMAL) {\n\t\tconst w = limit(wide, 260, 1300);\n\t\treturn { w: w + 40, h: 160, radius: 30, cover: [w / 2, 0, 0, 0], text: w / 2, rows: [34, -18], bar: [-w / 2, w / 2, -62], times: null };\n\t}\n\tconst w = limit(wide, 260, 1240), all = 12 + 156 + 28 + w + 36, right = all / 2;\n\treturn {\n\t\tw: all, h: 180, radius: 32, cover: [right - 90, 0, 78, 22], text: right - 196,\n\t\trows: [36, -16], bar: [right - 196 - w, right - 196, -58], times: null,\n\t};\n}\n\nfunction onLeft() {\n\tif (direction) return direction === LEFT_TO_RIGHT;\n\treturn !corner.right;\n}\n\nfunction middle() {\n\tconst s = SCALE * size, w = width * s / 2, h = box.h * s / 2;\n\treturn {\n\t\tx: limit(corner.x + (corner.right ? -w : w), w, Math.max(w, engine.canvasSize.x - w)),\n\t\ty: limit(corner.y + (corner.top ? -h : h), h, Math.max(h, engine.canvasSize.y - h)),\n\t\tw, h,\n\t};\n}\n\nfunction inside(p) {\n\tif (!box || opacity < 0.05) return false;\n\tconst m = middle();\n\treturn Math.abs(p.x - m.x) <= m.w && Math.abs(p.y - m.y) <= m.h;\n}\n\nfunction moveBy(dx, dy) {\n\tconst m = middle(), x = m.x + dx, y = m.y + dy;\n\tconst right = x > engine.canvasSize.x / 2, top = y > engine.canvasSize.y / 2;\n\tcorner = { x: x + (right ? m.w : -m.w), y: y + (top ? m.h : -m.h), right, top };\n}\n\nfunction dropped() {\n\tlocalStorage.set(STORE, corner);\n}\n\nfunction time(seconds) {\n\tconst s = Math.max(0, Math.floor(seconds)), rest = ('0' + s % 60).slice(-2);\n\treturn s < 3600 ? Math.floor(s / 60) + ':' + rest : Math.floor(s / 3600) + ':' + ('0' + Math.floor(s / 60) % 60).slice(-2) + ':' + rest;\n}\n\nfunction write(layer, text) {\n\tif (layer.text !== text) layer.text = text;\n}\n\nfunction place(layer, x, y, align, alpha, color) {\n\tlayer.origin = new Vec3(x, y, 0);\n\tif (layer.horizontalalign !== align) layer.horizontalalign = align;\n\tlayer.alpha = alpha;\n\tlayer.color = color;\n}\n\nfunction setStyle() {\n\tconst large = style === LARGE;\n\tfor (const layer of [title, artist]) {\n\t\tlayer.maxwidth = large ? 420 : style === MINIMAL ? 1300 : 1240;\n\t\tlayer.dropshadow = style === MINIMAL;\n\t}\n\tbox = null;\n\topacity = textOpacity = 0;\n}\n\nexport function init(value) {\n\ttitle = thisScene.getLayer('Media Title');\n\tartist = thisScene.getLayer('Media Artist');\n\telapsed = thisScene.getLayer('Media Elapsed');\n\ttotal = thisScene.getLayer('Media Total');\n\tcard = thisLayer.getEffect(0).getMaterial(0);\n\tconst stored = localStorage.get(STORE);\n\tif (stored && isFinite(stored.x) && isFinite(stored.y)) corner = stored;\n\tsetStyle();\n\treturn value;\n}\n\nexport function applyUserProperties(changed) {\n\tif (changed.hasOwnProperty('mediadisplaylayer')) arrangeLayers();\n\tif (changed.hasOwnProperty(LOCK)) locked = changed[LOCK];\n\tif (changed.hasOwnProperty('mediadisplaysize')) size = Number(changed.mediadisplaysize) || 1;\n\tif (changed.hasOwnProperty('mediadisplaydirection')) direction = Number(changed.mediadisplaydirection) || 0;\n\tif (changed.hasOwnProperty('mediadisplaystyle')) {\n\t\tstyle = Number(changed.mediadisplaystyle) || CARD;\n\t\tif (title) setStyle();\n\t}\n}\n\nexport function mediaPlaybackChanged(event) {\n\tplaying = event.state === MediaPlaybackEvent.PLAYBACK_PLAYING;\n\tstopped = event.state === MediaPlaybackEvent.PLAYBACK_STOPPED;\n}\n\nexport function mediaPropertiesChanged(event) {\n\tconst next = { title: event.title || '', artist: event.artist || event.albumArtist || '' };\n\tif (next.title === song.title && next.artist === song.artist) return;\n\tsong = next;\n\tposition = duration = 0;\n}\n\nexport function mediaThumbnailChanged(event) {\n\thasCover = event.hasThumbnail;\n\tcoverFade = 0;\n\tcolors = hasCover\n\t\t? { back: calm(event.primaryColor), second: calm(event.secondaryColor) }\n\t\t: { back: DARK, second: DARK };\n}\n\nexport function mediaTimelineChanged(event) {\n\tposition = event.position;\n\tduration = event.duration;\n}\n\nexport function update() {\n\tconst dt = engine.frametime;\n\tthisLayer.scale = new Vec3(SCALE * size, SCALE * size, 1);\n\tif (playing && duration) position = Math.min(position + dt, duration);\n\n\t// A new song: fade the old text out, change it, fade the new one in\n\tif (song !== shownSong) {\n\t\ttextOpacity = approach(textOpacity, 0, 16);\n\t\tif (textOpacity < 0.04) {\n\t\t\tshownSong = song;\n\t\t\twrite(title, song.title);\n\t\t\twrite(artist, song.artist);\n\t\t}\n\t} else {\n\t\ttextOpacity = approach(textOpacity, 1, 9);\n\t}\n\n\tif (!box || song === shownSong) {\n\t\tconst first = !box;\n\t\tbox = layout();\n\t\twidth = first ? box.w : approach(width, box.w, 9);\n\t}\n\t// The cover changes its side by closing and opening the card\n\tconst left = onLeft();\n\tif (side === null) side = left;\n\tconst leaving = side !== left;\n\topacity = approach(opacity, stopped || leaving || !shownSong.title && !shownSong.artist ? 0 : playing ? 1 : 0.72, leaving ? 18 : 8);\n\tif (leaving && opacity < 0.04) side = left;\n\tpause = approach(pause, playing ? 0 : 1, 10);\n\tcoverFade = Math.min(1, coverFade + dt / 0.7);\n\tbar = approach(bar, duration ? limit(position / duration, 0, 1) : 0, 8);\n\tfor (const key in colors) now[key] = now[key].mix(colors[key], 1 - Math.exp(-5 * Math.min(dt, 0.1)));\n\n\tconst mirror = side ? -1 : 1, plain = style === MINIMAL;\n\t// While the width is changing, everything on the cover side moves with the edge of the card\n\tconst shift = (width - box.w) / 2;\n\tconst align = side ? 'left' : 'right';\n\tconst textX = (box.text + shift) * mirror;\n\tplace(title, textX, box.rows[0], align, opacity * textOpacity, WHITE);\n\tplace(artist, textX, box.rows[1], align, opacity * textOpacity * 0.72, WHITE);\n\tconst times = style === LARGE && duration > 0;\n\tif (times) {\n\t\twrite(elapsed, time(position));\n\t\twrite(total, time(duration));\n\t}\n\tplace(elapsed, -210, box.times || 0, 'left', times ? opacity * 0.6 : 0, WHITE);\n\tplace(total, 210, box.times || 0, 'right', times ? opacity * 0.6 : 0, WHITE);\n\n\tconst a = (box.bar[0] + shift) * mirror, b = (box.bar[1] + shift) * mirror;\n\tcard.card = new Vec4(width / 2, box.h / 2, box.radius, plain ? 0 : 1);\n\tcard.cover = new Vec4((box.cover[0] + shift) * mirror, box.cover[1], box.cover[2], box.cover[3]);\n\tcard.bar = new Vec4(Math.min(a, b), Math.max(a, b), box.bar[2], duration ? 3 : 0);\n\tcard.state = new Vec4(bar, coverFade, pause, hasCover ? 1 : 0);\n\tcard.opacity = opacity;\n\tcard.back = now.back;\n\tcard.second = now.second;\n\tcard.text = WHITE;\n\n\tconst m = middle();\n\treturn new Vec3(m.x, m.y, 0);\n}\n",
+				"value" : "326 120 0"
+			},
+			"parallaxDepth" : "0 0",
+			"scale" : "0.5 0.5 1",
+			"size" : "1700 720",
+			"visible" : {
+				"user" : "mediadisplay",
+				"value" : true
+			}
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 311,
+			"limitrows" : true,
+			"limituseellipsis" : true,
+			"limitwidth" : true,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Media Title",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 310,
+			"pointsize" : 11.5,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 312,
+			"limitrows" : true,
+			"limituseellipsis" : true,
+			"limitwidth" : true,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Media Artist",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 310,
+			"pointsize" : 9.0,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 313,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Media Elapsed",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 310,
+			"pointsize" : 6.5,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		},
+		{
+			"alpha" : 0.0,
+			"angles" : "0 0 0",
+			"disablepropagation" : false,
+			"font" : "systemfont_segoe",
+			"horizontalalign" : "center",
+			"id" : 314,
+			"limitrows" : false,
+			"limituseellipsis" : false,
+			"limitwidth" : false,
+			"maxrows" : 1,
+			"maxwidth" : 1240.0,
+			"name" : "Media Total",
+			"origin" : "0 0 0",
+			"padding" : "0 0",
+			"parallaxDepth" : "0 0",
+			"parent" : 310,
+			"pointsize" : 6.5,
+			"scale" : "1 1 1",
+			"size" : "2 2",
+			"spacing" : "0 0",
+			"text" : "",
+			"verticalalign" : "center"
+		}
+	],
+	"version" : 5
+}

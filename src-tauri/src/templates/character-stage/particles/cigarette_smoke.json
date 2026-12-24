@@ -1,0 +1,29 @@
+{
+	"controlpoint" : [
+		{ "id" : 0 },
+		{ "flags" : 1, "id" : 1 }
+	],
+	"emitter" : [
+		{ "id" : 1, "name" : "sphererandom", "rate" : 10, "distancemin" : 0, "distancemax" : 3 }
+	],
+	"initializer" : [
+		{ "id" : 2, "name" : "lifetimerandom", "min" : 1.3, "max" : 1.3 },
+		{ "id" : 3, "name" : "sizerandom", "min" : 45, "max" : 85 },
+		{ "id" : 4, "name" : "colorrandom", "min" : "190 194 198", "max" : "210 213 216" },
+		{ "id" : 5, "name" : "turbulentvelocityrandom", "phasemax" : 0, "scale" : 0.12, "speedmin" : 145, "speedmax" : 145, "timescale" : 0.45 },
+		{ "id" : 6, "name" : "rotationrandom", "max" : "0 0 2" }
+	],
+	"operator" : [
+		{ "id" : 7, "name" : "movement", "drag" : 0.5, "gravity" : "0 12 0" },
+		{ "id" : 8, "name" : "alphafade", "fadeintime" : 0.12, "fadeouttime" : 0.7 },
+		{ "id" : 9, "name" : "sizechange", "starttime" : 0.45, "startvalue" : 0.25, "endvalue" : 0 },
+		{ "id" : 10, "name" : "controlpointattract", "controlpoint" : 1, "origin" : "0 0 0", "scale" : -260, "threshold" : 45 }
+	],
+	"renderer" : [
+		{ "id" : 11, "name" : "rope", "subdivision" : 8 }
+	],
+	"material" : "materials/cigarette_smoke.json",
+	"flags" : 1,
+	"maxcount" : 32,
+	"starttime" : 0
+}

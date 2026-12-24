@@ -50,6 +50,9 @@ export interface Wallpaper {
 
 export type Extra = "clock" | "media";
 
+/** What a new wallpaper starts with, `copy` has the name of another one. */
+export type StartWith = "empty" | "characterStage" | { copy: string };
+
 /** The wallpaper that is open. */
 export interface Overview {
   root: string;
@@ -130,7 +133,7 @@ export const backend = {
   openLibrary: (folder: string | null, chosen: boolean) =>
     invoke<{ library: string; project: string | null } | null>("open_library", { folder, chosen }),
   wallpapers: () => invoke<Wallpaper[]>("wallpapers"),
-  createWallpaper: (title: string, from: string | null) => invoke<string>("create_wallpaper", { title, from }),
+  createWallpaper: (title: string, start: StartWith) => invoke<string>("create_wallpaper", { title, start }),
   linkWallpaper: (name: string) => invoke<void>("link_wallpaper", { name }),
   openWallpaper: (name: string) => invoke<void>("open_wallpaper", { name }),
   closeWallpaper: () => invoke<void>("close_wallpaper"),

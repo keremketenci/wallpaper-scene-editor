@@ -8,6 +8,7 @@ use std::process::Command;
 
 use crate::problem::{At, Problem, Result};
 use crate::project::{Project, slug, subfolders};
+use crate::templates::Start;
 
 const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -38,9 +39,8 @@ pub fn library(folder: &Path) -> PathBuf {
     folder.to_owned()
 }
 
-/// Makes a new project and returns its folder name. With `from` it gets everything of that
-/// wallpaper except its characters.
-pub fn create(library: &Path, title: &str, from: Option<&Project>) -> Result<String> {
+/// Makes a new project and returns its folder name.
+pub fn create(library: &Path, title: &str, start: Start) -> Result<String> {
     let name = slug(title);
     if name.is_empty() {
         return Err(Problem::new("wallpaperName", ""));
@@ -49,7 +49,7 @@ pub fn create(library: &Path, title: &str, from: Option<&Project>) -> Result<Str
     if root.exists() {
         return Err(Problem::new("wallpaperExists", name));
     }
-    let made = Project::create(&root, title.trim(), from);
+    let made = Project::create(&root, title.trim(), start);
     if made.is_err() {
         let _ = fs::remove_dir_all(&root);
     }
@@ -108,15 +108,32 @@ mod tests {
     use crate::project::read;
 
     #[test]
+    fn character_stage_has_everything_but_a_character() {
+        let all = tempfile::tempdir().unwrap();
+        let name = create(all.path(), "Mine", Start::CharacterStage).unwrap();
+        let p = project(all.path(), &name).unwrap();
+        assert_eq!((p.title().as_str(), p.versions().unwrap().len(), p.background()), ("Mine", 0, [0, 0, 0]));
+        assert_eq!(p.extras().unwrap(), (true, vec!["clock", "media"]));
+        // Every file the scene names is there
+        let scene = read(&p.wallpaper().join("scene.json")).unwrap();
+        for layer in scene["objects"].as_array().unwrap() {
+            let effects = layer["effects"].as_array().into_iter().flatten().map(|e| &e["file"]);
+            for file in effects.chain([&layer["particle"]]).filter_map(|f| f.as_str()) {
+                assert!(p.wallpaper().join(file).is_file(), "{file}");
+            }
+        }
+    }
+
+    #[test]
     fn a_new_wallpaper_is_found_copied_and_linked() {
         let top = tempfile::tempdir().unwrap();
         let (all, engine) = (top.path().join("all"), top.path().join("engine & 100%"));
         fs::create_dir_all(&all).unwrap();
         fs::create_dir_all(&engine).unwrap();
 
-        assert_eq!(create(&all, " My First ", None).unwrap(), "my-first");
-        assert_eq!(create(&all, "My first", None).unwrap_err().code, "wallpaperExists");
-        assert_eq!(create(&all, "???", None).unwrap_err().code, "wallpaperName");
+        assert_eq!(create(&all, " My First ", Start::Empty).unwrap(), "my-first");
+        assert_eq!(create(&all, "My first", Start::Empty).unwrap_err().code, "wallpaperExists");
+        assert_eq!(create(&all, "???", Start::Empty).unwrap_err().code, "wallpaperName");
         let first = project(&all, "my-first").unwrap();
         assert_eq!(first.title(), "My First");
         assert_eq!(first.versions().unwrap().len(), 0);
@@ -136,11 +153,13 @@ mod tests {
         let settings = first.wallpaper().join("project.json");
         let mut changed = read(&settings).unwrap();
         changed["preview"] = "preview.jpg".into();
+        changed["description"] = "About Alice".into();
         fs::write(&settings, changed.to_string()).unwrap();
-        assert_eq!(create(&all, "Second", Some(&first)).unwrap(), "second");
+        assert_eq!(create(&all, "Second", Start::Copy(&first)).unwrap(), "second");
         let second = project(&all, "second").unwrap();
         assert!(second.wallpaper().join("materials/heart.png").exists());
         assert!(!second.wallpaper().join(picture).exists() && !second.wallpaper().join("preview.jpg").exists());
+        assert!(read(&second.wallpaper().join("project.json")).unwrap().get("description").is_none());
         let ids = |p: &Project| -> Vec<u64> {
             let scene = read(&p.wallpaper().join("scene.json")).unwrap();
             scene["objects"].as_array().unwrap().iter().filter_map(|o| o["id"].as_u64()).collect()

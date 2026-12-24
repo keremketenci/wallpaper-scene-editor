@@ -18,6 +18,7 @@ use crate::items::{self, Item as Added};
 use crate::library;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
+use crate::templates::Start;
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -150,12 +151,24 @@ pub fn wallpapers(session: State<Session>) -> Result<Vec<Listed>> {
     Ok(listed.collect())
 }
 
-/// Makes a wallpaper, empty or with everything but the characters of another one. Returns its name.
+/// What the window asks for, see `Start`. `copy` has the name of the other wallpaper.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartWith {
+    Empty,
+    CharacterStage,
+    Copy(String),
+}
+
+/// Makes a wallpaper and returns its name.
 #[tauri::command(async)]
-pub fn create_wallpaper(title: String, from: Option<String>, session: State<Session>) -> Result<String> {
+pub fn create_wallpaper(title: String, start: StartWith, session: State<Session>) -> Result<String> {
     let all = session.library()?;
-    let from = from.map(|name| library::project(&all, &name)).transpose()?;
-    library::create(&all, &title, from.as_ref())
+    match start {
+        StartWith::Empty => library::create(&all, &title, Start::Empty),
+        StartWith::CharacterStage => library::create(&all, &title, Start::CharacterStage),
+        StartWith::Copy(name) => library::create(&all, &title, Start::Copy(&library::project(&all, &name)?)),
+    }
 }
 
 /// Makes a wallpaper show up in Wallpaper Engine. Does nothing if that is not installed.

@@ -1,0 +1,497 @@
+{
+	"file" : "scene.json",
+	"general" : {
+		"properties" : {
+			"audiobarcolor" : {
+				"condition" : "audiobars.value",
+				"index" : 41,
+				"order" : 141,
+				"text" : "Color",
+				"type" : "color",
+				"value" : "0.42745098039215684 0 0.27058823529411763"
+			},
+			"audiobarcount" : {
+				"condition" : "audiobars.value",
+				"fraction" : false,
+				"index" : 42,
+				"max" : 200,
+				"min" : 10,
+				"order" : 142,
+				"precision" : 2,
+				"step" : 1,
+				"text" : "Number of bars",
+				"type" : "slider",
+				"value" : 95
+			},
+			"audiobarlayer" : {
+				"condition" : "audiobars.value",
+				"index" : 40,
+				"options" : [
+					{
+						"label" : "In front of the character",
+						"value" : "1"
+					},
+					{
+						"label" : "Behind the character",
+						"value" : "2"
+					}
+				],
+				"order" : 140,
+				"text" : "Layer",
+				"type" : "combo",
+				"value" : "2"
+			},
+			"audiobars" : {
+				"index" : 38,
+				"order" : 138,
+				"text" : "Show audio bars",
+				"type" : "bool",
+				"value" : true
+			},
+			"audiobarside" : {
+				"condition" : "audiobars.value",
+				"index" : 39,
+				"options" : [
+					{
+						"label" : "Right",
+						"value" : "0"
+					},
+					{
+						"label" : "Left",
+						"value" : "1"
+					},
+					{
+						"label" : "Top",
+						"value" : "2"
+					},
+					{
+						"label" : "Bottom",
+						"value" : "3"
+					}
+				],
+				"order" : 139,
+				"text" : "Position",
+				"type" : "combo",
+				"value" : "0"
+			},
+			"audiobarspacing" : {
+				"condition" : "audiobars.value",
+				"fraction" : true,
+				"index" : 43,
+				"max" : 1,
+				"min" : 0,
+				"order" : 143,
+				"precision" : 2,
+				"step" : 0.1,
+				"text" : "Spacing",
+				"type" : "slider",
+				"value" : 0.3
+			},
+			"audioresponsiveheart" : {
+				"index" : 32,
+				"order" : 132,
+				"text" : "Show heart",
+				"type" : "bool",
+				"value" : true
+			},
+			"backgroundcolor" : {
+				"index" : 5,
+				"order" : 105,
+				"text" : "Background color",
+				"type" : "color",
+				"value" : "0 0 0"
+			},
+			"character" : {
+				"index" : 1,
+				"options" : [],
+				"order" : 101,
+				"text" : "Character",
+				"type" : "combo",
+				"value" : ""
+			},
+			"cigarette" : {
+				"index" : 7,
+				"order" : 107,
+				"text" : "Cigarette",
+				"type" : "bool",
+				"value" : true
+			},
+			"cigarettesmoke" : {
+				"condition" : "cigarette.value",
+				"index" : 13,
+				"order" : 113,
+				"text" : "Cigarette smoke",
+				"type" : "bool",
+				"value" : true
+			},
+			"datetime" : {
+				"index" : 15,
+				"order" : 115,
+				"text" : "Show date/time",
+				"type" : "bool",
+				"value" : true
+			},
+			"datetime24h" : {
+				"condition" : "datetime.value",
+				"index" : 20,
+				"order" : 120,
+				"text" : "24-hour clock",
+				"type" : "bool",
+				"value" : false
+			},
+			"datetimecolor" : {
+				"condition" : "datetime.value",
+				"index" : 18,
+				"order" : 118,
+				"text" : "Color",
+				"type" : "color",
+				"value" : "1 1 1"
+			},
+			"datetimelanguage" : {
+				"condition" : "datetime.value",
+				"index" : 17,
+				"options" : [
+					{
+						"label" : "English",
+						"value" : "en"
+					},
+					{
+						"label" : "Türkçe",
+						"value" : "tr"
+					},
+					{
+						"label" : "Deutsch",
+						"value" : "de"
+					},
+					{
+						"label" : "Español",
+						"value" : "es"
+					},
+					{
+						"label" : "Français",
+						"value" : "fr"
+					}
+				],
+				"order" : 117,
+				"text" : "Language",
+				"type" : "combo",
+				"value" : "en"
+			},
+			"datetimelayer" : {
+				"condition" : "datetime.value",
+				"index" : 22,
+				"options" : [
+					{
+						"label" : "In front of the character",
+						"value" : "1"
+					},
+					{
+						"label" : "Behind the character",
+						"value" : "2"
+					}
+				],
+				"order" : 122,
+				"text" : "Layer",
+				"type" : "combo",
+				"value" : "1"
+			},
+			"datetimeseconds" : {
+				"condition" : "datetime.value",
+				"index" : 21,
+				"order" : 121,
+				"text" : "Show seconds",
+				"type" : "bool",
+				"value" : false
+			},
+			"datetimesize" : {
+				"condition" : "datetime.value",
+				"fraction" : true,
+				"index" : 19,
+				"max" : 3,
+				"min" : 0.3,
+				"order" : 119,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Size",
+				"type" : "slider",
+				"value" : 1
+			},
+			"datetimestyle" : {
+				"condition" : "datetime.value",
+				"index" : 16,
+				"options" : [
+					{
+						"label" : "Classic",
+						"value" : "1"
+					},
+					{
+						"label" : "Minimal",
+						"value" : "2"
+					},
+					{
+						"label" : "Digital",
+						"value" : "3"
+					}
+				],
+				"order" : 116,
+				"text" : "Look",
+				"type" : "combo",
+				"value" : "2"
+			},
+			"groupaudiobars" : {
+				"index" : 37,
+				"open" : false,
+				"order" : 137,
+				"text" : "Audio Bars",
+				"type" : "group",
+				"value" : ""
+			},
+			"groupcharacter" : {
+				"index" : 0,
+				"open" : true,
+				"order" : 100,
+				"text" : "Character",
+				"type" : "group",
+				"value" : ""
+			},
+			"groupcigarette" : {
+				"index" : 6,
+				"open" : false,
+				"order" : 106,
+				"text" : "Cigarette",
+				"type" : "group",
+				"value" : ""
+			},
+			"groupdatetime" : {
+				"index" : 14,
+				"open" : false,
+				"order" : 114,
+				"text" : "Date/Time",
+				"type" : "group",
+				"value" : ""
+			},
+			"groupheart" : {
+				"index" : 31,
+				"open" : false,
+				"order" : 131,
+				"text" : "Audio Responsive Heart",
+				"type" : "group",
+				"value" : ""
+			},
+			"groupmediadisplay" : {
+				"index" : 24,
+				"open" : false,
+				"order" : 124,
+				"text" : "Media Display",
+				"type" : "group",
+				"value" : ""
+			},
+			"groupmousetrail" : {
+				"index" : 44,
+				"open" : false,
+				"order" : 144,
+				"text" : "Mouse Trail",
+				"type" : "group",
+				"value" : ""
+			},
+			"heartcolor" : {
+				"condition" : "audioresponsiveheart.value",
+				"index" : 33,
+				"order" : 133,
+				"text" : "Color",
+				"type" : "color",
+				"value" : "0.9294117647058824 0.1607843137254902 0.32941176470588235"
+			},
+			"heartlayer" : {
+				"condition" : "audioresponsiveheart.value",
+				"index" : 35,
+				"options" : [
+					{
+						"label" : "In front of the character",
+						"value" : "1"
+					},
+					{
+						"label" : "Behind the character",
+						"value" : "2"
+					}
+				],
+				"order" : 135,
+				"text" : "Layer",
+				"type" : "combo",
+				"value" : "2"
+			},
+			"heartsize" : {
+				"condition" : "audioresponsiveheart.value",
+				"fraction" : true,
+				"index" : 34,
+				"max" : 8,
+				"min" : 0.3,
+				"order" : 134,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Size",
+				"type" : "slider",
+				"value" : 1
+			},
+			"lockdatetime" : {
+				"condition" : "datetime.value",
+				"index" : 23,
+				"order" : 123,
+				"text" : "Lock position",
+				"type" : "bool",
+				"value" : true
+			},
+			"lockheart" : {
+				"condition" : "audioresponsiveheart.value",
+				"index" : 36,
+				"order" : 136,
+				"text" : "Lock position",
+				"type" : "bool",
+				"value" : true
+			},
+			"lockmediadisplay" : {
+				"condition" : "mediadisplay.value",
+				"index" : 30,
+				"order" : 130,
+				"text" : "Lock position",
+				"type" : "bool",
+				"value" : true
+			},
+			"mediadisplay" : {
+				"index" : 25,
+				"order" : 125,
+				"text" : "Show media display",
+				"type" : "bool",
+				"value" : true
+			},
+			"mediadisplaydirection" : {
+				"condition" : "mediadisplay.value",
+				"index" : 27,
+				"options" : [
+					{
+						"label" : "Automatic",
+						"value" : "0"
+					},
+					{
+						"label" : "Right to left",
+						"value" : "1"
+					},
+					{
+						"label" : "Left to right",
+						"value" : "2"
+					}
+				],
+				"order" : 127,
+				"text" : "Direction",
+				"type" : "combo",
+				"value" : "0"
+			},
+			"mediadisplaylayer" : {
+				"condition" : "mediadisplay.value",
+				"index" : 29,
+				"options" : [
+					{
+						"label" : "In front of the character",
+						"value" : "1"
+					},
+					{
+						"label" : "Behind the character",
+						"value" : "2"
+					}
+				],
+				"order" : 129,
+				"text" : "Layer",
+				"type" : "combo",
+				"value" : "1"
+			},
+			"mediadisplaysize" : {
+				"condition" : "mediadisplay.value",
+				"fraction" : true,
+				"index" : 28,
+				"max" : 3,
+				"min" : 0.3,
+				"order" : 128,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Size",
+				"type" : "slider",
+				"value" : 1
+			},
+			"mediadisplaystyle" : {
+				"condition" : "mediadisplay.value",
+				"index" : 26,
+				"options" : [
+					{
+						"label" : "Card",
+						"value" : "1"
+					},
+					{
+						"label" : "Minimal",
+						"value" : "2"
+					},
+					{
+						"label" : "Large cover",
+						"value" : "3"
+					}
+				],
+				"order" : 126,
+				"text" : "Look",
+				"type" : "combo",
+				"value" : "1"
+			},
+			"mousetrail" : {
+				"index" : 45,
+				"order" : 145,
+				"text" : "Show mouse trail",
+				"type" : "bool",
+				"value" : true
+			},
+			"mousetrailcolor" : {
+				"condition" : "mousetrail.value",
+				"index" : 46,
+				"order" : 146,
+				"text" : "Color",
+				"type" : "color",
+				"value" : "1 1 1"
+			},
+			"mousetraillength" : {
+				"condition" : "mousetrail.value",
+				"fraction" : true,
+				"index" : 48,
+				"max" : 1.5,
+				"min" : 0.15,
+				"order" : 148,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Length (seconds)",
+				"type" : "slider",
+				"value" : 1
+			},
+			"mousetrailsize" : {
+				"condition" : "mousetrail.value",
+				"fraction" : true,
+				"index" : 47,
+				"max" : 3,
+				"min" : 0.3,
+				"order" : 147,
+				"precision" : 2,
+				"step" : 0.05,
+				"text" : "Size",
+				"type" : "slider",
+				"value" : 0.3
+			},
+			"schemecolor" : {
+				"index" : 5,
+				"order" : 106,
+				"text" : "ui_browse_properties_scheme_color",
+				"type" : "color",
+				"value" : "0 0 0"
+			}
+		},
+		"supportsaudioprocessing" : true,
+		"supportsvideo" : true,
+		"supportsvideoflags" : 2
+	},
+	"title" : "",
+	"type" : "scene"
+}

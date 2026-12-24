@@ -1,0 +1,17 @@
+{
+	"version" : 1,
+	"replacementkey" : "media_card",
+	"name" : "Media card",
+	"description" : "",
+	"group" : "enhance",
+	"passes" : [
+		{
+			"material" : "materials/effects/media_card.json"
+		}
+	],
+	"dependencies" : [
+		"materials/effects/media_card.json",
+		"shaders/effects/media_card.frag",
+		"shaders/effects/media_card.vert"
+	]
+}

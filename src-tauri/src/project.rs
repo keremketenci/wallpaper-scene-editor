@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::cutout;
 use crate::items::{self, Item};
 use crate::problem::{At, Problem, Result};
+use crate::templates::{self, Start};
 
 const PROP: &str = "character";
 /// Switch of a cigarette that is a layer of its own, followed by the number of the version.
@@ -32,8 +33,6 @@ const SIZE_JS: &str = include_str!("scripts/characters_size.js");
 const ITEM_POSITION_JS: &str = include_str!("scripts/item_position.js");
 const ITEM_SCALE_JS: &str = include_str!("scripts/item_scale.js");
 const ITEM_ANGLE_JS: &str = include_str!("scripts/item_angle.js");
-const EMPTY_SCENE: &str = include_str!("templates/scene.json");
-const EMPTY_PROJECT: &str = include_str!("templates/project.json");
 /// Size of the small picture of the whole screen.
 const SMALL: (u32, u32) = (480, 270);
 pub const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -730,26 +729,34 @@ impl Project {
         (p.scene().is_file() && p.settings().is_file() && p.characters().is_dir()).then_some(p)
     }
     /// Makes a new project in a folder that does not exist yet, see `library::create`.
-    pub(crate) fn create(root: &Path, title: &str, from: Option<&Project>) -> Result<()> {
+    pub(crate) fn create(root: &Path, title: &str, start: Start) -> Result<()> {
         let p = Self { root: root.to_owned() };
         for folder in [p.characters(), p.inbox(), p.wallpaper()] {
             fs::create_dir_all(&folder).at(&folder)?;
         }
-        let mut w = match from {
-            Some(from) => {
+        let template = |[scene, project]: [&str; 2]| -> Result<Wallpaper> {
+            Ok(Wallpaper { scene: serde_json::from_str(scene)?, project: serde_json::from_str(project)? })
+        };
+        let mut w = match start {
+            Start::Copy(from) => {
                 let preview = read(&from.settings())?["preview"].as_str().map(PathBuf::from);
                 let characters = ["materials", "models"].map(|f| Path::new(f).join("characters"));
                 let keep = |path: &Path| !characters.iter().chain(&preview).any(|p| p == path);
                 copy_folder(&from.wallpaper(), &p.wallpaper(), &keep)?;
                 from.load()?
             }
-            None => Wallpaper { scene: serde_json::from_str(EMPTY_SCENE)?, project: serde_json::from_str(EMPTY_PROJECT)? },
+            Start::CharacterStage => {
+                templates::write_character_stage(&p.wallpaper())?;
+                template(templates::CHARACTER_STAGE)?
+            }
+            Start::Empty => template(templates::EMPTY)?,
         };
         w.clear();
         w.project["title"] = title.into();
         if let Some(settings) = w.project.as_object_mut() {
-            // A copy is not the published wallpaper, and it gets its own preview
-            for key in ["preview", "workshopid", "workshopurl"] {
+            // A copy is not the published wallpaper: it gets its own preview, text and rating
+            let own = ["preview", "workshopid", "workshopurl", "description", "tags", "contentrating", "ratingsex", "ratingviolence"];
+            for key in own {
                 settings.shift_remove(key);
             }
         }
@@ -1209,7 +1216,7 @@ mod tests {
     fn characters_can_be_adjusted_in_wallpaper_engine() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", None).unwrap();
+        Project::create(&root, "One", Start::Empty).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::from_pixel(100, 200, image::Rgba([200, 100, 50, 255])).save(&source).unwrap();

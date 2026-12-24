@@ -62,6 +62,8 @@
     "newText": "It gets its own folder and also shows up in Wallpaper Engine, under Installed.",
     "name": "Name",
     "start": "Start with",
+    "fromStage": "Character Stage: clock, music, heart and audio bars",
+    "fromStageHint": "Everything is ready and can be changed in Wallpaper Engine. You only add your own character.",
     "fromNothing": "Nothing, only a background color",
     "fromNothingHint": "You add the characters afterwards.",
     "copyOf": "\"{{name}}\" without its characters",

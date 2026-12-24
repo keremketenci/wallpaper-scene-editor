@@ -1,0 +1,61 @@
+{
+	"version" : 1,
+	"replacementkey" : "mouse_trail",
+	"name" : "Mouse trail",
+	"description" : "",
+	"group" : "enhance",
+	"passes" : [
+		{
+			"material" : "materials/effects/mouse_trail_draw.json",
+			"target" : "_rt_MouseTrailNew",
+			"bind" : [
+				{
+					"name" : "_rt_MouseTrailOld",
+					"index" : 0
+				}
+			]
+		},
+		{
+			"material" : "materials/effects/mouse_trail_keep.json",
+			"target" : "_rt_MouseTrailOld",
+			"bind" : [
+				{
+					"name" : "_rt_MouseTrailNew",
+					"index" : 0
+				}
+			]
+		},
+		{
+			"material" : "materials/effects/mouse_trail.json",
+			"bind" : [
+				{
+					"name" : "_rt_MouseTrailNew",
+					"index" : 0
+				}
+			]
+		}
+	],
+	"dependencies" : [
+		"materials/effects/mouse_trail.json",
+		"materials/effects/mouse_trail_draw.json",
+		"materials/effects/mouse_trail_keep.json",
+		"shaders/effects/mouse_trail.frag",
+		"shaders/effects/mouse_trail.vert",
+		"shaders/effects/mouse_trail_draw.frag",
+		"shaders/effects/mouse_trail_draw.vert",
+		"shaders/effects/mouse_trail_keep.frag",
+		"shaders/effects/mouse_trail_keep.vert"
+	],
+	"fbos" : [
+		{
+			"name" : "_rt_MouseTrailOld",
+			"fit" : 1024,
+			"format" : "r16f"
+		},
+		{
+			"name" : "_rt_MouseTrailNew",
+			"fit" : 1024,
+			"format" : "r16f"
+		}
+	]
+}
