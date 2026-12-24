@@ -4,6 +4,7 @@ pub mod enlarger;
 pub mod items;
 pub mod library;
 pub mod mask;
+pub mod photos;
 mod portable;
 #[cfg(windows)]
 mod portable_update;
@@ -65,6 +66,8 @@ pub fn run() {
             commands::edit_version,
             commands::recut,
             commands::save_edit,
+            commands::photos,
+            commands::photo,
             commands::save_photo,
             commands::remove_version,
             commands::show_folder,

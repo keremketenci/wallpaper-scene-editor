@@ -1,7 +1,7 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "i18next";
 
-// Mirrors the types in src-tauri/src/commands.rs, cutout.rs and project.rs
+// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, photos.rs and project.rs
 
 export type Size = "full" | "legs" | "fill";
 export type Background = "clear" | "green" | "flat" | "busy";
@@ -118,6 +118,22 @@ export interface Names {
   version: string;
 }
 
+/** What a photo shows. */
+export interface Shot {
+  key: string;
+  place: Place;
+  color: Color;
+}
+
+/** A photo in the folder of the wallpaper. */
+export interface SavedPhoto {
+  name: string;
+  /** The version it shows; null if it cannot be changed. */
+  key: string | null;
+  /** Milliseconds since 1970. */
+  modified: number;
+}
+
 /** Real-ESRGAN, which enlarges the pictures. */
 export interface EnlargerInfo {
   ready: boolean;
@@ -153,15 +169,18 @@ export const backend = {
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
     invoke<void>("save_edit", { key, strokes, tip, items }),
-  savePhoto: (key: string, place: Place, color: Color, width: number) =>
-    invoke<string>("save_photo", { key, place, color, width }),
+  photos: () => invoke<SavedPhoto[]>("photos"),
+  photo: (name: string) => invoke<Shot & { width: number }>("photo", { name }),
+  /** `replace` is the name of the photo that is changed. Returns the path of the photo. */
+  savePhoto: (shot: Shot, width: number, replace: string | null) =>
+    invoke<string>("save_photo", { shot, width, replace }),
   removeVersion: (key: string) => invoke<void>("remove_version", { key }),
   showFolder: (key: string | null) => invoke<void>("show_folder", { key }),
 };
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>, item/<kind>, wallpaper/<name>.
+ * small/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);

@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, GrayImage, ImageEncoder, RgbImage, RgbaImage};
@@ -16,6 +17,7 @@ use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::enlarger;
 use crate::items::{self, Item as Added};
 use crate::library;
+use crate::photos::Shot;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
 use crate::templates::Start;
@@ -578,10 +580,44 @@ pub fn save_edit(
     Ok(())
 }
 
-/// Saves a still picture of the screen: one character on a plain color. Returns its path.
+#[derive(Serialize)]
+pub struct SavedPhoto {
+    name: String,
+    /// The version it shows, `None` if it cannot be changed.
+    key: Option<String>,
+    /// Milliseconds since 1970.
+    modified: u64,
+}
+
 #[tauri::command(async)]
-pub fn save_photo(key: String, place: Place, color: [u8; 3], width: u32, session: State<Session>) -> Result<PathBuf> {
-    session.project()?.save_photo(&key, place, color, width)
+pub fn photos(session: State<Session>) -> Result<Vec<SavedPhoto>> {
+    let photos = session.project()?.photos()?.into_iter().map(|p| SavedPhoto {
+        name: p.name,
+        key: p.key,
+        modified: p.modified.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |t| t.as_millis() as u64),
+    });
+    Ok(photos.collect())
+}
+
+#[derive(Serialize)]
+pub struct OpenPhoto {
+    #[serde(flatten)]
+    shot: Shot,
+    width: u32,
+}
+
+/// What a saved photo shows.
+#[tauri::command(async)]
+pub fn photo(name: String, session: State<Session>) -> Result<OpenPhoto> {
+    let (shot, width) = session.project()?.photo(&name)?;
+    Ok(OpenPhoto { shot, width })
+}
+
+/// Saves a still picture of the screen: one character on a plain color. `replace` is the name of the
+/// photo that is changed. Returns its path.
+#[tauri::command(async)]
+pub fn save_photo(shot: Shot, width: u32, replace: Option<String>, session: State<Session>) -> Result<PathBuf> {
+    session.project()?.save_photo(&shot, width, replace.as_deref())
 }
 
 #[tauri::command(async)]
@@ -615,9 +651,14 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
         Ok((format!("image/{kind}"), fs::read(path).at(path)?))
     };
     let made = |im: DynamicImage| Ok(("image/png".to_owned(), png(im)?));
+    let decoded = |name| percent_encoding::percent_decode_str(name).decode_utf8_lossy();
     if let Some(name) = path.strip_prefix("wallpaper/") {
-        let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
+        let name = decoded(name);
         return made(library::project(&session.library()?, &name)?.small()?.into());
+    }
+    if let Some(name) = path.strip_prefix("photo/") {
+        let photo = cutout::open(&session.project()?.photo_file(&decoded(name))?)?;
+        return made(DynamicImage::from(photo).thumbnail(320, 180));
     }
     if let Some(key) = path.strip_prefix("version/") {
         return file(&session.project()?.version(key)?.picture());

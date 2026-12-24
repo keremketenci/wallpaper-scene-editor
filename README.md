@@ -21,7 +21,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Add a cigarette, with smoke at its tip
 - Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
 - Rename and remove characters
-- Save a photo of a character on any background color, for the Windows desktop
+- Save photos of a character on any background color, for the Windows desktop, and change them later
 
 Before every change `scene.json` and `project.json` are copied to `backups`, which keeps the newest 30. Only the parts that belong to the changed character are written, so changes made in the Wallpaper Engine editor stay.
 
@@ -78,7 +78,7 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
    |---|---|---|
    | Character | Who it is | `Alice` |
    | Pose | How the character stands or sits | `Sitting` |
-   | Version | What is different from other pictures of the same pose | `Original`, `Mouth closed`, `Red dress` |
+   | Version | What is different from other pictures of the same pose | `Original`, `Red dress` |
 
    A new version with the same proportions is placed on exactly the same spot, so the character does not jump when you switch.
    The list of poses only has those of this character. The switch at its end adds the poses of all others.
@@ -101,7 +101,7 @@ Smoke needs a wallpaper with a smoke layer. Existing characters get items on the
 
 ## Changing existing characters
 On the page **Characters**, click a character on the left to see its poses:
-- **Move or resize**: drag the character or use the mouse wheel. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
+- **Move or resize**: drag the character or use the mouse wheel. The arrow keys move it by one pixel of the screen, with Shift by ten, so it can go to the side without changing its height. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
 - **Rename**: change **Name in Wallpaper Engine**. Folder names stay the same.
 - **Edit the picture**: clean up by hand or cut it out again. The files from before are kept in `characters/_removed`, for the last 30 edits.
 - **Items**: add, move or remove a cigarette.
@@ -125,7 +125,9 @@ Wallpaper Engine shows the wallpaper only while it is running. On the page **Pho
 3. Press **Save photo**, then **Show in folder**.
 4. Right-click the photo and choose **Set as desktop background**.
 
-Photos are PNG files in the folder `photos` of the wallpaper. The size fits your screen; 1920x1080, 2560x1440 and 3840x2160 can be chosen. The color and the position are part of the file name, for example `..._7a2038_left120_y540_zoom45.2_1920x1080.png`, so photos with the character in the middle and further left are kept next to each other. Only saving exactly the same again replaces a photo.
+Saved photos are listed below the preview. Click one to change it: the character is where it was, on the same color. **Save changes** replaces the photo, **Save as new** keeps the old one too. For the same character in the middle and further left at the same height: save it in the middle, move it with the arrow keys, save again.
+
+Photos are PNG files in the folder `photos` of the wallpaper. The size fits your screen; 1920x1080, 2560x1440 and 3840x2160 can be chosen. The color and the position are part of the file name, for example `..._7a2038_left120_y540_zoom45.2_1920x1080.png`, so photos with the character in the middle and further left are kept next to each other. When a photo is changed its name follows, unless you renamed the file. Apart from that, only saving exactly the same again replaces a photo. If the photo is your desktop background, set it again after a change, Windows keeps a copy of the old one.
 
 ## Good pictures
 | Background | Result |
@@ -160,6 +162,7 @@ cargo clippy --all-targets
 | `src-tauri/src/items.rs`, `items/` | Items such as the cigarette: their pictures, and drawing them into a picture |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
 | `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
+| `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
 | `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
 | `src-tauri/src/templates.rs`, `templates/` | What a new wallpaper can start with: `empty` and `character-stage` |
@@ -169,6 +172,7 @@ cargo clippy --all-targets
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
 | `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
 | `src/components/AddPicture.tsx`, `Characters.tsx`, `Photo.tsx` | The three pages of a wallpaper |
+| `src/components/SavedPhotos.tsx` | The list of saved photos |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/ItemsPanel.tsx`, `src/lib/items.ts` | Adding items, and moving them with the mouse |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
@@ -181,6 +185,7 @@ cargo clippy --all-targets
 - Real-ESRGAN is downloaded in one fixed version, checked with SHA-256. Its last Windows build is from April 2022. For a newer one change `URL`, `SIZE` and `SHA256` in `enlarger.rs`; the program then offers the download again.
 - Brush lines are drawn twice: at once in the window (`retouch.ts`), and in the real picture when it is saved (`retouch` in `cutout.rs`). Keep both alike.
 - Items are drawn twice as well: in the window (`drawItems` in `items.ts`) and in photos and small pictures (`draw` in `items.rs`). In the wallpaper they are layers of their own. For another item, add its picture to `items/`, to `sprite` in `items.rs` and to `SPRITES` in `items.ts`, and its texts.
+- Every photo carries its character, place and color as JSON in a text of the PNG file (`Shot` in `photos.rs`). Photos from before 1.7.0 have only their file name, which is read instead and is rounded to a pixel.
 - `templates/character-stage` is a Scene project without characters, preview and Workshop data. A new file in it also has to be added to `FILES` in `templates.rs`, a test checks that.
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.

@@ -364,7 +364,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
               <NameField
                 label={t("add.version")}
                 value={names.version}
-                known={["Original", "Mouth closed"]}
+                known={["Original"]}
                 onChange={(version) => setNames((n) => ({ ...n, version }))}
               />
             </div>

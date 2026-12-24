@@ -3,8 +3,10 @@ import { FolderOpen, ImageDown } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
 import { ColorField } from "@/components/ColorField";
+import { useConfirm } from "@/components/Confirm";
 import { Message, type MessageContent } from "@/components/Message";
 import { PlaceButtons } from "@/components/PlaceButtons";
+import { SavedPhotos } from "@/components/SavedPhotos";
 import { ScreenPreview } from "@/components/ScreenPreview";
 import { VersionList } from "@/components/VersionList";
 import {
@@ -15,6 +17,8 @@ import {
   type Color,
   type Details,
   type Place,
+  type SavedPhoto,
+  type Shot,
   type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
@@ -29,8 +33,17 @@ interface Selected {
   image: HTMLImageElement;
 }
 
+/** A saved photo that is being changed, as it is in its file. */
+interface OpenPhoto {
+  name: string;
+  shot: Shot;
+  width: number;
+}
+
 const WIDTHS = [1920, 2560, 3840];
 const sizeText = (width: number) => `${width} × ${(width * SCREEN_H) / SCREEN_W}`;
+
+const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y && a.scale === b.scale;
 
 /** The smallest size that fills this screen without being enlarged. */
 function screenWidth(): number {
@@ -40,11 +53,13 @@ function screenWidth(): number {
 }
 
 /**
- * Makes a still picture of the wallpaper for the Windows desktop. Never changes the wallpaper.
+ * Makes a still picture of the wallpaper for the Windows desktop, and changes saved ones. Never
+ * changes the wallpaper.
  * `saves` counts up when a picture was changed.
  */
 export function Photo({ saves }: { saves: number }) {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const { overview, revision } = useProject();
   const [selected, setSelected] = useState<Selected | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -54,56 +69,116 @@ export function Photo({ saves }: { saves: number }) {
   const [width, setWidth] = useState(ownWidth);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  /** The photo that was saved or opened last. */
+  const [file, setFile] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<SavedPhoto[]>([]);
+  const [photo, setPhoto] = useState<OpenPhoto | null>(null);
 
   const versions = overview?.versions ?? [];
   const shown = color ?? overview?.background ?? [21, 33, 31];
-  const old = selected?.details.place;
-  const moved = !!place && !!old && (place.x !== old.x || place.y !== old.y || place.scale !== old.scale);
+  const old = photo?.shot.place ?? selected?.details.place;
+  const moved = !!place && !!old && !samePlace(place, old);
+  const changed = photo !== null && (moved || cssColor(shown) !== cssColor(photo.shot.color) || width !== photo.width);
 
   const fail = useCallback((e: unknown) => setMessage({ kind: "problem", text: problemText(e, t) }), [t]);
 
   const wanted = useRef("");
   const pictures = useRef(0);
-  const show = async (item: Version, keepPlace: boolean) => {
+  /** Without a place: the one in the wallpaper. Returns whether it is shown now. */
+  const show = async (item: Version, at: Place | null) => {
     wanted.current = item.key;
     try {
       const [details, image] = await Promise.all([
         backend.versionDetails(item.key),
         loadImage(pictureUrl(`version/${item.key}`, ++pictures.current)),
       ]);
-      if (wanted.current !== item.key) return; // another one was clicked meanwhile
+      if (wanted.current !== item.key) return false; // another one was clicked meanwhile
       setSelected({ item, details, image });
-      if (!keepPlace) setPlace(details.place);
+      setPlace(at ?? details.place);
+      return true;
     } catch (e) {
       if (wanted.current === item.key) fail(e);
+      return false;
     }
   };
+
+  const lists = useRef(0);
+  const listPhotos = useCallback(async () => {
+    const n = ++lists.current;
+    try {
+      const found = await backend.photos();
+      if (n !== lists.current) return;
+      setPhotos(found);
+      // Deleted in the folder: what is on the screen can still be saved as a new one
+      setPhoto((open) => (open && found.some((p) => p.name === open.name) ? open : null));
+    } catch (e) {
+      fail(e);
+    }
+  }, [fail]);
 
   // The pictures and places may have changed on the other pages
   useEffect(() => {
     const same = versions.find((v) => v.key === wanted.current);
     const item = same ?? versions[0];
-    if (item) void show(item, !!same && moved);
+    if (item) void show(item, same && (moved || photo) ? place : null);
     else setSelected(null);
+    if (!same) setPhoto(null);
+    void listPhotos();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision]);
 
-  const pick = (item: Version) => {
+  const mayLeave = async () =>
+    !changed ||
+    confirm({ title: t("characters.discardTitle"), text: t("photo.discardText"), action: t("characters.discard") });
+
+  // Color and size for new photos, while a saved one is open
+  const forNew = useRef({ color, width });
+  const pick = async (item: Version) => {
+    if (!(await mayLeave())) return;
     setMessage(null);
-    setSaved(null);
-    void show(item, false);
+    setFile(null);
+    if (photo) {
+      setPhoto(null);
+      setColor(forNew.current.color);
+      setWidth(forNew.current.width);
+    }
+    void show(item, null);
   };
 
-  const save = async () => {
+  const openPhoto = async ({ name, key }: SavedPhoto) => {
+    const item = versions.find((v) => v.key === key);
+    if (!item || name === photo?.name || !(await mayLeave())) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { width: photoWidth, ...shot } = await backend.photo(name);
+      if (await show(item, shot.place)) {
+        if (!photo) forNew.current = { color, width };
+        setPhoto({ name, shot, width: photoWidth });
+        setColor(shot.color);
+        setWidth(photoWidth);
+        setFile(`${overview?.root}\\photos\\${name}`);
+      }
+    } catch (e) {
+      fail(e);
+    }
+    setBusy(false);
+  };
+
+  /** Afterwards a changed photo stays open. A new one does not, so the next one never replaces it. */
+  const save = async (replace: string | null) => {
     if (!selected || !place) return;
     setBusy(true);
-    setSaved(null);
+    setFile(null);
     setMessage({ kind: "busy", text: t("photo.saving") });
     try {
-      const path = await backend.savePhoto(selected.item.key, place, shown, width);
-      setSaved(path);
-      setMessage({ kind: "done", text: t("photo.saved", { name: path.split(/[\\/]/).pop() }) });
+      const shot = { key: selected.item.key, place, color: shown };
+      const path = await backend.savePhoto(shot, width, replace);
+      const name = path.split(/[\\/]/).pop() ?? "";
+      setFile(path);
+      setPhoto(replace ? { name, shot, width } : null);
+      setMessage({ kind: "done", text: t(replace ? "photo.changed" : "photo.saved", { name }) });
+      await listPhotos();
     } catch (e) {
       fail(e);
     }
@@ -119,68 +194,86 @@ export function Photo({ saves }: { saves: number }) {
         current={selected?.item.key}
         disabled={busy}
         revision={saves}
-        onPick={pick}
+        onPick={(item) => void pick(item)}
       />
-      <section className="relative min-w-0 flex-1 bg-neutral-800">
-        {versions.length === 0 && (
-          <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-neutral-300">{t("characters.none")}</p>
-        )}
-        <ScreenPreview
-          plain
-          image={selected?.image ?? null}
-          width={selected?.details.width ?? 0}
-          height={selected?.details.height ?? 0}
-          center={selected?.details.center ?? 0}
-          place={place}
-          items={selected?.details.items}
-          background={cssColor(shown)}
-          onPlace={(p) => !busy && setPlace(p)}
-        />
-      </section>
-      <aside className="flex w-80 shrink-0 flex-col gap-5 overflow-y-auto border-l p-4">
-        <p className="text-sm text-muted-foreground">{t("photo.hint")}</p>
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium">{t("photo.color")}</h2>
-          <ColorField color={shown} disabled={busy} onColor={setColor} />
-          <Button variant="outline" size="sm" disabled={busy || !color} onClick={() => setColor(null)}>
-            {t("photo.wallpaperColor")}
-          </Button>
-        </section>
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium">{t("photo.position")}</h2>
-          <PlaceButtons
-            place={busy ? null : place}
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className="relative min-h-0 flex-1 bg-neutral-800">
+          {versions.length === 0 && (
+            <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-neutral-300">{t("characters.none")}</p>
+          )}
+          <ScreenPreview
+            plain
+            image={selected?.image ?? null}
             width={selected?.details.width ?? 0}
+            height={selected?.details.height ?? 0}
             center={selected?.details.center ?? 0}
-            onPlace={setPlace}
-            onReset={() => setPlace(old ?? null)}
+            place={place}
+            items={selected?.details.items}
+            background={cssColor(shown)}
+            onPlace={(p) => !busy && setPlace(p)}
           />
-          <p className="text-xs text-muted-foreground">{t("photo.positionHint")}</p>
-        </section>
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium">{t("photo.size")}</h2>
-          <Select value={width} disabled={busy} onValueChange={(w) => w && setWidth(w)}>
-            <SelectTrigger className="w-full" aria-label={t("photo.size")}>
-              <SelectValue>{(w: number) => label(w)}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {WIDTHS.map((w) => (
-                <SelectItem key={w} value={w}>
-                  {label(w)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </section>
-        <Button size="lg" disabled={busy || !selected || !place} onClick={() => void save()}>
-          <ImageDown /> {t("photo.save")}
-        </Button>
-        <Message message={message} />
-        {saved && (
-          <Button variant="outline" onClick={() => revealItemInDir(saved).catch(fail)}>
-            <FolderOpen /> {t("photo.folder")}
+        </div>
+        <SavedPhotos photos={photos} current={photo?.name} disabled={busy} onOpen={(p) => void openPhoto(p)} />
+      </section>
+      <aside className="flex w-80 shrink-0 flex-col border-l">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+          <p className="text-sm text-muted-foreground">{t(photo ? "photo.openHint" : "photo.hint")}</p>
+          <section className="space-y-2">
+            <h2 className="text-sm font-medium">{t("photo.color")}</h2>
+            <ColorField color={shown} disabled={busy} onColor={setColor} />
+            <Button variant="outline" size="sm" disabled={busy || !color} onClick={() => setColor(null)}>
+              {t("photo.wallpaperColor")}
+            </Button>
+          </section>
+          <section className="space-y-2">
+            <h2 className="text-sm font-medium">{t("photo.position")}</h2>
+            <PlaceButtons
+              place={busy ? null : place}
+              width={selected?.details.width ?? 0}
+              center={selected?.details.center ?? 0}
+              onPlace={setPlace}
+              onReset={() => setPlace(old ?? null)}
+            />
+            <p className="text-xs text-muted-foreground">{t("photo.positionHint")}</p>
+          </section>
+          <section className="space-y-2">
+            <h2 className="text-sm font-medium">{t("photo.size")}</h2>
+            <Select value={width} disabled={busy} onValueChange={(w) => w && setWidth(w)}>
+              <SelectTrigger className="w-full" aria-label={t("photo.size")}>
+                <SelectValue>{(w: number) => label(w)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {WIDTHS.map((w) => (
+                  <SelectItem key={w} value={w}>
+                    {label(w)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </section>
+        </div>
+        {/* Always in sight, also in a small window */}
+        <div className="grid shrink-0 grid-cols-1 gap-2 border-t p-4">
+          <Button size="lg" disabled={busy || !selected || !place} onClick={() => void save(photo?.name ?? null)}>
+            <ImageDown /> {t(photo ? "photo.saveChanges" : "photo.save")}
           </Button>
-        )}
+          {photo && selected && (
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <Button variant="outline" disabled={busy || !place} onClick={() => void save(null)}>
+                {t("photo.saveNew")}
+              </Button>
+              <Button variant="outline" disabled={busy} onClick={() => void pick(selected.item)}>
+                {t("photo.close")}
+              </Button>
+            </div>
+          )}
+          <Message message={message} />
+          {file && (
+            <Button variant="outline" onClick={() => revealItemInDir(file).catch(fail)}>
+              <FolderOpen /> {t("photo.folder")}
+            </Button>
+          )}
+        </div>
       </aside>
     </div>
   );

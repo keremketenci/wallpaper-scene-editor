@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Item, Place } from "@/lib/backend";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
@@ -25,10 +25,20 @@ interface ScreenPreviewProps {
 const MARGIN = 12;
 /** Pixels of the window within which a dragged character jumps to the middle. */
 const SNAP = 8;
+/** Right and up. */
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+};
+/** Where the arrow keys have another meaning. */
+const OWN_ARROWS = "input:not([type=checkbox]), textarea, [role=listbox], [role=dialog], [role=alertdialog]";
 
 /**
  * Small copy of the screen. The character can be dragged; the mouse wheel changes its size. With
- * the grid, its centre jumps to the middle of the screen when it comes close.
+ * the grid, its centre jumps to the middle of the screen when it comes close. The arrow keys move it
+ * by one pixel of the screen, with Shift by ten, and never jump.
  */
 export function ScreenPreview(props: ScreenPreviewProps) {
   const { image, width, height, center, place, items, background, plain = false, onPlace } = props;
@@ -119,6 +129,24 @@ export function ScreenPreview(props: ScreenPreviewProps) {
   useWheel(canvas, (e) => {
     if (latest.current) move(zoomed(latest.current, Math.exp(-e.deltaY * 0.0002)));
   });
+
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = (e) => {
+    const way = ARROWS[e.key];
+    const p = latest.current;
+    if (!way || !p || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    // The other pages stay alive while they are hidden
+    if (!canvas.current?.clientWidth || (e.target instanceof Element && e.target.closest(OWN_ARROWS))) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    move({ ...p, x: p.x + way[0] * step, y: p.y + way[1] * step });
+  };
+  useEffect(() => {
+    // On the window, so the picture does not have to be clicked first
+    const listener = (e: KeyboardEvent) => onKey.current(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   return (
     <canvas

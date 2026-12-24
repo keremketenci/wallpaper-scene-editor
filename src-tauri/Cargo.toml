@@ -1,6 +1,6 @@
 [package]
 name = "wallpaper-scene-editor"
-version = "1.6.1"
+version = "1.7.0"
 description = "Edits Scene wallpapers of Wallpaper Engine"
 authors = ["Kerem Ketenci"]
 edition = "2024"
@@ -28,6 +28,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fast_image_resize = "5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 percent-encoding = "2"
+# The one that image uses, for the text in photos
+png = "0.18"
 rayon = "1"
 # Same TLS setup as the updater
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
