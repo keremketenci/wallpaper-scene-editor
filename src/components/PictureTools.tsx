@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Maximize, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { PictureViewHandle } from "@/components/PictureView";
+import type { Before, PictureViewHandle } from "@/components/PictureView";
 import type { Background, Cut, Point, Stroke } from "@/lib/backend";
+import { BRUSH, isTyping, resized, RESTORES, useBrushKeys } from "@/lib/brush";
 import type { Retouched } from "@/lib/retouch";
+import { ORIGINALS, type Original } from "@/lib/settings";
+import { useSettings } from "@/settings/SettingsContext";
+import { Info } from "@/components/Info";
 import { Button } from "@/shadcn/ui/button";
 import { Checkbox } from "@/shadcn/ui/checkbox";
 import { Slider } from "@/shadcn/ui/slider";
@@ -18,13 +22,17 @@ export function useBrush(
   result: { cut: Cut; retouched: Retouched } | null,
   locked: boolean,
   view: View,
-  /** The page; Ctrl+Z only counts while it is on the screen. */
+  /** The brush can be used now. */
+  active: boolean,
+  /** The page; keys only count while it is on the screen. */
   page: RefObject<HTMLElement | null>,
 ) {
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [erase, setErase] = useState(true);
   const [radius, setRadius] = useState(14);
   const line = useRef<Stroke | null>(null);
+  const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger));
+  useBrushKeys(page, active ? { onSize: onBrushSize, onErase: setErase } : null);
 
   const undo = useCallback(() => {
     if (line.current) return;
@@ -37,8 +45,7 @@ export function useBrush(
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLInputElement;
-      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || typing) return;
+      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || isTyping(e)) return;
       if (!page.current?.getClientRects().length) return;
       // The browser would take back the last typed name, even outside of its field
       e.preventDefault();
@@ -64,7 +71,8 @@ export function useBrush(
     locked,
     /** For the PictureView. */
     drawing: {
-      brush: radius,
+      brush: { radius, erase, color: RESTORES },
+      onBrushSize,
       onPress: (point: Point, zoom: number) => {
         if (locked || !result) return;
         line.current = { erase, radius: radius / zoom / result.cut.factor, points: [toSource(point)] };
@@ -86,8 +94,17 @@ export function useBrush(
   };
 }
 
+/** The original for the PictureView, as chosen in the BrushTools. */
+export function useOriginal(retouched: Retouched | undefined): Before | undefined {
+  const { t } = useTranslation();
+  const where = useSettings().settings.original;
+  if (!retouched || where === "off") return undefined;
+  return { image: retouched.original, where, names: [t("tools.original"), t("tools.result")] };
+}
+
 export function BrushTools({ brush }: { brush: ReturnType<typeof useBrush> }) {
   const { t } = useTranslation();
+  const { settings, updateSettings } = useSettings();
   return (
     <>
       <ToggleGroup
@@ -105,12 +122,13 @@ export function BrushTools({ brush }: { brush: ReturnType<typeof useBrush> }) {
         <div className="w-20">
           <Slider
             aria-label={t("tools.brush")}
-            min={3}
-            max={60}
+            min={BRUSH.min}
+            max={BRUSH.max}
             value={[brush.radius]}
             onValueChange={(v) => brush.setRadius(single(v))}
           />
         </div>
+        <Info text={t("tools.brushHint")} below />
       </div>
       <Button
         variant="outline"
@@ -120,6 +138,22 @@ export function BrushTools({ brush }: { brush: ReturnType<typeof useBrush> }) {
       >
         <Undo2 /> {t("tools.undo")}
       </Button>
+      <div className="flex items-center gap-2">
+        {t("tools.original")}
+        <ToggleGroup
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[settings.original]}
+          onValueChange={([next]) => next && updateSettings({ original: next as Original })}
+        >
+          {ORIGINALS.map((where) => (
+            <ToggleGroupItem key={where} value={where} title={t(`tools.originalHint.${where}`)}>
+              {t(`tools.${where}`)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
     </>
   );
 }

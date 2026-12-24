@@ -3,6 +3,13 @@ import { GRID } from "@/lib/screen";
 export type Theme = "light" | "dark" | "system";
 export type Language = "en" | "tr";
 
+/** Where the original is shown while a cutout is cleaned up. */
+export const ORIGINALS = ["off", "beside", "behind"] as const;
+export type Original = (typeof ORIGINALS)[number];
+/** Colors for painted hair, so that one of them can be told from any hair. */
+export const PAINTS = ["#22d3ee", "#f472b6", "#a3e635", "#fb923c"] as const;
+export type Paint = (typeof PAINTS)[number];
+
 export interface Settings {
   theme: Theme;
   language: Language;
@@ -14,6 +21,10 @@ export interface Settings {
   gridColumns: number;
   /** Go on without Real-ESRGAN, do not offer it at start. */
   enlargerSkipped: boolean;
+  /** Show where the points belong on the page Motion. */
+  motionGuide: boolean;
+  original: Original;
+  paint: Paint;
 }
 
 export const THEMES: Theme[] = ["light", "dark", "system"];
@@ -40,6 +51,9 @@ function getDefaultSettings(): Settings {
     grid: true,
     gridColumns: GRID.normal,
     enlargerSkipped: false,
+    motionGuide: true,
+    original: "beside",
+    paint: PAINTS[0],
   };
 }
 
@@ -65,6 +79,9 @@ export function loadSettings(): Settings {
       grid: parsed.grid !== false,
       gridColumns: validColumns(parsed.gridColumns) ? parsed.gridColumns : defaults.gridColumns,
       enlargerSkipped: parsed.enlargerSkipped === true,
+      motionGuide: parsed.motionGuide !== false,
+      original: ORIGINALS.includes(parsed.original as Original) ? (parsed.original as Original) : defaults.original,
+      paint: PAINTS.includes(parsed.paint as Paint) ? (parsed.paint as Paint) : defaults.paint,
     };
   } catch {
     return defaults;

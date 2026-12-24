@@ -4,10 +4,11 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { enlarger } from "@/components/Enlarger";
+import { Info } from "@/components/Info";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { NameField } from "@/components/NameField";
-import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
+import { BackgroundTools, BrushTools, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
@@ -78,7 +79,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const [message, setMessage] = useState<MessageContent | null>(null);
   const view = useRef<PictureViewHandle>(null);
   const page = useRef<HTMLDivElement>(null);
-  const brush = useBrush(result, busy, view, page);
+  const brush = useBrush(result, busy, view, result !== null && mode === "clean", page);
   const revision = useRef(0);
 
   const versions = overview?.versions ?? [];
@@ -251,6 +252,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
 
   const cleaning = result !== null && mode === "clean";
   const adding = result !== null && mode === "items";
+  const before = useOriginal(result?.retouched);
   const color = checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const similar = versions.filter((v) => slug(v.character) === slug(names.character));
   const unique = (list: string[]) => [...new Set(list)];
@@ -324,7 +326,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               height={result.cut.height}
               background={color}
               {...(cleaning
-                ? { ...brush.drawing, items: items.items }
+                ? { ...brush.drawing, items: items.items, before }
                 : items.drawing(result.cut.width, result.cut.height, busy))}
             />
           )}
@@ -357,7 +359,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
             </div>
           </Step>
 
-          <Step number={2} title={t("add.stepNames")}>
+          <Step number={2} title={t("add.stepNames")} info={t("add.namesHint")}>
             <div className="space-y-1.5">
               <NameField
                 label={t("add.character")}
@@ -379,13 +381,12 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
                 onChange={(version) => setNames((n) => ({ ...n, version }))}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
-              {complete ? t("add.nameInList", { name: autoLabel(spelled) }) : t("add.namesHint")}
-            </p>
+            {complete && (
+              <p className="text-xs text-muted-foreground">{t("add.nameInList", { name: autoLabel(spelled) })}</p>
+            )}
           </Step>
 
-          <Step number={3} title={t("add.stepSize")}>
-            <p className="text-xs text-muted-foreground">{t("add.sizeHint")}</p>
+          <Step number={3} title={t("add.stepSize")} info={t("add.sizeHint")}>
             <div className="grid gap-1" role="radiogroup" aria-label={t("add.stepSize")}>
               {SIZES.map((s) => (
                 <label key={s} className="flex items-center gap-2 text-sm">
@@ -423,7 +424,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
           </Step>
 
           {result && (
-            <Step number={4} title={t("add.stepCheck")}>
+            <Step number={4} title={t("add.stepCheck")} info={t("place.hint")}>
               <PlaceButtons
                 place={busy ? null : place}
                 width={result.cut.width}
@@ -498,7 +499,14 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   );
 }
 
-function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+interface StepProps {
+  number: number;
+  title: string;
+  info?: string;
+  children: ReactNode;
+}
+
+function Step({ number, title, info, children }: StepProps) {
   return (
     <section className="space-y-2">
       <h2 className="flex items-center gap-2 text-sm font-medium">
@@ -506,6 +514,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
           {number}
         </span>
         {title}
+        {info && <Info text={info} />}
       </h2>
       {children}
     </section>

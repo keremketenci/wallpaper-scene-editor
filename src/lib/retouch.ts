@@ -1,4 +1,5 @@
 import type { Cut, Point, Stroke } from "@/lib/backend";
+import { drawLine } from "@/lib/brush";
 
 /**
  * The cutout with the brush lines drawn by hand, for the preview. The backend draws the same lines
@@ -13,7 +14,7 @@ export class Retouched {
     private readonly cut: Cut,
     private readonly cutout: HTMLImageElement,
     /** What "bring back" shows: the picture before the background was removed. */
-    original: HTMLImageElement,
+    readonly original: HTMLImageElement,
   ) {
     this.canvas.width = cut.width;
     this.canvas.height = cut.height;
@@ -31,13 +32,7 @@ export class Retouched {
   draw(stroke: Stroke, points: Point[]) {
     const { context, cut } = this;
     context.globalCompositeOperation = stroke.erase ? "destination-out" : "source-over";
-    context.strokeStyle = stroke.erase ? "#000" : this.restore;
-    context.lineWidth = Math.max(1.4, 2 * stroke.radius * cut.factor);
-    context.lineCap = context.lineJoin = "round";
-    context.beginPath();
     const at = ([x, y]: Point): Point => [(x - cut.crop[0]) * cut.factor, (y - cut.crop[1]) * cut.factor];
-    context.moveTo(...at(points[0]));
-    for (const p of points) context.lineTo(...at(p));
-    context.stroke();
+    drawLine(context, points.map(at), 2 * stroke.radius * cut.factor, stroke.erase ? "#000" : this.restore);
   }
 }

@@ -4,6 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
 import { ColorField } from "@/components/ColorField";
 import { useConfirm } from "@/components/Confirm";
+import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { SavedPhotos } from "@/components/SavedPhotos";
@@ -217,7 +218,11 @@ export function Photo({ saves }: { saves: number }) {
       </section>
       <aside className="flex w-80 shrink-0 flex-col border-l">
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-          <p className="text-sm text-muted-foreground">{t(photo ? "photo.openHint" : "photo.hint")}</p>
+          <h2 className="flex items-center gap-1 text-sm font-medium">
+            {t("tabs.photo")}
+            <Info text={t("photo.hint")} />
+          </h2>
+          {photo && <p className="text-sm text-muted-foreground">{t("photo.openHint")}</p>}
           <section className="space-y-2">
             <h2 className="text-sm font-medium">{t("photo.color")}</h2>
             <ColorField color={shown} disabled={busy} onColor={setColor} />
@@ -226,7 +231,10 @@ export function Photo({ saves }: { saves: number }) {
             </Button>
           </section>
           <section className="space-y-2">
-            <h2 className="text-sm font-medium">{t("photo.position")}</h2>
+            <h2 className="flex items-center gap-1 text-sm font-medium">
+              {t("photo.position")}
+              <Info text={`${t("place.hint")} ${t("photo.positionHint")}`} />
+            </h2>
             <PlaceButtons
               place={busy ? null : place}
               width={selected?.details.width ?? 0}
@@ -234,7 +242,6 @@ export function Photo({ saves }: { saves: number }) {
               onPlace={setPlace}
               onReset={() => setPlace(old ?? null)}
             />
-            <p className="text-xs text-muted-foreground">{t("photo.positionHint")}</p>
           </section>
           <section className="space-y-2">
             <h2 className="text-sm font-medium">{t("photo.size")}</h2>

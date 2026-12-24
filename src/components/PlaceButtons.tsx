@@ -25,7 +25,6 @@ export function PlaceButtons({ place, width, center, onPlace, onReset }: PlaceBu
   ];
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">{t("place.hint")}</p>
       <div className="grid grid-cols-4 gap-1.5">
         {actions.map(({ name, run }) => (
           <Button key={name} variant="outline" size="sm" disabled={!place} onClick={() => place && run(place)}>

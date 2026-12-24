@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye as EyeIcon, Pause, Play, Undo2, WandSparkles } from "lucide-react";
+import { CircleHelp, Eye as EyeIcon, Pause, Play, Undo2, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
 import { finder } from "@/components/Finder";
+import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
+import { MotionGuide } from "@/components/MotionGuide";
 import { ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { VersionList } from "@/components/VersionList";
@@ -18,9 +20,15 @@ import {
   type Unsure,
   type Version,
 } from "@/lib/backend";
+import { BRUSH, isTyping, resized, useBrushKeys } from "@/lib/brush";
 import { cssColor } from "@/lib/color";
-import { guess, guessEye, guessHairTop, MovingPicture, Painted, pixelsOf, roomOf, type Line } from "@/lib/motion";
+import { CHECK, CHECK_COLOR } from "@/lib/screen";
+import { shrunk } from "@/lib/canvas";
+import { useHistory } from "@/lib/history";
+import { PAINTS } from "@/lib/settings";
+import { chestAxis, guess, guessEye, guessHairTop, guessHead, jointsOf, MovingPicture, outline, Painted, pixelsOf, roomOf, type Line } from "@/lib/motion";
 import { useBusy, useProject } from "@/project/ProjectContext";
+import { useSettings } from "@/settings/SettingsContext";
 import { Button } from "@/shadcn/ui/button";
 import { Checkbox } from "@/shadcn/ui/checkbox";
 import { Slider } from "@/shadcn/ui/slider";
@@ -35,9 +43,13 @@ interface Selected {
   moving: MovingPicture;
   /** null: never set up. */
   saved: Movement | null;
+  /** The painted hair as it was saved. */
+  hair: HTMLImageElement | null;
 }
 
 type Mode = "body" | "eyes" | "hair";
+/** Where a body bends, next to the points that every one needs. */
+type Joint = "head" | "hips" | "knees";
 type Showing = "points" | "moving" | "closed";
 
 /** A point that can be dragged. */
@@ -45,6 +57,10 @@ interface Handle {
   name: string;
   at: Point;
   color: string;
+  /** Not there yet: it can be added by dragging it. */
+  spare?: boolean;
+  /** Not needed for every pose, so it can be taken away again. */
+  remove?: (motion: Movement) => Movement;
   /** Where its name is written, from the point; to the right if missing. */
   side?: Point;
   move: (motion: Movement, to: Point) => Movement;
@@ -55,21 +71,13 @@ const single = (v: number | readonly number[]) => (typeof v === "number" ? v : v
 const NEAR = 16;
 const BODY = "#facc15";
 const EYES = ["#4ade80", "#fb923c"];
-const HAIR = "#22d3ee";
 
-/** From the waist to the neck, and across. */
-function chestAxis(motion: Movement): Point {
-  const [x, y] = [motion.neck[0] - motion.waist[0], motion.neck[1] - motion.waist[1]];
-  const length = Math.max(1, Math.hypot(x, y));
-  return [-y / length, x / length];
-}
-
-function handlesOf(motion: Movement, mode: Mode, t: (key: string) => string): Handle[] {
+function handlesOf(motion: Movement, mode: Mode, paint: string, t: (key: string) => string): Handle[] {
   if (mode === "hair") {
     const { hair } = motion;
     if (!hair) return [];
     const move = (m: Movement, top: Point) => (m.hair ? { ...m, hair: { ...m.hair, top } } : m);
-    return [{ name: t("motion.hairTop"), at: hair.top, color: HAIR, move }];
+    return [{ name: t("motion.hairTop"), at: hair.top, color: paint, move }];
   }
   if (mode === "eyes") {
     return motion.eyes.flatMap((eye, i) => {
@@ -92,6 +100,9 @@ function handlesOf(motion: Movement, mode: Mode, t: (key: string) => string): Ha
   const across = chestAxis(motion);
   const side: Point = [motion.chest[0] + across[0] * motion.width, motion.chest[1] + across[1] * motion.width];
   const parts = ["neck", "chest", "waist", "feet"] as const;
+  const [knees, hips] = jointsOf(motion);
+  // Someone who sits does not bend the knees
+  const joints = [["head", guessHead(motion)], ["hips", hips], ...(motion.legs.strength > 0 ? [["knees", knees]] : [])] as [Joint, Point][];
   return [
     ...parts.map((part) => ({
       name: t(`motion.${part}`),
@@ -99,24 +110,38 @@ function handlesOf(motion: Movement, mode: Mode, t: (key: string) => string): Ha
       color: BODY,
       move: (m: Movement, to: Point) => ({ ...m, [part]: to }),
     })),
+    ...joints.map(([part, usual]) => ({
+      name: t(`motion.${part}`),
+      at: motion[part] ?? usual,
+      color: BODY,
+      spare: !motion[part],
+      move: (m: Movement, to: Point) => ({ ...m, [part]: to }),
+      remove: (m: Movement) => ({ ...m, [part]: null }),
+    })),
     {
       name: t("motion.width"),
       at: side,
       color: BODY,
-      move: (m, to) => ({
-        ...m,
-        width: Math.max(10, Math.round(Math.hypot(to[0] - m.chest[0], to[1] - m.chest[1]))),
-      }),
+      move: (m, to) => {
+        const [x, y] = [to[0] - m.chest[0], to[1] - m.chest[1]];
+        const width = Math.hypot(x, y);
+        // Too close to the middle it has no direction
+        return width < 10 ? { ...m, width: 10 } : { ...m, width, angle: Math.atan2(y, x) };
+      },
     },
   ];
 }
+
+/** The line from the feet to the head, with the joints that were placed. */
+const lineOf = ({ feet, knees, hips, waist, chest, neck, head }: Movement) =>
+  [feet, knees, hips, waist, chest, neck, head].filter((p): p is Point => !!p);
 
 type Bounds = [number, number, number, number];
 
 /** The picture and the points of the body that are outside of it. */
 function boundsOf(pixels?: ImageData, motion?: Movement | null): Bounds {
   const { width, height } = pixels ?? { width: 1, height: 1 };
-  const points = motion ? [motion.feet, motion.waist, motion.chest, motion.neck] : [];
+  const points = motion ? lineOf(motion) : [];
   const reach = (of: number, end: number): [number, number] => {
     const [low, high] = [Math.min(0, ...points.map((p) => p[of])), Math.max(end, ...points.map((p) => p[of]))];
     // Enough to drag it further
@@ -137,6 +162,8 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   /** What will be saved. Kept while the character stands still, so it can be turned on again. */
   const [wish, setMotion] = useState<Movement | null>(null);
   const motion = wish?.on ? wish : null;
+  /** The painted hair is this picture and the lines that were drawn since. */
+  const [hairFrom, setHairFrom] = useState<HTMLImageElement | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [mode, setMode] = useState<Mode>("body");
   const [showing, setShowing] = useState<Showing>("points");
@@ -150,22 +177,43 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
 
   const page = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
+  const spare = useRef<HTMLCanvasElement[]>([]);
   const pictures = useRef(0);
+  const { settings, updateSettings } = useSettings();
+  /** Yellow behind the picture while hair is painted. null: if the hair can be seen better that way. */
+  const [yellow, setYellow] = useState<boolean | null>(null);
+  const [yellowIsBetter, setYellowIsBetter] = useState(true);
+  /** The name of the point that is dragged. */
+  const [grabbed, setGrabbed] = useState<string | null>(null);
   const dragged = useRef<{ handle: Handle; index: number } | null>(null);
+  /** For double clicks. */
+  const clicked = useRef({ name: "", time: 0 });
   const line = useRef<Line | null>(null);
 
   const versions = overview?.versions ?? [];
   const changed =
     selected !== null &&
     (motion !== null || selected.saved !== null) &&
-    (JSON.stringify(wish) !== JSON.stringify(selected.saved) || lines.length > 0);
+    (JSON.stringify(wish) !== JSON.stringify(selected.saved) || lines.length > 0 || hairFrom !== selected.hair);
   guard.current.moving = changed;
 
   const fail = useCallback((e: unknown) => setMessage({ kind: "problem", text: problemText(e, t) }), [t]);
 
   const wanted = useRef("");
+  const latest = useRef({ key: "", background: [21, 33, 31] as readonly number[] });
+  latest.current.background = overview?.background ?? [21, 33, 31];
+  const history = useHistory({ wish, hairFrom, lines }, (old) => {
+    if (!selected) return;
+    selected.painted.load(old.hairFrom);
+    selected.painted.redraw(old.lines);
+    setMotion(old.wish);
+    setHairFrom(old.hairFrom);
+    setLines(old.lines);
+    setBounds(boundsOf(selected.pixels, old.wish));
+  });
+  const { opened } = history;
   const show = useCallback(
-    async (item: Version) => {
+    async (item: Version, keepSteps = false) => {
       wanted.current = item.key;
       try {
         const n = ++pictures.current;
@@ -177,12 +225,20 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
         if (wanted.current !== item.key) return; // another one was clicked meanwhile
         const pixels = pixelsOf(image);
         const painted = new Painted(pixels, image, hair);
+        const [color, behind] = [painted.color(), latest.current.background];
+        const away = (from: readonly number[]) => Math.hypot(...from.map((n, i) => n - (color ?? behind)[i]));
+        setYellowIsBetter(away(CHECK) > away(behind));
+        if (latest.current.key !== item.key) setYellow(null);
+        latest.current.key = item.key;
         const moving = new MovingPicture(image, pixels);
         setSelected((old) => {
           old?.moving.free();
-          return { item, image, pixels, painted, moving, saved };
+          return { item, image, pixels, painted, moving, saved, hair };
         });
+        // What was saved can still be taken back
+        opened(keepSteps);
         setMotion(saved);
+        setHairFrom(hair);
         setBounds(boundsOf(pixels, saved));
         setLines([]);
         setShowing("points");
@@ -195,15 +251,19 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
 
   // Only while the page is open: large pictures take a moment. Unsaved work stays
   const shown = useRef(-1);
+  const saving = useRef(false);
   useEffect(() => {
     if (!active || shown.current === revision) return;
     shown.current = revision;
     const item = versions.find((v) => v.key === wanted.current) ?? versions[0];
     if (changed && selected && item?.key === selected.item.key) return;
-    if (item) void show(item);
+    if (item) void show(item, saving.current);
     else {
+      opened(false);
       setSelected(null);
       setMotion(null);
+      setHairFrom(null);
+      setLines([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision, active]);
@@ -214,7 +274,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     selected.moving.setUp(motion, selected.painted);
     if (showing === "closed") selected.moving.closeEyes();
     view.current?.redraw();
-  }, [selected, motion, showing, lines]);
+  }, [selected, motion, showing, lines, hairFrom]);
 
   useEffect(() => {
     if (!selected || showing !== "moving" || !active) return;
@@ -230,24 +290,22 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     return () => cancelAnimationFrame(frame);
   }, [selected, showing, active]);
 
-  const undo = useCallback(() => {
-    if (line.current || !selected || busy) return;
-    setLines((old) => {
-      const next = old.slice(0, -1);
-      selected.painted.redraw(next);
-      return next;
-    });
-  }, [selected, busy]);
+  const undo = useRef(() => {});
+  undo.current = () => {
+    if (busy) return;
+    setMessage(null);
+    history.undo();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || e.target instanceof HTMLInputElement) return;
+      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || isTyping(e)) return;
       if (!page.current?.getClientRects().length) return;
       e.preventDefault();
-      undo();
+      undo.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo]);
+  }, []);
 
   const pick = async (item: Version) => {
     if (busy || item.key === selected?.item.key) return;
@@ -299,32 +357,57 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
 
   const unsureText = (unsure: Unsure[]) => unsure.map((part) => t(`motion.${part}`)).join(", ");
 
-  /** Looks for the body, the eyes and the hair on the picture. How strong and fast it moves stays. */
-  const find = async ({ item, painted, pixels }: Selected, old: Movement | null) => {
-    const { motion: found, unsure } = await backend.findMotion(item.key);
-    painted.load(await loadImage(pictureUrl(`found-hair/${item.key}`, ++pictures.current), true));
+  const loadHair = async ({ painted }: Selected, from: string) => {
+    const hair = await loadImage(pictureUrl(from, ++pictures.current), true);
+    painted.load(hair);
     painted.redraw([]);
+    setHairFrom(hair);
     setLines([]);
-    const { sway, legs, breathing, steady, blink } = old ?? found;
-    const hair = found.hair && { ...found.hair, ...(old?.hair && { ...old.hair, top: found.hair.top }) };
-    const next = { ...found, sway, legs, breathing, steady, blink, hair };
+  };
+  const showFound = (next: Movement, { pixels }: Selected, unsure: Unsure[]) => {
     setMotion(next);
     setBounds(boundsOf(pixels, next));
     setMessage({
       kind: "info",
       text: unsure.length ? t("motion.foundPart", { parts: unsureText(unsure) }) : t("motion.found"),
     });
-    return next;
+  };
+  /** Looks for the body, the eyes and the hair on the picture. */
+  const findEverything = async (on: Selected) => {
+    const { motion: found, unsure } = await backend.findMotion(on.item.key);
+    await loadHair(on, `found-hair/${on.item.key}`);
+    showFound(found, on, unsure);
+  };
+  /** Only one of them. The others stay, and how strong and fast it moves. */
+  const findPart = async (part: Mode, on: Selected, old: Movement) => {
+    const { motion: found, unsure } = await backend.findMotion(on.item.key);
+    const nothing = part === "eyes" ? !found.eyes.length : part === "hair" && !found.hair;
+    if (nothing) {
+      setMessage({ kind: "info", text: t("motion.notFound") });
+      return;
+    }
+    const next = { ...old };
+    if (part === "eyes") next.eyes = found.eyes;
+    else if (part === "hair") {
+      next.hair = found.hair && { ...found.hair, ...old.hair, top: found.hair.top };
+      await loadHair(on, `found-hair/${on.item.key}`);
+    } else {
+      const { feet, knees, hips, waist, chest, width, angle, neck, head, sway, legs, breathing } = found;
+      Object.assign(next, { feet, knees, hips, waist, chest, width, angle, neck, head });
+      // Nobody has chosen these yet, so they can fit the pose
+      const first = !on.saved && [old.sway, old.legs, old.breathing].every((p) => p.strength === 1 && p.speed === 1);
+      if (first) Object.assign(next, { sway, legs, breathing });
+    }
+    showFound(next, on, unsure.filter((u) => u === part));
+    if (part === "eyes") lookAt(part, next);
   };
   const findAgain = async () => {
     if (!selected || !motion) return;
     setBusy(true);
-    setMessage({ kind: "busy", text: t("motion.finding") });
+    setMessage({ kind: "busy", text: t(`motion.finding.${mode}`) });
     try {
-      // Values that were never saved are only a first guess
-      const next = await find(selected, selected.saved && motion);
       setShowing("points");
-      if (mode === "eyes") lookAt(mode, next);
+      await findPart(mode, selected, motion);
     } catch (e) {
       fail(e);
     }
@@ -363,20 +446,19 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   /** For the first time: like another version of the same pose, else it is looked for, or a guess. */
   const setUp = async () => {
     if (!selected) return;
-    const { item, painted, pixels } = selected;
+    const { item, pixels } = selected;
     setBusy(true);
     setMessage(null);
     try {
       const other = await backend.poseMotion(item.key);
       if (!other && canFind) {
-        setMessage({ kind: "busy", text: t("motion.finding") });
-        await find(selected, null);
+        setMessage({ kind: "busy", text: t("motion.finding.all") });
+        await findEverything(selected);
         setBusy(false);
         return;
       }
       if (other) {
-        painted.load(await loadImage(pictureUrl(`pose-hair/${item.key}`, ++pictures.current), true));
-        painted.redraw([]);
+        await loadHair(selected, `pose-hair/${item.key}`);
         setMessage({ kind: "info", text: t("motion.fromPose") });
       }
       const next = other ? { ...other, on: true } : guess(pixels);
@@ -399,21 +481,30 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
       // Without any painted hair there is nothing to move
       const next = { ...wish, hair: hair && length ? { ...hair, length } : null };
       await backend.saveMotion(item.key, next, await painted.file());
+      saving.current = true;
+      opened(true);
       setLines([]);
       setSelected({ ...selected, saved: wish });
       await reload();
       const now = versions.find((v) => v.key === item.key);
-      if (now) await show(now);
+      if (now) await show(now, true);
       const text = t(next.on ? "motion.saved" : "motion.stopped");
       setMessage({ kind: "done", text: hair && !next.hair ? `${text}\n\n${t("motion.noHair")}` : text });
     } catch (e) {
       fail(e);
     }
+    saving.current = false;
     setBusy(false);
   };
 
-  const handles = motion && showing === "points" ? handlesOf(motion, mode, t) : [];
+  const handles = motion && showing === "points" ? handlesOf(motion, mode, settings.paint, t) : [];
   const painting = mode === "hair" && !!motion?.hair && showing === "points";
+
+  const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger));
+  useBrushKeys(page, painting ? { onSize: onBrushSize, onErase: setErase } : null);
+
+  const onYellow = painting && (yellow ?? yellowIsBetter);
+  selected?.painted.setPaint(settings.paint);
 
   const overlay = (context: CanvasRenderingContext2D, place: (p: Point) => Point) => {
     if (!motion || !selected || showing !== "points") return;
@@ -430,25 +521,26 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     if (mode === "body") {
       const across = chestAxis(motion);
       const side = (n: number): Point => [motion.chest[0] + across[0] * n, motion.chest[1] + across[1] * n];
-      path([motion.feet, motion.waist, motion.chest, motion.neck], BODY);
+      path(lineOf(motion), BODY);
       path([side(-motion.width), side(motion.width)], BODY);
     } else if (mode === "hair") {
       const [x, y] = place([0, 0]);
       const [right, bottom] = place([selected.pixels.width, selected.pixels.height]);
       context.globalAlpha = 0.45;
-      context.drawImage(selected.painted.tinted, x, y, right - x, bottom - y);
+      context.drawImage(shrunk(selected.painted.tinted, (right - x) / selected.pixels.width, spare.current), x, y, right - x, bottom - y);
       context.globalAlpha = 1;
     }
     // Also while painting: hair must not cover an eye that is open
     if (mode !== "body") {
-      motion.eyes.forEach((e, i) => path([e.corners[0], e.top, e.corners[1], e.bottom], EYES[i], true));
+      motion.eyes.forEach((e, i) => path(outline(e), EYES[i], true));
     }
     context.font = "12px system-ui, sans-serif";
     context.textBaseline = "middle";
-    for (const { at, color, name, side: [dx, dy] = [1, 0] } of handles) {
+    for (const { at, color, name, spare: missing, side: [dx, dy] = [1, 0] } of handles) {
       const [x, y] = place(at);
+      context.globalAlpha = missing ? 0.6 : 1;
       context.beginPath();
-      context.arc(x, y, 6, 0, 2 * Math.PI);
+      context.arc(x, y, missing ? 4 : 6, 0, 2 * Math.PI);
       context.fillStyle = color;
       context.fill();
       context.lineWidth = 2;
@@ -457,10 +549,12 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
       context.lineWidth = 3;
       context.textAlign = dx ? (dx > 0 ? "left" : "right") : "center";
       const [tx, ty] = [x + dx * 11, y + dy * 16];
-      context.strokeText(name, tx, ty);
+      const text = missing ? `+ ${name}` : name;
+      context.strokeText(text, tx, ty);
       context.fillStyle = "#fff";
-      context.fillText(name, tx, ty);
+      context.fillText(text, tx, ty);
     }
+    context.globalAlpha = 1;
   };
 
   const onPress = (point: Point, zoom: number) => {
@@ -471,7 +565,18 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
       const away = Math.hypot(handle.at[0] - point[0], handle.at[1] - point[1]);
       if (away < nearest) [nearest, dragged.current] = [away, { handle, index }];
     });
-    if (dragged.current || !painting) return;
+    const found = dragged.current as { handle: Handle } | null;
+    setGrabbed(found?.handle.name ?? null);
+    const now = performance.now();
+    const twice = found && clicked.current.name === found.handle.name && now - clicked.current.time < 400;
+    clicked.current = { name: found?.handle.name ?? "", time: found?.handle.spare ? 0 : now };
+    if (twice && found.handle.remove) {
+      setMotion(found.handle.remove(motion));
+      dragged.current = null;
+      return;
+    }
+    if (found?.handle.spare) setMotion(found.handle.move(motion, found.handle.at));
+    if (found || !painting) return;
     line.current = { erase, similar, eyes: motion!.eyes, radius: radius / zoom, points: [point] };
     selected.painted.draw(line.current, line.current.points);
     view.current?.redraw();
@@ -497,7 +602,11 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     const done = line.current;
     if (dragged.current) setBounds(boundsOf(selected?.pixels, motion));
     line.current = dragged.current = null;
-    if (done) setLines((old) => [...old, done]);
+    setGrabbed(null);
+    if (!done) return;
+    selected?.painted.finish(done);
+    view.current?.redraw();
+    setLines((old) => [...old, done]);
   };
 
   /** 100% is normal. */
@@ -525,11 +634,12 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
       {slider(t("motion.speed"), part.speed, (speed) => change({ speed }), 0.3, 3)}
     </>
   );
-  const heading = (title: string, on: boolean, toggle: (on: boolean) => void) => (
-    <label className="flex items-center justify-between gap-2 text-sm font-medium">
-      {title}
-      <Switch checked={on} disabled={busy} onCheckedChange={toggle} />
-    </label>
+  const heading = (name: string, on: boolean, toggle: (on: boolean) => void, info?: string) => (
+    <div className="flex items-center gap-1 text-sm font-medium">
+      <label htmlFor={`motion-${name}`}>{t(`motion.${name}`)}</label>
+      {info && <Info text={t(`motion.${info}`)} />}
+      <Switch id={`motion-${name}`} className="ml-auto" checked={on} disabled={busy} onCheckedChange={toggle} />
+    </div>
   );
 
   return (
@@ -560,6 +670,21 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
               <ToggleGroupItem value="eyes">{t("motion.eyes")}</ToggleGroupItem>
               <ToggleGroupItem value="hair">{t("motion.hair")}</ToggleGroupItem>
             </ToggleGroup>
+            <Button
+              variant="outline"
+              size="sm"
+              title="Ctrl+Z"
+              disabled={busy || !history.canUndo}
+              onClick={() => undo.current()}
+            >
+              <Undo2 /> {t("tools.undo")}
+            </Button>
+            {mode === "body" && showing === "points" && (
+              <div className="flex items-center gap-1">
+                {t("motion.joints")}
+                <Info text={t("motion.jointsHint")} below />
+              </div>
+            )}
             {mode === "eyes" && motion.eyes.length > 0 && showing !== "moving" && (
               <Button
                 variant={showing === "closed" ? "default" : "outline"}
@@ -587,60 +712,98 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                   <div className="w-20">
                     <Slider
                       aria-label={t("tools.brush")}
-                      min={3}
-                      max={80}
+                      min={BRUSH.min}
+                      max={BRUSH.max}
                       value={[radius]}
                       onValueChange={(v) => setRadius(single(v))}
                     />
                   </div>
+                  <Info text={t("motion.brushHint")} below />
                 </div>
-                {!erase && (
-                  <label className="flex items-center gap-2" title={t("motion.similarHint")}>
-                    <Checkbox checked={similar} onCheckedChange={(on) => setSimilar(on)} />
-                    {t("motion.similar")}
-                  </label>
-                )}
-                <Button variant="outline" size="sm" disabled={busy || !lines.length} onClick={undo}>
-                  <Undo2 /> {t("tools.undo")}
-                </Button>
+                <label className={`flex items-center gap-2 ${erase ? "opacity-50" : ""}`} title={t("motion.similarHint")}>
+                  <Checkbox checked={similar} disabled={erase} onCheckedChange={(on) => setSimilar(on)} />
+                  {t("motion.similar")}
+                </label>
+                <label className="flex items-center gap-2" title={t("motion.yellowHint")}>
+                  <Checkbox checked={onYellow} onCheckedChange={(on) => setYellow(on)} />
+                  {t("motion.yellow")}
+                </label>
+                <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t("motion.paintColor")} title={t("motion.paintColor")}>
+                  {PAINTS.map((paint) => (
+                    <button
+                      key={paint}
+                      type="button"
+                      role="radio"
+                      aria-checked={paint === settings.paint}
+                      aria-label={paint}
+                      className="size-5 rounded-full ring-offset-2 ring-offset-background outline-none aria-checked:ring-2 aria-checked:ring-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      style={{ background: paint }}
+                      onClick={() => updateSettings({ paint })}
+                    />
+                  ))}
+                </div>
               </>
             )}
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={settings.motionGuide}
+              onClick={() => updateSettings({ motionGuide: !settings.motionGuide })}
+            >
+              <CircleHelp /> {t("motion.guide.open")}
+            </Button>
             <ZoomTools view={view} hint={mode === "eyes"} />
           </div>
         )}
-        <div className="relative min-h-0 flex-1 bg-neutral-800">
-          {versions.length === 0 && (
-            <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-neutral-300">{t("characters.none")}</p>
+        <div className="flex min-h-0 flex-1">
+          {motion && settings.motionGuide && showing === "points" && (
+            <MotionGuide
+              mode={mode}
+              paint={settings.paint}
+              current={grabbed}
+              canFind={canFind}
+              onClose={() => updateSettings({ motionGuide: false })}
+            />
           )}
-          <PictureView
-            ref={view}
-            image={selected ? (motion && showing !== "points" ? selected.moving.canvas : selected.image) : null}
-            width={selected?.pixels.width ?? 1}
-            height={selected?.pixels.height ?? 1}
-            room={motion && showing !== "points" ? roomOf(motion) : 0}
-            bounds={motion && mode === "body" && showing === "points" ? bounds : undefined}
-            background={cssColor(overview?.background ?? [21, 33, 31])}
-            brush={painting ? radius : undefined}
-            overlay={overlay}
-            onPress={onPress}
-            onDrag={onDrag}
-            onRelease={onRelease}
-          />
+          <div className="relative min-w-0 flex-1 bg-neutral-800">
+            {versions.length === 0 && (
+              <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-neutral-300">{t("characters.none")}</p>
+            )}
+            <PictureView
+              ref={view}
+              image={selected ? (motion && showing !== "points" ? selected.moving.canvas : selected.image) : null}
+              width={selected?.pixels.width ?? 1}
+              height={selected?.pixels.height ?? 1}
+              room={motion && showing !== "points" ? roomOf(motion) : 0}
+              bounds={motion && mode === "body" && showing === "points" ? bounds : undefined}
+              background={onYellow ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31])}
+              brush={painting ? { radius, erase, color: settings.paint } : undefined}
+              onBrushSize={onBrushSize}
+              overlay={overlay}
+              onPress={onPress}
+              onDrag={onDrag}
+              onRelease={onRelease}
+            />
+          </div>
         </div>
       </section>
       <aside className="flex w-80 shrink-0 flex-col border-l">
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
           {selected && (
             <section className="space-y-2">
-              {heading(t("motion.on"), motion !== null, (on) => {
-                if (wish) setMotion({ ...wish, on });
-                else void setUp();
-                if (on) work("body");
-              })}
-              <p className="text-xs text-muted-foreground">{t(motion ? "motion.hint" : "motion.offHint")}</p>
+              {heading(
+                "on",
+                motion !== null,
+                (on) => {
+                  if (wish) setMotion({ ...wish, on });
+                  else void setUp();
+                  if (on) work("body");
+                },
+                motion ? "hint" : "offHint",
+              )}
               {motion && canFind && (
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void findAgain()}>
-                  <WandSparkles /> {t("motion.find")}
+                  <WandSparkles /> {t(`motion.find.${mode}`)}
                 </Button>
               )}
               {!motion && canFind && never > 0 && (
@@ -653,13 +816,13 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
           )}
           {motion && (
             <>
-              <section className="space-y-3">
-                <h2 className="text-sm font-medium">{t("motion.body")}</h2>
-                <p className="text-xs text-muted-foreground">{t("motion.bodyHint")}</p>
-              </section>
+              <h2 className="flex items-center gap-1 text-sm font-medium">
+                {t("motion.body")}
+                <Info text={t("motion.bodyHint")} />
+              </h2>
               {(["sway", "legs", "breathing"] as const).map((part) => (
                 <section key={part} className="space-y-3">
-                  {heading(t(`motion.${part}`), motion[part].strength > 0, (on) =>
+                  {heading(part, motion[part].strength > 0, (on) =>
                     setMotion({ ...motion, [part]: { ...motion[part], strength: on ? 1 : 0 } }),
                   )}
                   {motion[part].strength > 0 &&
@@ -668,7 +831,10 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
               ))}
               {(motion.sway.strength > 0 || motion.legs.strength > 0 || motion.breathing.strength > 0) && (
                 <section className="space-y-3">
-                  <h2 className="text-sm font-medium">{t("motion.rhythm")}</h2>
+                  <h2 className="flex items-center gap-1 text-sm font-medium">
+                    {t("motion.rhythm")}
+                    <Info text={t("motion.rhythmHint")} />
+                  </h2>
                   <ToggleGroup
                     variant="outline"
                     size="sm"
@@ -680,14 +846,12 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                     <ToggleGroupItem value="random">{t("motion.random")}</ToggleGroupItem>
                     <ToggleGroupItem value="steady">{t("motion.steady")}</ToggleGroupItem>
                   </ToggleGroup>
-                  <p className="text-xs text-muted-foreground">{t("motion.rhythmHint")}</p>
                 </section>
               )}
               <section className="space-y-3">
-                {heading(t("motion.blink"), motion.eyes.length > 0, (on) => setEyes(on ? 2 : 0))}
+                {heading("blink", motion.eyes.length > 0, (on) => setEyes(on ? 2 : 0), "eyesHint")}
                 {motion.eyes.length > 0 && (
                   <>
-                    <p className="text-xs text-muted-foreground">{t("motion.eyesHint")}</p>
                     <ToggleGroup
                       variant="outline"
                       size="sm"
@@ -715,10 +879,9 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                 )}
               </section>
               <section className="space-y-3">
-                {heading(t("motion.hairMoves"), motion.hair !== null, setHair)}
+                {heading("hairMoves", motion.hair !== null, setHair, "hairHint")}
                 {motion.hair && (
                   <>
-                    <p className="text-xs text-muted-foreground">{t("motion.hairHint")}</p>
                     {sliders(motion.hair, changeHair)}
                     {slider(t("motion.waves"), motion.hair.waves, (waves) => changeHair({ waves }))}
                   </>

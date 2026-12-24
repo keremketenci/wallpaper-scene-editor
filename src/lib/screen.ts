@@ -4,7 +4,8 @@ export const SCREEN_W = 1920;
 export const SCREEN_H = 1080;
 
 /** Shows leftovers of the old background better than any color of the wallpaper. */
-export const CHECK_COLOR = "rgb(240 225 150)";
+export const CHECK = [240, 225, 150] as const;
+export const CHECK_COLOR = `rgb(${CHECK.join(" ")})`;
 
 export function zoomed(place: Place, factor: number): Place {
   return { ...place, scale: Math.min(3, Math.max(0.05, place.scale * factor)) };

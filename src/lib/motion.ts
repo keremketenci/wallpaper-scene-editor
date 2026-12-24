@@ -1,8 +1,9 @@
 import type { Eye, Motion, Point } from "@/lib/backend";
+import { drawLine } from "@/lib/brush";
 import fragment from "../../src-tauri/src/motion/character_motion.frag?raw";
 import { createMotion, type MotionState, type Wanted } from "../../src-tauri/src/motion/motion_state.js";
 
-/** The painted hair has half the size of the picture, see PART in motion.rs. */
+/** What the effect reads has half the size of the picture, see PART in motion.rs. */
 const PART = 2;
 /** See motion.rs. */
 const [SOFT, FREE, HOLD, ROOM] = [0.03, 0.09, 0.06, 0.23];
@@ -27,6 +28,29 @@ function cutEdges(motion: Motion, { data, width, height }: ImageData): number[] 
 
 const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
+
+/** The direction of the line across the chest, see `across` in motion.rs. */
+export function chestAxis({ neck, waist, angle }: Motion): Point {
+  if (angle != null) return [Math.cos(angle), Math.sin(angle)];
+  const [x, y] = minus(neck, waist);
+  const length = Math.max(1, Math.hypot(x, y));
+  return [-y / length, x / length];
+}
+
+/** Knees and hips. Without points of their own they are on the way from the feet to the waist, as in motion.rs. */
+export function jointsOf({ feet, waist, knees, hips }: Motion): [Point, Point] {
+  const on = (end: Point, part: number): Point => [0, 1].map((i) => feet[i] + (end[i] - feet[i]) * part) as Point;
+  const high = hips ?? on(waist, 0.88);
+  return [knees ?? on(high, 0.57), high];
+}
+
+/** Where the neck probably meets the head: on the way to the eyes, or straight up. */
+export function guessHead({ neck, waist, eyes }: Motion): Point {
+  const points = eyes.flatMap((e) => e.corners);
+  const middle = (of: number) => points.reduce((sum, p) => sum + p[of], 0) / points.length;
+  const way = points.length ? minus([middle(0), middle(1)], neck).map((n) => n * 0.38) : minus(neck, waist).map((n) => n * 0.2);
+  return [Math.round(neck[0] + way[0]), Math.round(neck[1] + way[1])];
+}
 
 /** Which part of the picture is filled in every row. */
 function rows(picture: ImageData) {
@@ -125,40 +149,243 @@ function axes(eye: Eye) {
   return { a, b, ...way };
 }
 
-type Skin = [number, number, number];
-
-/** The color of the skin above and below an eye, the same as `skin_of` in motion.rs. */
-function skin(eye: Eye, { width: w, height: h, data }: ImageData): [Skin, Skin] {
+/** How far down a lid is at a part of the way between the corners, see `depth` in motion.rs. */
+function depthOf(eye: Eye, lid: Point, along: number): number {
   const { a, width, right, down } = axes(eye);
-  const whole = Math.max(1, dot(minus(eye.bottom, eye.top), down));
-  const row = (from: Point, away: number): Skin => {
-    const depth = dot(minus(from, a), down) + away;
-    const found: Skin[] = [];
-    for (let i = 0; i <= 16; i++) {
-      const along = width * (0.3 + (0.4 * i) / 16);
-      const [x, y] = [0, 1].map((k) => Math.round(a[k] + right[k] * along + down[k] * depth));
-      const at = (y * w + x) * 4;
-      if (x < 0 || y < 0 || x >= w || y >= h || data[at + 3] <= 200) continue;
-      found.push([data[at] / 255, data[at + 1] / 255, data[at + 2] / 255]);
+  const from = minus(lid, a);
+  const top = Math.min(0.8, Math.max(0.2, dot(from, right) / width));
+  const away = (along - top) / (along < top ? top : 1 - top);
+  return dot(from, down) * Math.max(0, 1 - away * away);
+}
+
+/** The line around an eye as the effect sees it: along the upper lid and back along the lower one. */
+export function outline(eye: Eye): Point[] {
+  const { a, width, right, down } = axes(eye);
+  const steps = Array.from({ length: 21 }, (_, i) => i / 20);
+  const [upper, lower] = [eye.top, eye.bottom].map((lid) =>
+    steps.map((n): Point => {
+      const depth = depthOf(eye, lid, n);
+      return [a[0] + right[0] * n * width + down[0] * depth, a[1] + right[1] * n * width + down[1] * depth];
+    }),
+  );
+  return [...upper, ...lower.reverse()];
+}
+
+type Color = [number, number, number];
+type Tones = [Color, Color, Color];
+
+/** The skin above and below an eye, each at three places, the same as `tones_of` in motion.rs. */
+function tones(eye: Eye, { width: w, height: h, data }: ImageData): [Tones, Tones] {
+  const { a, width, right, down } = axes(eye);
+  const spots = (lid: Point, side: number, column: number): Color[] => {
+    const found: Color[] = [];
+    for (let i = 0; i <= 8; i++) {
+      for (let k = 0; k <= 8; k++) {
+        const along = column + 0.16 * (i / 4 - 1);
+        const depth = depthOf(eye, lid, along) + side * width * (0.1 + 0.025 * k);
+        const [x, y] = [0, 1].map((n) => Math.round(a[n] + right[n] * along * width + down[n] * depth));
+        const at = (y * w + x) * 4;
+        if (x < 0 || y < 0 || x >= w || y >= h || data[at + 3] <= 200) continue;
+        found.push([data[at] / 255, data[at + 1] / 255, data[at + 2] / 255]);
+      }
     }
-    if (!found.length) return [0.85, 0.7, 0.63];
-    const light = (c: Skin) => c[0] + c[1] + c[2];
-    found.sort((p, q) => light(p) - light(q));
-    const third = Math.floor(found.length / 3);
-    const middle = found.slice(third, found.length - third);
-    return [0, 1, 2].map((k) => middle.reduce((sum, c) => sum + c[k], 0) / middle.length) as Skin;
+    return found;
   };
-  return [row(eye.top, -whole * 0.35), row(eye.bottom, whole * 0.5)];
+  const usual = (all: Color[], place = 0.5): Color | null =>
+    all.length ? ([0, 1, 2].map((n) => all.map((c) => c[n]).sort((p, q) => p - q)[Math.floor(all.length * place)]) as Color) : null;
+  const columns = [0.15, 0.5, 0.85];
+  const skin = usual(columns.flatMap((c) => spots(eye.bottom, 1, c))) ?? [0.85, 0.7, 0.63];
+  const light = (c: Color) => (c[0] + c[1] + c[2]) / 3 + 0.01;
+  const isSkin = (c: Color) => {
+    const [p, q] = [light(c), light(skin)];
+    const [tint, full] = [c.map((n) => n / p - 1), skin.map((n) => n / q - 1)];
+    const much = Math.max(0.01, Math.hypot(...full));
+    const part = tint.reduce((sum, n, i) => sum + n * full[i], 0) / much;
+    const other = Math.hypot(...tint.map((n, i) => n - (full[i] / much) * part));
+    return other < 0.1 && part > Math.max(much * 0.35, Math.min(much * 0.6, 0.11)) && part < much + 0.13 && p > q * 0.6 && p < q * 1.3;
+  };
+  return ([[eye.top, -1], [eye.bottom, 1]] as const).map(([lid, side]) => {
+    const place = side < 0 ? 0.65 : 0.5;
+    const all = columns.map((c) => spots(lid, side, c));
+    if (side < 0 && !all.flat().some(isSkin)) return all.map((c) => usual(c, place) ?? skin);
+    const only = all.map((c) => c.filter(isSkin));
+    const row = usual(only.flat(), place) ?? skin;
+    return only.map((c) => (c.length < 8 ? row : (usual(c, place) ?? row)));
+  }) as [Tones, Tones];
 }
 
 export interface Line {
   erase: boolean;
-  /** Only paints what has a color like the spot where the line starts, and nothing on these eyes. */
+  /** Only paints what has a color like the spots the line goes over, and no skin. Nothing on these eyes. */
   similar: boolean;
   eyes: Eye[];
   /** In pixels of the picture. */
   radius: number;
   points: Point[];
+}
+
+/** Tint and light of a color. Shadows and shine on hair keep its tint, but the darker, the less it can be told. */
+class Shade {
+  readonly light: number;
+  private readonly tint: Color;
+  constructor(r: number, g: number, b: number) {
+    this.light = (r + g + b) / 3 + 1;
+    this.tint = [r / this.light, g / this.light, b / this.light];
+  }
+  away({ light, tint }: Shade): number {
+    const [r, g, b] = this.tint;
+    const other = Math.hypot(r - tint[0], g - tint[1], b - tint[2]);
+    return other * Math.min(1, this.light / 70, light / 70) * 2.6 + Math.abs(Math.log(this.light / light)) * 0.45;
+  }
+}
+
+/** Added to what `judge` finds, up to 100, for a possible bright spot. */
+const SHINE = 101;
+const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+
+/**
+ * Which pixels are the same thing as what a line was drawn on. A pixel counts if it is closer to the
+ * colors under the middle of the brush than to skin.
+ */
+class Likeness {
+  private readonly wanted: Shade[] = [];
+  /** Those that did not come from others: where the line started. */
+  private readonly starts: Shade[] = [];
+  private readonly skin: Shade[];
+  /** What is under the brush now, if it is something else, and for how long already. */
+  private other: { shade: Shade; way: number } | null = null;
+  private last: Point | null = null;
+  private readonly radius: number;
+  private readonly width: number;
+  private readonly height: number;
+  /** Every pixel is asked for many times while the brush moves. 0: not known yet, else 1 to 255. */
+  private readonly known: Uint8Array;
+  /** The same for colors, plus 1, see `judge`. */
+  private readonly judged = new Uint8Array(1 << 18);
+  /** How thick the dark lines around the strands may be. */
+  private readonly edge: number;
+
+  /** `pictures`: the picture, also blurred. */
+  constructor(private readonly pictures: ImageData[], { points: [start], eyes, radius }: Line) {
+    this.radius = radius;
+    this.width = pictures[0].width;
+    this.height = pictures[0].height;
+    this.known = new Uint8Array(this.width * this.height);
+    this.edge = Math.max(1, Math.round(this.height / 1100));
+    const first = this.under(start);
+    this.wanted.push(first);
+    this.starts.push(first);
+    const skin = eyes.flatMap((eye) => tones(eye, pictures[0]).flat());
+    // Who starts on something that looks like skin wants to paint it
+    this.skin = skin.map((c) => new Shade(c[0] * 255, c[1] * 255, c[2] * 255)).filter((c) => c.away(first) > 0.15);
+  }
+
+  private under([px, py]: Point): Shade {
+    const x = Math.min(this.width - 1, Math.max(0, Math.floor(px)));
+    const y = Math.min(this.height - 1, Math.max(0, Math.floor(py)));
+    const { data } = this.pictures[1];
+    const at = (y * this.width + x) * 4;
+    return new Shade(data[at], data[at + 1], data[at + 2]);
+  }
+
+  private nearest(all: Shade[], c: Shade): number {
+    let best = 9;
+    for (const other of all) best = Math.min(best, c.away(other));
+    return best;
+  }
+
+  /**
+   * Lighter and darker parts of the same strand are the same. Something else only counts if the brush
+   * follows it for a while: not an earring on the way, but the hair if the line starts next to it.
+   */
+  learn(points: Point[]) {
+    const before = this.wanted.length;
+    for (const point of points) {
+      const { last } = this;
+      // Every piece of a line starts where the one before it ended
+      if (last && point[0] === last[0] && point[1] === last[1]) continue;
+      const c = this.under(point);
+      const away = this.nearest(this.wanted, c);
+      const known = away <= 0.12 || this.nearest(this.skin, c) < Math.min(away * 1.3, 0.25);
+      const close = away < 0.35 && this.nearest(this.starts, c) < 0.9;
+      if (known || close) this.other = null;
+      else if (this.other && last && c.away(this.other.shade) < 0.25) {
+        this.other.way += Math.hypot(...minus(point, last));
+      } else this.other = { shade: c, way: 0 };
+      if (this.other && this.other.way > this.radius * 0.8) {
+        this.starts.push(c);
+        this.wanted.push(c);
+        this.other = null;
+      } else if (!known && close && this.wanted.length < 16) this.wanted.push(c);
+      this.last = point;
+    }
+    if (this.wanted.length === before) return;
+    this.known.fill(0);
+    this.judged.fill(0);
+  }
+
+  /** How much a color belongs to it, from 0 to 1, and if it could be a bright spot on it. */
+  private judge(red: number, green: number, blue: number): number {
+    // Colors that are almost the same are only looked at once
+    const key = ((red >> 2) << 12) | ((green >> 2) << 6) | (blue >> 2);
+    if (this.judged[key]) return this.judged[key] - 1;
+    const c = new Shade(red, green, blue);
+    const [away, skin] = [this.nearest(this.wanted, c), this.nearest(this.skin, c)];
+    const closer = 0.5 + ((skin - away) / (skin + away + 0.02)) * 4;
+    const like = Math.min(1, Math.max(0, Math.min(closer, (0.95 - away) * 3)));
+    const result = Math.round(like * 100) + (away < 1.15 ? SHINE : 0);
+    this.judged[key] = result + 1;
+    return result;
+  }
+
+  /** The color of a pixel alone, from 0 to 1. */
+  private color(pixel: number): number {
+    const at = pixel * 4;
+    let best = 0;
+    for (const { data } of this.pictures) {
+      if (data[at + 3] >= 40) best = Math.max(best, this.judge(data[at], data[at + 1], data[at + 2]) % SHINE);
+    }
+    return best / 100;
+  }
+
+  /** A bright spot on the hair, which looks like skin: hair is on almost all sides of it. */
+  private surrounded(x: number, y: number): boolean {
+    for (const far of [6, 14, 24]) {
+      let missing = 0;
+      for (const [dx, dy] of AROUND) {
+        const [i, j] = [Math.round(x + dx * this.edge * far), Math.round(y + dy * this.edge * far)];
+        const inside = i >= 0 && j >= 0 && i < this.width && j < this.height;
+        if ((!inside || this.color(j * this.width + i) <= 0.5) && ++missing > 1) break;
+      }
+      if (missing < 2) return true;
+    }
+    return false;
+  }
+
+  /** How much a pixel belongs to it, from 0 to 1. */
+  at(x: number, y: number): number {
+    const pixel = y * this.width + x;
+    if (!this.known[pixel]) this.known[pixel] = 1 + Math.round(this.find(x, y) * 254);
+    return (this.known[pixel] - 1) / 254;
+  }
+
+  private find(x: number, y: number): number {
+    const own = this.color(y * this.width + x);
+    if (own > 0.9) return own;
+    const { data } = this.pictures[0];
+    const at = (y * this.width + x) * 4;
+    if (data[at + 3] < 40) return own;
+    if (this.judge(data[at], data[at + 1], data[at + 2]) >= SHINE && this.surrounded(x, y)) return 1;
+    if (data[at] + data[at + 1] + data[at + 2] > 270) return own;
+    // The dark line around a strand belongs to it
+    let best = own;
+    for (let j = Math.max(0, y - this.edge); j <= Math.min(this.height - 1, y + this.edge); j++) {
+      for (let i = Math.max(0, x - this.edge); i <= Math.min(this.width - 1, x + this.edge); i++) {
+        best = Math.max(best, this.color(j * this.width + i));
+      }
+    }
+    return best;
+  }
 }
 
 /** The painted hair: opaque where something was painted. */
@@ -171,32 +398,37 @@ export class Painted {
   private readonly start = document.createElement("canvas");
   /** One line, before it is added. */
   private readonly single = document.createElement("canvas");
-  /** The picture in the same size, also blurred, so that thin lines between strands count as hair. */
+  private paint = "#22d3ee";
+  /** The picture, also blurred, so that thin lines between strands count as hair. */
   private readonly colors: ImageData[];
+  /** What the line that is drawn may paint. */
+  private likeness: { line: Line; of: Likeness } | null = null;
 
   constructor(picture: ImageData, image: HTMLImageElement, saved: HTMLImageElement | null) {
     const { width, height } = picture;
-    this.colors = ["none", `blur(${Math.max(1, height / 700)}px)`].map((filter) => {
+    this.colors = ["none", `blur(${Math.max(2, height / 350)}px)`].map((filter) => {
       const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(width / PART);
-      canvas.height = Math.ceil(height / PART);
+      canvas.width = width;
+      canvas.height = height;
       const context = canvas.getContext("2d", { willReadFrequently: true })!;
       context.filter = filter;
-      context.drawImage(image, 0, 0, width / PART, height / PART);
+      context.drawImage(image, 0, 0, width, height);
       return context.getImageData(0, 0, canvas.width, canvas.height);
     });
     for (const canvas of [this.canvas, this.tinted, this.start, this.single]) {
-      canvas.width = Math.ceil(width / PART);
-      canvas.height = Math.ceil(height / PART);
+      canvas.width = width;
+      canvas.height = height;
     }
     this.context = this.canvas.getContext("2d", { willReadFrequently: true })!;
-    if (saved) this.load(saved);
+    this.load(saved);
     this.redraw([]);
   }
 
   /** Starts from the hair in this picture. */
-  load(saved: HTMLImageElement) {
+  load(saved: HTMLImageElement | null) {
     const context = this.start.getContext("2d", { willReadFrequently: true })!;
+    context.clearRect(0, 0, this.start.width, this.start.height);
+    if (!saved) return;
     context.drawImage(saved, 0, 0, this.start.width, this.start.height);
     const pixels = context.getImageData(0, 0, this.start.width, this.start.height);
     // White on black becomes white on nothing
@@ -218,92 +450,94 @@ export class Painted {
   /** Draws a part of a line; one point makes a dot. */
   draw(line: Line, points: Point[]) {
     this.stroke(line, points);
-    this.tint();
+    this.tint(this.around(line, points));
+  }
+
+  /** At the end of a line: what it learned on its way also counts for its beginning. */
+  finish(line: Line) {
+    if (line.similar && !line.erase) this.draw(line, line.points);
+  }
+
+  /** Left, top, width and height of everything a line may change. */
+  private around(line: Line, points: Point[]): [number, number, number, number] {
+    const reach = line.radius + 3;
+    const [xs, ys] = [0, 1].map((i) => points.map((p) => p[i]));
+    const x = Math.max(0, Math.floor(Math.min(...xs) - reach));
+    const y = Math.max(0, Math.floor(Math.min(...ys) - reach));
+    const w = Math.min(this.single.width, Math.ceil(Math.max(...xs) + reach)) - x;
+    const h = Math.min(this.single.height, Math.ceil(Math.max(...ys) + reach)) - y;
+    return [x, y, Math.max(0, w), Math.max(0, h)];
   }
 
   private stroke(line: Line, points: Point[]) {
     const { context } = this;
     context.globalCompositeOperation = line.erase ? "destination-out" : "source-over";
-    if (!line.similar || line.erase) return this.path(context, line, points);
+    if (!line.similar || line.erase) return drawLine(context, points, 2 * line.radius, "#fff");
     const single = this.single.getContext("2d", { willReadFrequently: true })!;
-    const reach = line.radius / PART + 2;
-    const [xs, ys] = [0, 1].map((i) => points.map((p) => p[i] / PART));
-    const x = Math.max(0, Math.floor(Math.min(...xs) - reach));
-    const y = Math.max(0, Math.floor(Math.min(...ys) - reach));
-    const w = Math.min(this.single.width, Math.ceil(Math.max(...xs) + reach)) - x;
-    const h = Math.min(this.single.height, Math.ceil(Math.max(...ys) + reach)) - y;
-    if (w <= 0 || h <= 0) return;
+    const [x, y, w, h] = this.around(line, points);
+    if (!w || !h) return;
     single.clearRect(x, y, w, h);
-    this.path(single, line, points);
+    drawLine(single, points, 2 * line.radius, "#fff");
     // Red eyes under red hair: the color alone does not tell them apart, and painted eyes do not close
     single.globalCompositeOperation = "destination-out";
-    for (const eye of line.eyes) this.around(single, eye);
+    for (const eye of line.eyes) this.fillEye(single, eye, line.points[0]);
     single.globalCompositeOperation = "source-over";
     const drawn = single.getImageData(x, y, w, h);
-    const alike = this.alike(line.points[0]);
+    if (this.likeness?.line !== line) this.likeness = { line, of: new Likeness(this.colors, line) };
+    const { of } = this.likeness;
+    of.learn(points);
     for (let j = 0; j < h; j++) {
       for (let i = 0; i < w; i++) {
         const at = (j * w + i) * 4 + 3;
-        if (drawn.data[at]) drawn.data[at] *= alike(((y + j) * this.single.width + x + i) * 4);
+        if (drawn.data[at]) drawn.data[at] *= of.at(x + i, y + j);
       }
     }
     single.putImageData(drawn, x, y);
     context.drawImage(this.single, x, y, w, h, x, y, w, h);
   }
 
-  /** How much the color of a pixel is like the one around this point, from 0 to 1. */
-  private alike([px, py]: Point): (at: number) => number {
-    const [, soft] = this.colors;
-    const { width, height } = this.single;
-    const x = Math.min(width - 1, Math.max(0, Math.round(px / PART)));
-    const y = Math.min(height - 1, Math.max(0, Math.round(py / PART)));
-    const wanted = soft.data.slice((y * width + x) * 4, (y * width + x) * 4 + 3);
-    const light = (c: Uint8ClampedArray, i: number) => (c[i] + c[i + 1] + c[i + 2]) / 3 + 1;
-    const own = light(wanted, 0);
-    return (at) => {
-      let best = 0;
-      for (const { data } of this.colors) {
-        if (data[at + 3] < 40) continue;
-        // Shadows and shine on hair keep its tint. The darker, the less a tint can be told
-        const l = light(data, at);
-        const tint = Math.hypot(...[0, 1, 2].map((k) => data[at + k] / l - wanted[k] / own));
-        const away = tint * Math.min(1, l / 70) * 2.6 + Math.abs(Math.log(l / own)) * 0.45;
-        best = Math.max(best, Math.min(1, Math.max(0, (1.05 - away) * 3)));
-      }
-      return best;
-    };
+  /** Fills an open eye, but not if the line starts on it: then it paints a strand in front of the eye. */
+  private fillEye(context: CanvasRenderingContext2D, eye: Eye, start: Point) {
+    const shape = new Path2D();
+    for (const p of outline(eye)) shape.lineTo(...p);
+    shape.closePath();
+    if (context.isPointInPath(shape, ...start)) return;
+    context.fill(shape);
   }
 
-  /** Fills an eye with its lashes. */
-  private around(context: CanvasRenderingContext2D, { corners, top, bottom }: Eye) {
-    const points = [corners[0], top, corners[1], bottom];
-    context.lineWidth = (Math.hypot(...minus(corners[1], corners[0])) * 0.3) / PART;
-    context.lineJoin = "round";
-    context.beginPath();
-    for (const [x, y] of points) context.lineTo(x / PART, y / PART);
-    context.closePath();
-    context.fill();
-    context.stroke();
+  /** Shows the painted hair in another color. */
+  setPaint(color: string) {
+    if (color === this.paint) return;
+    this.paint = color;
+    this.tint();
   }
 
-  private path(context: CanvasRenderingContext2D, line: Line, points: Point[]) {
-    context.strokeStyle = "#fff";
-    context.lineWidth = Math.max(1, (2 * line.radius) / PART);
-    context.lineCap = context.lineJoin = "round";
-    context.beginPath();
-    context.moveTo(points[0][0] / PART, points[0][1] / PART);
-    for (const [x, y] of points) context.lineTo(x / PART, y / PART);
-    context.stroke();
+  /** The middle color of the painted hair, `null` if there is none. */
+  color(): [number, number, number] | null {
+    const { data } = this.context.getImageData(0, 0, this.canvas.width, this.canvas.height);
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let i = 0; i < data.length; i += 28) {
+      if (data[i + 3] < 128) continue;
+      for (const c of [0, 1, 2]) sum[c] += this.colors[0].data[i + c];
+      count++;
+    }
+    return count ? (sum.map((n) => n / count) as [number, number, number]) : null;
   }
 
-  private tint() {
+  private tint([x, y, w, h] = [0, 0, this.canvas.width, this.canvas.height]) {
+    if (!w || !h) return;
     const context = this.tinted.getContext("2d")!;
-    context.globalCompositeOperation = "source-over";
-    context.clearRect(0, 0, this.tinted.width, this.tinted.height);
-    context.drawImage(this.canvas, 0, 0);
+    context.save();
+    context.beginPath();
+    context.rect(x, y, w, h);
+    context.clip();
+    context.clearRect(x, y, w, h);
+    context.drawImage(this.canvas, x, y, w, h, x, y, w, h);
     context.globalCompositeOperation = "source-in";
-    context.fillStyle = "#22d3ee";
-    context.fillRect(0, 0, this.tinted.width, this.tinted.height);
+    context.fillStyle = this.paint;
+    context.fillRect(x, y, w, h);
+    context.restore();
   }
 
   /** From `top` to the tips, without the very last hair. 0 if nothing is painted. */
@@ -311,9 +545,9 @@ export class Painted {
     const { width, height } = this.canvas;
     const { data } = this.context.getImageData(0, 0, width, height);
     const far: number[] = [];
-    for (let y = 0; y < height; y += 3) {
-      for (let x = 0; x < width; x += 3) {
-        if (data[(y * width + x) * 4 + 3] > 128) far.push(Math.hypot(x * PART - top[0], y * PART - top[1]));
+    for (let y = 0; y < height; y += 6) {
+      for (let x = 0; x < width; x += 6) {
+        if (data[(y * width + x) * 4 + 3] > 128) far.push(Math.hypot(x - top[0], y - top[1]));
       }
     }
     far.sort((a, b) => a - b);
@@ -322,7 +556,7 @@ export class Painted {
 
   /** What the effect reads, the same as `mask` in motion.rs. */
   mask(motion: Motion, picture: ImageData): ImageData {
-    const { width, height } = this.canvas;
+    const [width, height] = [picture.width, picture.height].map((n) => Math.ceil(n / PART));
     const surface = () => {
       const canvas = document.createElement("canvas");
       canvas.width = width;
@@ -332,7 +566,7 @@ export class Painted {
       return context;
     };
     const hair = surface();
-    hair.drawImage(this.canvas, 0, 0);
+    hair.drawImage(this.canvas, 0, 0, width, height);
     const mask = hair.getImageData(0, 0, width, height);
     const near = new ImageData(width, height);
     for (let i = 0; i < width * height; i++) {
@@ -473,8 +707,11 @@ export class MovingPicture {
     const { hair } = motion;
     this.set("size", this.pixels.width, this.pixels.height);
     this.set("legs", ...motion.feet, ...motion.waist);
+    this.set("joints", ...jointsOf(motion).flat());
     this.set("chest", ...motion.chest, ...motion.neck);
+    this.set("head", ...(motion.head ?? motion.neck));
     this.set("width", motion.width);
+    this.set("across", ...chestAxis(motion));
     this.set("hair", ...(hair ? [...hair.top, Math.max(1, painted.length(hair.top))] : [0, 0, 1]));
     this.set("strength", motion.sway.strength, motion.breathing.strength, hair?.strength ?? 0, hair?.waves ?? 0);
     this.wanted.steady = motion.steady;
@@ -488,11 +725,12 @@ export class MovingPicture {
     for (const i of [0, 1]) {
       const eye = motion.eyes[i];
       const { a, b } = eye ? axes(eye) : { a: [0, 0], b: [0, 0] };
-      const [above, below] = eye ? skin(eye, this.pixels) : [[0, 0, 0], [0, 0, 0]];
       this.set(`corners${i + 1}`, ...a, ...b);
       this.set(`lids${i + 1}`, ...(eye ? [...eye.top, ...eye.bottom] : [0, 0, 0, 0]));
-      this.set(`above${i + 1}`, ...above);
-      this.set(`below${i + 1}`, ...below);
+      if (!eye) continue;
+      const [above, below] = tones(eye, this.pixels);
+      above.forEach((c, k) => this.set(`above${i + 1}${"abc"[k]}`, ...c));
+      below.forEach((c, k) => this.set(`below${i + 1}${"abc"[k]}`, ...c));
     }
   }
 

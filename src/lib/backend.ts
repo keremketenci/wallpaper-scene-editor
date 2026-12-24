@@ -191,7 +191,14 @@ export interface Motion {
   chest: Point;
   /** Half of the rib cage. */
   width: number;
+  /** Where the line across it points to, in radians. None: at a right angle to the spine. */
+  angle?: number | null;
   neck: Point;
+  /** Where the neck meets the head. None: the neck is as straight as the body. */
+  head?: Point | null;
+  /** Between the legs, if these have points of their own. */
+  knees?: Point | null;
+  hips?: Point | null;
   sway: MotionPart;
   /** Hips and knees. */
   legs: MotionPart;

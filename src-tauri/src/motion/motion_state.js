@@ -107,40 +107,75 @@ export function createMotion() {
 	};
 }
 
+/** Lengths of the line through the body, as parts of the way from the feet to the neck. */
+function lineOf({ feet, waist, chest, neck, head = neck, knees = feet, hips = waist }) {
+	const points = [feet, knees, hips, waist, chest, neck, head];
+	const starts = [0];
+	for (let i = 1; i < points.length; i++) starts.push(starts[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+	const whole = Math.max(starts[5], 1);
+	return { points, starts: starts.map((n) => n / whole), whole };
+}
+
 /**
  * How far the body moves a point of the picture, the same as in character_motion.frag. For what is
- * a layer of its own, like a cigarette. Not for spots at the edge of the picture. "points" are feet, waist, chest, neck and half of the chest
- * ("width"), and how strong this character sways, moves its legs and breathes.
+ * a layer of its own, like a cigarette. Not for spots at the edge of the picture. "points" are feet, knees,
+ * hips, waist, chest, neck, head, half of the chest ("width") and its direction ("across"), and how strong
+ * this character sways, moves its legs and breathes.
  */
 export function bodyOffset([x, y], points, body, step) {
-	const { feet, waist, chest, neck, width, sway, legs, breathing } = points;
+	const { feet, waist, chest, neck, head: skull = neck, width, across, sway, legs, breathing } = points;
 	const [lean, head] = [body[0] * sway, body[2] * sway];
 	const air = body[3] * breathing;
 	const [hip, knee, dip] = [body[1], ...step].map((n) => n * legs);
 	const dot = (ax, ay, bx, by) => ax * bx + ay * by;
 	const bell = (n) => Math.exp(-n * n);
 	const torso = Math.max(Math.hypot(neck[0] - waist[0], neck[1] - waist[1]), 1);
+
+	const line = lineOf(points);
+	const belt = Math.min(Math.max(line.starts[3], 0.1), 0.95);
+	const swing = (n) => lean * 0.05 * Math.pow(n, 1.5)
+		+ (hip * 0.045 * bell((n - line.starts[2]) / 0.24) + knee * 0.035 * bell((n - line.starts[1]) / 0.2)) * smoothstep(0, 0.3, n);
+	const base = [0, 0];
+	const sum = [0, 0, 0, 0];
+	for (let i = 0; i < 6; i++) {
+		const [a, b] = [line.points[i], line.points[i + 1]];
+		const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+		if (long < 1) continue;
+		const way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+		const along = dot(x - a[0], y - a[1], ...way);
+		const on = Math.min(Math.max(along, 0), long);
+		const away = Math.hypot(x - a[0] - way[0] * on, y - a[1] - way[1] * on) / torso;
+		const near = Math.min(long / torso * 5, 1) / Math.pow(away * away + 0.01, 2);
+		const height = Math.min(Math.max(line.starts[i] + along / line.whole, 0), 1.5);
+		const before = swing(line.starts[i]);
+		const [here, end] = [swing(height) - before, swing(line.starts[i + 1]) - before].map((n) => n * torso);
+		sum[0] += near * (base[0] - way[1] * here);
+		sum[1] += near * (base[1] + way[0] * here);
+		sum[2] += near * height;
+		sum[3] += near;
+		base[0] -= way[1] * end;
+		base[1] += way[0] * end;
+	}
+	const [swayX, swayY, height] = sum.map((n) => n / Math.max(sum[3], 1e-9));
 	const tall = Math.max(Math.hypot(neck[0] - feet[0], neck[1] - feet[1]), 1);
-	const up = [(neck[0] - feet[0]) / tall, (neck[1] - feet[1]) / tall];
-	const height = Math.min(Math.max(dot(x - feet[0], y - feet[1], ...up) / tall, 0), 1.5);
-	const belt = Math.max(dot(waist[0] - feet[0], waist[1] - feet[1], ...up) / tall, 0.1);
-	const ground = smoothstep(0, 0.3, height);
-	const hips = bell((height - belt * 0.88) / 0.24) * ground;
-	const knees = bell((height - belt * 0.5) / 0.2) * ground;
-	const aside = torso * (lean * 0.05 * Math.pow(height, 1.5) + hip * 0.045 * hips + knee * 0.035 * knees);
-	const down = torso * dip * 0.016 * smoothstep(0, belt * 0.8, height);
+	const down = torso * dip * 0.016 * smoothstep(0, belt * 0.8, height) / tall;
 
 	const spine = [(neck[0] - waist[0]) / torso, (neck[1] - waist[1]) / torso];
-	const along = dot(x - waist[0], y - waist[1], ...spine) / torso;
-	const turn = head * 0.033 * smoothstep(0.98, 1.5, along);
+	const along = (height - belt) / (1 - belt);
+	const bent = [skull[0] - neck[0], skull[1] - neck[1]];
+	const reach = Math.hypot(...bent);
+	const above = reach > 1
+		? smoothstep(-0.2, 1.6, dot(x - neck[0], y - neck[1], ...bent) / (reach * reach)) * smoothstep(0.85, 1.15, along)
+		: smoothstep(0.98, 1.5, along);
+	const turn = head * 0.033 * above;
 	const lift = torso * air * 0.029 * smoothstep(0.05, 0.8, along) * (1 - 0.4 * smoothstep(0.95, 1.5, along));
-	const out = dot(x - chest[0], y - chest[1], -spine[1], spine[0]);
+	const out = dot(x - chest[0], y - chest[1], ...across);
 	const far = Math.abs(out) / Math.max(width, 1);
-	const ribs = bell((along - dot(chest[0] - waist[0], chest[1] - waist[1], ...spine) / torso) / 0.32);
+	const ribs = bell(dot(x - chest[0], y - chest[1], across[1], -across[0]) / torso / 0.32);
 	const wide = width * Math.min(far, 1) * (1 - smoothstep(1, 2.2, far)) * Math.sign(out) * ribs * air * 0.024;
 	const offset = [
-		-up[1] * aside - up[0] * down - (y - neck[1]) * turn + spine[0] * lift - spine[1] * wide,
-		up[0] * aside - up[1] * down + (x - neck[0]) * turn + spine[1] * lift + spine[0] * wide,
+		swayX - (neck[0] - feet[0]) * down - (y - neck[1]) * turn + spine[0] * lift + across[0] * wide,
+		swayY - (neck[1] - feet[1]) * down + (x - neck[0]) * turn + spine[1] * lift + across[1] * wide,
 	];
 	const less = Math.pow(1 + Math.pow(Math.hypot(...offset) / (torso * 0.2), 4), -0.25); // atMost
 	return offset.map((n) => n * less);

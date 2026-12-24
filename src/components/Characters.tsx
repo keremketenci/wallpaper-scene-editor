@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 import { BringBack } from "@/components/BringBack";
 import { useConfirm } from "@/components/Confirm";
 import { enlarger } from "@/components/Enlarger";
+import { Info } from "@/components/Info";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
-import { BackgroundTools, BrushTools, useBrush, ZoomTools } from "@/components/PictureTools";
+import { BackgroundTools, BrushTools, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
@@ -77,7 +78,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const page = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
   const pictures = useRef(0);
-  const brush = useBrush(edit, busy, view, page);
+  const brush = useBrush(edit, busy, view, edit !== null && mode === "clean", page);
 
   const versions = overview?.versions ?? [];
   const old = selected?.details?.place;
@@ -268,6 +269,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
 
   const details = selected?.details;
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
+  const before = useOriginal(edit?.retouched);
   const image = edit?.retouched.canvas ?? selected?.image ?? null;
   return (
     <div ref={page} className="flex h-full">
@@ -314,7 +316,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               height={edit.cut.height}
               background={color}
               {...(mode === "clean"
-                ? { ...brush.drawing, items: items.items }
+                ? { ...brush.drawing, items: items.items, before }
                 : items.drawing(edit.cut.width, edit.cut.height, busy))}
             />
           ) : (
@@ -340,7 +342,10 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               <Input className="mt-2 font-normal" value={label} disabled={busy} onChange={(e) => setLabel(e.target.value)} />
             </label>
             <section className="space-y-2">
-              <h2 className="text-sm font-medium">{t("characters.position")}</h2>
+              <h2 className="flex items-center gap-1 text-sm font-medium">
+                {t("characters.position")}
+                <Info text={t("place.hint")} />
+              </h2>
               <PlaceButtons
                 place={busy ? null : place}
                 width={details?.width ?? 0}
@@ -351,7 +356,10 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
             </section>
             {details && (
               <section className="space-y-2">
-                <h2 className="text-sm font-medium">{t("characters.edit")}</h2>
+                <h2 className="flex items-center gap-1 text-sm font-medium">
+                  {t("characters.edit")}
+                  {!edit && <Info text={t("characters.editHint")} />}
+                </h2>
                 {edit ? (
                   <>
                     <ItemsPanel
@@ -380,7 +388,6 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                   </>
                 ) : (
                   <>
-                    <p className="text-xs text-muted-foreground">{t("characters.editHint")}</p>
                     <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing("clean")}>
                       <Pencil /> {t("characters.edit")}
                     </Button>

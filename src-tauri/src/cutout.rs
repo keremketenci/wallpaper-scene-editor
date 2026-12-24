@@ -371,13 +371,26 @@ pub fn cut(src: &RgbaImage, bg: &Background, part: &Cropped, limit: u8, shadow: 
 pub fn retouch(alpha: &mut GrayImage, strokes: &[Stroke], crop: [i64; 4], factor: f64, most: Option<&GrayImage>) {
     let (w, h) = (alpha.width() as f64, alpha.height() as f64);
     for s in strokes {
-        let r = (s.radius * factor).max(0.7);
+        let r = s.radius * factor;
         let points: Vec<[f64; 2]> =
             s.points.iter().map(|p| [(p[0] - crop[0] as f64) * factor, (p[1] - crop[1] as f64) * factor]).collect();
         // How much of a pixel the line covers. Whole line first: overlapping pieces must not add up
         let mut cover = std::collections::HashMap::<(u32, u32), f64>::new();
         for i in 0..points.len() {
             let (a, b) = (points[i.saturating_sub(1)], points[i]);
+            if r < 0.75 {
+                // Very thin: whole pixels, with nothing around them
+                let (a, b) = (a.map(f64::floor), b.map(f64::floor));
+                let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs());
+                for k in 0..=steps as u32 {
+                    let part = if steps > 0.0 { f64::from(k) / steps } else { 0.0 };
+                    let [x, y] = [0, 1].map(|n| (a[n] + (b[n] - a[n]) * part + 0.5).floor());
+                    if x >= 0.0 && y >= 0.0 && x < w && y < h {
+                        cover.insert((x as u32, y as u32), 1.0);
+                    }
+                }
+                continue;
+            }
             let reach = |lo: f64, hi: f64, max: f64| {
                 ((lo - r - 1.0).clamp(0.0, max) as u32, (hi + r + 2.0).clamp(0.0, max) as u32)
             };
@@ -446,6 +459,15 @@ mod tests {
 
     /// Outside of the cigarette's square the layer below equals the new picture. Inside, erasing
     /// fades both layers and the cigarette never gets into the layer below.
+    #[test]
+    fn a_thin_line_changes_only_the_pixels_below_it() {
+        let mut alpha = GrayImage::from_pixel(8, 8, image::Luma([255]));
+        let line = |points: Vec<[f64; 2]>| Stroke { erase: true, radius: 0.1, points };
+        retouch(&mut alpha, &[line(vec![[1.9, 1.1]]), line(vec![[3.2, 4.8], [6.7, 4.1]])], [0, 0, 8, 8], 1.0, None);
+        let empty: Vec<_> = alpha.enumerate_pixels().filter(|p| p.2.0 != [255]).map(|(x, y, p)| (x, y, p.0[0])).collect();
+        assert_eq!(empty, [(1, 1, 0), (3, 4, 0), (4, 4, 0), (5, 4, 0), (6, 4, 0)]);
+    }
+
     #[test]
     fn photo_shows_the_picture_at_its_place() {
         let (red, green) = (image::Rgba([255, 0, 0, 255]), Rgb([10, 200, 30]));

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Info } from "@/components/Info";
 import type { Cut, Item } from "@/lib/backend";
 import { SPRITES, type useItems } from "@/lib/items";
 import { Button } from "@/shadcn/ui/button";
@@ -76,12 +77,14 @@ export function ItemsPanel({ items, cut, smoke, disabled, onAdded }: ItemsPanelP
   return (
     <div ref={card} className="space-y-2.5 rounded-lg border p-3">
       <div className="flex items-center justify-between gap-2 text-sm font-medium">
-        {t(`items.${kind}`)}
+        <span className="flex items-center gap-1">
+          {t(`items.${kind}`)}
+          <Info text={t(`items.${kind}Hint`)} />
+        </span>
         <Button variant="ghost" size="icon-sm" title={t("items.remove")} disabled={disabled} onClick={items.clear}>
           <Trash2 />
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{t(`items.${kind}Hint`)}</p>
       {sliders.map(({ name, value, min, max, step, change }) => (
         <div key={name} className="flex items-center gap-3 text-sm">
           <span className="w-16 shrink-0">{t(`items.${name}`)}</span>

@@ -17,6 +17,26 @@ export function startDrawing(canvas: HTMLCanvasElement) {
 }
 
 /**
+ * Makes a canvas smaller in halves until it is about as large as it is shown. Drawn in one step it gets
+ * jagged edges, other than an image. "spare" is kept for the next time.
+ */
+export function shrunk(image: CanvasImageSource, scale: number, spare: HTMLCanvasElement[]): CanvasImageSource {
+  if (!(image instanceof HTMLCanvasElement)) return image;
+  let from = image;
+  let left = scale * window.devicePixelRatio;
+  for (let i = 0; left < 0.5 && i < 6; i++, left *= 2) {
+    const to = (spare[i] ??= document.createElement("canvas"));
+    const [w, h] = [Math.max(1, Math.round(from.width / 2)), Math.max(1, Math.round(from.height / 2))];
+    if (to.width !== w || to.height !== h) [to.width, to.height] = [w, h];
+    const context = to.getContext("2d")!;
+    context.clearRect(0, 0, w, h);
+    context.drawImage(from, 0, 0, w, h);
+    from = to;
+  }
+  return from;
+}
+
+/**
  * Redraws at most once per frame: after every render and whenever the returned function is called.
  * `resized` runs before drawing when the canvas has a new size.
  */

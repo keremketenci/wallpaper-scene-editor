@@ -27,7 +27,7 @@ const VERTEX: &str = include_str!("motion/character_motion.vert");
 const STATE_JS: &str = include_str!("motion/motion_state.js");
 const MOTION_JS: &str = include_str!("motion/characters_motion.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_position.js");
-/// The painted hair has half the size of the picture.
+/// The mask that the effect reads has half the size of the picture.
 const PART: u32 = 2;
 /// These are parts of the way from the waist to the neck. Soft edge of the hair next to skin, ...
 const SOFT: f64 = 0.03;
@@ -43,6 +43,7 @@ const SWITCH: &str = "charactermotion";
 
 pub(crate) type Point = [f64; 2];
 type Color = [f64; 3];
+type Tones = [Color; 3];
 
 /// All places are in pixels of the finished picture.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,9 +53,9 @@ pub struct Eye {
     pub top: Point,
     /// Lowest point of the eye.
     pub bottom: Point,
-    /// The skin above and below, taken from the picture.
+    /// The skin above and below, each at the left, in the middle and at the right, taken from the picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skin: Option<[Color; 2]>,
+    pub tones: Option<[Tones; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,11 +92,22 @@ pub struct Motion {
     pub on: bool,
     /// What stands still: the feet, or the lower edge of the picture.
     pub feet: Point,
+    /// In the middle between both legs. `None`: on a straight line from the feet to the waist.
+    #[serde(default)]
+    pub knees: Option<Point>,
+    #[serde(default)]
+    pub hips: Option<Point>,
     pub waist: Point,
     /// Middle of the rib cage and half of its width.
     pub chest: Point,
     pub width: f64,
+    /// Where the line across it points to, in radians. `None`: at a right angle to the spine.
+    #[serde(default)]
+    pub angle: Option<f64>,
     pub neck: Point,
+    /// Where the neck meets the head, for one that leans to a side. `None`: it is as straight as the body.
+    #[serde(default)]
+    pub head: Option<Point>,
     pub sway: Part,
     /// Hips and knees: the weight goes from one leg to the other.
     pub legs: Part,
@@ -175,18 +187,25 @@ impl Eye {
         let right = [line[0] / width, line[1] / width];
         (width, right, [-right[1], right[0]])
     }
-    /// The upper lid, an arch from corner to corner. `height` makes it higher.
-    pub(crate) fn lid(&self, height: f64) -> Vec<Point> {
+    /// How far down a lid is at a part of the way between the corners. Both are arches from corner to corner
+    /// like in the effect, `lid` is the highest or the lowest point.
+    fn depth(&self, lid: Point, along: f64) -> f64 {
         let (width, right, down) = self.axes();
-        let from = minus(self.top, self.corners[0]);
-        let (top, high) = (dot(from, right) / width, dot(from, down) * height);
-        let top = top.clamp(0.05, 0.95);
-        let point = |n: f64| {
-            let away = (n - top) / if n < top { top } else { 1.0 - top };
-            let up = high * (1.0 - away * away);
-            [0, 1].map(|i| self.corners[0][i] + right[i] * n * width + down[i] * up)
-        };
-        (0..=20).map(|i| point(f64::from(i) / 20.0)).collect()
+        let from = minus(lid, self.corners[0]);
+        let top = (dot(from, right) / width).clamp(0.2, 0.8);
+        let away = (along - top) / if along < top { top } else { 1.0 - top };
+        dot(from, down) * (1.0 - away * away).max(0.0)
+    }
+    /// The upper and the lower lid from the first corner to the second one. `height` makes them higher.
+    pub(crate) fn lids(&self, height: f64) -> [Vec<Point>; 2] {
+        let (width, right, down) = self.axes();
+        [self.top, self.bottom].map(|lid| {
+            let point = |n: f64| {
+                let depth = self.depth(lid, n) * height;
+                [0, 1].map(|i| self.corners[0][i] + right[i] * n * width + down[i] * depth)
+            };
+            (0..=20).map(|i| point(f64::from(i) / 20.0)).collect()
+        })
     }
     /// The effect expects the corners so that the lower lid is below the line through them.
     fn sorted(mut self) -> Self {
@@ -196,30 +215,56 @@ impl Eye {
         }
         self
     }
-    /// The color of the skin above and below the eye. Hair and lines in front of it do not count.
-    fn skin_of(&self, picture: &RgbaImage) -> [Color; 2] {
+    /// The skin above and below the eye. Hair, lashes and lines in front of it do not count: the most
+    /// usual color below the eye tells what skin is.
+    fn tones_of(&self, picture: &RgbaImage) -> [Tones; 2] {
         let (width, right, down) = self.axes();
-        let whole = dot(minus(self.bottom, self.top), down).max(1.0);
-        let row = |from: Point, away: f64| -> Color {
-            let start = self.corners[0];
-            let depth = dot(minus(from, start), down) + away;
-            let mut found: Vec<Color> = (0..=16)
-                .filter_map(|i| {
-                    let along = width * (0.3 + 0.4 * f64::from(i) / 16.0);
-                    let at = [0, 1].map(|k| (start[k] + right[k] * along + down[k] * depth).round());
-                    let inside = at[0] >= 0.0 && at[1] >= 0.0;
-                    let pixel = inside.then(|| picture.get_pixel_checked(at[0] as u32, at[1] as u32)).flatten()?;
-                    (pixel.0[3] > 200).then(|| [0, 1, 2].map(|k| f64::from(pixel.0[k]) / 255.0))
-                })
-                .collect();
-            if found.is_empty() {
-                return [0.85, 0.7, 0.63];
-            }
-            found.sort_by(|a, b| a.iter().sum::<f64>().total_cmp(&b.iter().sum()));
-            let middle = &found[found.len() / 3..found.len() - found.len() / 3];
-            [0, 1, 2].map(|k| middle.iter().map(|c| c[k]).sum::<f64>() / middle.len() as f64)
+        let start = self.corners[0];
+        let spots = |lid: Point, side: f64, column: f64| -> Vec<Color> {
+            let spot = |i: u32, k: u32| {
+                let along = column + 0.16 * (f64::from(i) / 4.0 - 1.0);
+                let depth = self.depth(lid, along) + side * width * (0.1 + 0.025 * f64::from(k));
+                let at = [0, 1].map(|n| (start[n] + right[n] * along * width + down[n] * depth).round());
+                let inside = at[0] >= 0.0 && at[1] >= 0.0;
+                let pixel = inside.then(|| picture.get_pixel_checked(at[0] as u32, at[1] as u32)).flatten()?;
+                (pixel.0[3] > 200).then(|| [0, 1, 2].map(|n| f64::from(pixel.0[n]) / 255.0))
+            };
+            (0..=8).flat_map(|i| (0..=8).filter_map(move |k| spot(i, k))).collect()
         };
-        [row(self.top, -whole * 0.35), row(self.bottom, whole * 0.5)]
+        // Above the eye there are more shadows and lines than light
+        let usual = |all: &[Color], place: f64| -> Option<Color> {
+            (!all.is_empty()).then(|| {
+                [0, 1, 2].map(|n| {
+                    let mut row: Vec<f64> = all.iter().map(|c| c[n]).collect();
+                    row.sort_by(f64::total_cmp);
+                    row[(row.len() as f64 * place) as usize]
+                })
+            })
+        };
+        let columns = [0.15, 0.5, 0.85];
+        let below: Vec<Color> = columns.iter().flat_map(|&c| spots(self.bottom, 1.0, c)).collect();
+        let skin = usual(&below, 0.5).unwrap_or([0.85, 0.7, 0.63]);
+        let light = |c: Color| c.iter().sum::<f64>() / 3.0 + 0.01;
+        let is_skin = |c: &Color| {
+            let (a, b) = (light(*c), light(skin));
+            // Blushing cheeks have the same tint as the rest of the face, only more of it
+            let (tint, full) = (c.map(|n| n / a - 1.0), skin.map(|n| n / b - 1.0));
+            let much = full.iter().map(|n| n * n).sum::<f64>().sqrt().max(0.01);
+            let part = tint.iter().zip(full).map(|(t, f)| t * f).sum::<f64>() / much;
+            let other = tint.iter().zip(full).map(|(t, f)| (t - f / much * part).powi(2)).sum::<f64>().sqrt();
+            other < 0.1 && part > (much * 0.35).max((much * 0.6).min(0.11)) && part < much + 0.13 && a > b * 0.6 && a < b * 1.3
+        };
+        [(self.top, -1.0), (self.bottom, 1.0)].map(|(lid, side)| {
+            let place = if side < 0.0 { 0.65 } else { 0.5 };
+            let mut all = columns.map(|c| spots(lid, side, c));
+            // Something else than skin, like a mask over the whole face
+            if side < 0.0 && !all.iter().flatten().any(is_skin) {
+                return all.map(|a| usual(&a, place).unwrap_or(skin));
+            }
+            all.iter_mut().for_each(|a| a.retain(is_skin));
+            let row = usual(&all.concat(), place).unwrap_or(skin);
+            all.map(|a| if a.len() < 8 { row } else { usual(&a, place).unwrap_or(row) })
+        })
     }
 }
 
@@ -241,6 +286,7 @@ impl Motion {
         let Blink { speed: fast, pause, lash } = self.blink;
         self.blink = Blink { speed: speed(fast), pause: speed(pause), lash: lash.clamp(0.1, 0.8) };
         self.width = self.width.max(1.0);
+        self.angle = self.angle.filter(|a| a.is_finite());
         if let Some(hair) = &mut self.hair {
             hair.strength = hair.strength.clamp(0.0, 2.0);
             hair.waves = hair.waves.clamp(0.0, 2.0);
@@ -250,7 +296,7 @@ impl Motion {
         self.eyes.truncate(2);
         self.eyes = self.eyes.into_iter().map(Eye::sorted).collect();
         for eye in &mut self.eyes {
-            eye.skin = Some(eye.skin_of(picture));
+            eye.tones = Some(eye.tones_of(picture));
         }
         self.cut = Some(self.cut_edges(picture));
         self
@@ -277,11 +323,12 @@ impl Motion {
         let head = head.or(known.then_some(way))?;
 
         // The clothes may be others, so these only move if they are found
-        for p in [&mut self.neck, &mut self.chest, &mut self.waist] {
+        for p in [&mut self.neck, &mut self.chest, &mut self.waist].into_iter().chain(&mut self.head).chain(&mut self.hips) {
             let there = align::find(&old, &new, head, *p, torso * 0.35, torso * 0.1, 0.0);
             *p = there.unwrap_or(head).apply(*p);
         }
         self.feet = way.apply(self.feet);
+        self.knees = self.knees.map(|p| way.apply(p));
         self.width *= head.scale;
         if let Some(hair) = &mut self.hair {
             hair.top = head.apply(hair.top);
@@ -298,7 +345,21 @@ impl Motion {
         Some((self, head))
     }
 
-    /// The settings of the effect.
+    /// The direction of the line across the chest.
+    pub(crate) fn across(&self) -> Point {
+        let spine = minus(self.neck, self.waist).map(|n| n / self.torso());
+        self.angle.map_or([-spine[1], spine[0]], |a| [a.cos(), a.sin()])
+    }
+    /// Knees and hips.
+    fn joints(&self) -> [Point; 2] {
+        let on = |end: Point, part: f64| [0, 1].map(|i| self.feet[i] + (end[i] - self.feet[i]) * part);
+        let hips = self.hips.unwrap_or_else(|| on(self.waist, 0.88));
+        [self.knees.unwrap_or_else(|| on(hips, 0.57)), hips]
+    }
+    /// Saved by an older version of this program, so something that is taken from the picture is missing.
+    fn is_older(&self) -> bool {
+        self.cut.is_none() || self.eyes.iter().any(|e| e.tones.is_none())
+    }
     fn torso(&self) -> f64 {
         length(minus(self.neck, self.waist)).max(1.0)
     }
@@ -316,6 +377,7 @@ impl Motion {
         (self.torso() * ROOM).ceil() as u32
     }
 
+    /// The settings of the effect.
     fn constants(&self, size: [u32; 2]) -> Value {
         let text = |numbers: &[f64]| numbers.iter().map(|n| format!("{n:.5}")).collect::<Vec<_>>().join(" ");
         let pair = |a: Point, b: Point| text(&[a[0], a[1], b[0], b[1]]);
@@ -327,8 +389,12 @@ impl Motion {
         put("room".into(), self.room().into());
         put("cut".into(), text(&self.cut.unwrap_or_default().map(|c| if c { 1.0 } else { 0.0 })).into());
         put("legs".into(), pair(self.feet, self.waist).into());
+        let [knees, hips] = self.joints();
+        put("joints".into(), pair(knees, hips).into());
         put("chest".into(), pair(self.chest, self.neck).into());
+        put("head".into(), text(&self.head.unwrap_or(self.neck)).into());
         put("width".into(), self.width.into());
+        put("across".into(), text(&self.across()).into());
         put("hair".into(), text(&[top[0], top[1], long]).into());
         put("strength".into(), text(&[self.sway.strength, self.breathing.strength, loose, waves]).into());
         put("lower".into(), self.legs.strength.into());
@@ -339,9 +405,13 @@ impl Motion {
                 || (text(&[0.0; 4]), text(&[0.0; 4])),
                 |e| (pair(e.corners[0], e.corners[1]), pair(e.top, e.bottom)),
             );
-            let [above, below] = eye.and_then(|e| e.skin).unwrap_or([[0.0; 3]; 2]);
-            for (name, value) in [("corners", corners), ("lids", lids), ("above", text(&above)), ("below", text(&below))] {
-                put(format!("{name}{}", i + 1), value.into());
+            put(format!("corners{}", i + 1), corners.into());
+            put(format!("lids{}", i + 1), lids.into());
+            let tones = eye.and_then(|e| e.tones).unwrap_or_default();
+            for (name, row) in ["above", "below"].into_iter().zip(tones) {
+                for (column, color) in ["a", "b", "c"].into_iter().zip(row) {
+                    put(format!("{name}{}{column}", i + 1), text(&color).into());
+                }
             }
         }
         Value::Object(all)
@@ -394,9 +464,13 @@ impl Version {
     fn moving(&self) -> Result<Option<Motion>> {
         Ok(self.motion()?.filter(|m| m.on))
     }
-    /// The painted hair, black if there is none.
+    /// The painted hair as large as the picture, black if there is none.
     pub fn hair(&self) -> Result<GrayImage> {
-        let (path, size) = (self.hair_file(), self.mask_size());
+        self.hair_in(self.info.size.into())
+    }
+    /// The program saves it as large as the picture, older versions in half the size.
+    fn hair_in(&self, size: (u32, u32)) -> Result<GrayImage> {
+        let path = self.hair_file();
         if !path.exists() {
             return Ok(GrayImage::new(size.0, size.1));
         }
@@ -450,7 +524,7 @@ impl Project {
             self.remove_asset(&(v.asset() + mask))?;
         }
         let Some(mut motion) = v.moving()? else { return self.put_asset(&v.asset(), &v.shown_picture()?) };
-        if motion.cut.is_none() {
+        if motion.is_older() {
             // Saved by an older version of this program
             v.write_motion(motion.clone(), None)?;
             motion = v.moving()?.unwrap_or(motion);
@@ -460,14 +534,15 @@ impl Project {
         let mut larger = RgbaImage::new(picture.width() + 2 * room, picture.height() + 2 * room);
         image::imageops::replace(&mut larger, &picture, room.into(), room.into());
         self.put_asset_image(&v.asset(), &larger)?;
-        self.put_texture(&v.mask_asset(), &motion.mask(&v.hair()?, &picture))?;
+        self.put_texture(&v.mask_asset(), &motion.mask(&v.hair_in(v.mask_size())?, &picture))?;
         self.put_motion_effect()
     }
 
-    /// Wallpapers from before version 1.11 have pictures without an empty edge and other masks.
+    /// Wallpapers from before version 1.11 have pictures without an empty edge and other masks, and from
+    /// before 1.12 one color for the whole lid.
     pub(crate) fn renew_motions(&self, w: &Wallpaper, versions: &[Version]) -> Result<()> {
         for v in versions.iter().filter(|v| w.layer(v).is_some()) {
-            if v.moving()?.is_some() && !self.has_asset(&v.mask_asset()) {
+            if v.moving()?.is_some_and(|m| m.is_older() || !self.has_asset(&v.mask_asset())) {
                 self.put_motion(v)?;
             }
         }
@@ -527,10 +602,9 @@ impl Project {
             let (before, now) = (cutout::open(&other.picture())?, cutout::open(&v.picture())?);
             let Some((motion, way)) = motion.moved(way(other), &before, &now) else { continue };
             let old = other.hair()?;
-            let (w, h) = v.mask_size();
-            let part = f64::from(PART);
+            let [w, h] = v.info.size;
             let hair = GrayImage::from_fn(w, h, |x, y| {
-                let [x, y] = way.back([x, y].map(|n| (f64::from(n) + 0.5) * part)).map(|n| (n / part - 0.5) as f32);
+                let [x, y] = way.back([x, y].map(|n| f64::from(n) + 0.5)).map(|n| (n - 0.5) as f32);
                 let inside = x > -0.5 && y > -0.5 && x < old.width() as f32 - 0.5 && y < old.height() as f32 - 0.5;
                 let at = |n: f32, end: u32| n.clamp(0.0, end as f32 - 1.0);
                 let pixel = inside.then(|| {
@@ -592,9 +666,10 @@ impl Wallpaper {
                 "pause": motion.blink.pause, "hair": motion.hair.as_ref().map_or(1.0, |h| h.speed),
             }});
             if let (Some(at), Ok(place)) = (v.mouth()?, self.place_of(v)) {
+                let [knees, hips] = motion.joints();
                 entry["mouth"] = json!({
-                    "at": at, "scale": place.scale, "feet": motion.feet, "waist": motion.waist, "chest": motion.chest,
-                    "neck": motion.neck, "width": motion.width, "sway": motion.sway.strength,
+                    "at": at, "scale": place.scale, "feet": motion.feet, "knees": knees, "hips": hips, "waist": motion.waist, "chest": motion.chest,
+                    "neck": motion.neck, "head": motion.head.unwrap_or(motion.neck), "width": motion.width, "across": motion.across(), "sway": motion.sway.strength,
                     "legs": motion.legs.strength,
                     "breathing": motion.breathing.strength,
                 });
@@ -771,9 +846,9 @@ mod tests {
 
     fn motion() -> Motion {
         // The corners are given from right to left
-        let eye = Eye { corners: [[60.0, 30.0], [40.0, 30.0]], top: [50.0, 26.0], bottom: [50.0, 34.0], skin: None };
+        let eye = Eye { corners: [[60.0, 30.0], [40.0, 30.0]], top: [50.0, 26.0], bottom: [50.0, 34.0], tones: None };
         Motion {
-            on: true, feet: [50.0, 200.0], waist: [50.0, 100.0], chest: [50.0, 80.0], width: 20.0, neck: [50.0, 60.0],
+            on: true, feet: [50.0, 200.0], knees: None, hips: None, waist: [50.0, 100.0], chest: [50.0, 80.0], width: 20.0, angle: None, neck: [50.0, 60.0], head: None,
             sway: Part { strength: 1.0, speed: 1.0 }, legs: Part { strength: 0.5, speed: 1.0 }, breathing: Part { strength: 9.0, speed: 0.5 }, steady: false, hair: Some(Hair { top: [50.0, 10.0], length: 40.0, strength: 1.0, waves: 1.0, speed: 1.5 }),
             eyes: vec![eye], blink: Blink { speed: 1.0, pause: 2.0, lash: 0.4 }, cut: None,
         }
@@ -817,7 +892,7 @@ mod tests {
 
         let saved = first.motion().unwrap().unwrap();
         assert_eq!((saved.breathing.strength, saved.eyes[0].corners), (2.0, [[40.0, 30.0], [60.0, 30.0]]));
-        assert_eq!(saved.eyes[0].skin, Some([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]));
+        assert_eq!(saved.eyes[0].tones, Some([[[0.0, 0.0, 1.0]; 3], [[1.0, 0.0, 0.0]; 3]]));
         // A file of 1.8.0: the legs do what the sway did
         let file = first.motion_file();
         let text = fs::read_to_string(&file).unwrap();
@@ -857,6 +932,28 @@ mod tests {
         p.save(&mut w).unwrap();
         w = p.load().unwrap();
         assert_eq!(image::image_dimensions(&picture).unwrap(), (120, 220));
+        // One of version 1.11 has only one color for the lid, it is taken from the picture again
+        let mut old: Value = read(&file).unwrap();
+        old["eyes"][0].as_object_mut().unwrap().shift_remove("tones");
+        old.as_object_mut().unwrap().shift_remove("head");
+        fs::write(&file, old.to_string()).unwrap();
+        p.save(&mut w).unwrap();
+        w = p.load().unwrap();
+        assert_eq!(first.motion().unwrap().unwrap().eyes[0].tones, saved.eyes[0].tones);
+        // Without a point of its own the head is where the neck is, so it turns as before
+        let shown = |m: &Motion| m.constants([100, 200])["head"].clone();
+        let bent = Motion { head: Some([60.0, 45.0]), ..first.motion().unwrap().unwrap() };
+        assert_eq!((shown(&first.motion().unwrap().unwrap()), shown(&bent)), ("50.00000 60.00000".into(), "60.00000 45.00000".into()));
+        // Without points of their own the knees and the hips are on the line, so it stays straight
+        let joints = |m: &Motion| m.constants([100, 200])["joints"].clone();
+        assert_eq!(joints(&bent), "50.00000 149.84000 50.00000 112.00000");
+        let bent = Motion { knees: Some([60.0, 150.0]), hips: Some([45.0, 110.0]), ..bent };
+        assert_eq!(joints(&bent), "60.00000 150.00000 45.00000 110.00000");
+        // The line across the chest is at a right angle to the spine until it gets its own direction
+        assert_eq!(first.motion().unwrap().unwrap().across(), [1.0, 0.0]);
+        let tilted = Motion { angle: Some(0.5), ..first.motion().unwrap().unwrap() };
+        assert_eq!(tilted.across(), [0.5_f64.cos(), 0.5_f64.sin()]);
+        assert_eq!(tilted.constants([100, 200])["across"], "0.87758 0.47943");
         assert!(mask.get_pixel(5, 50).0[..2] == [255, 255] && mask.get_pixel(40, 50).0[..2] == [0, 0]);
         for file in [EFFECT, "materials/effects/character_motion.json", "shaders/effects/character_motion.frag"] {
             assert!(p.wallpaper().join(file).exists(), "{file}");
@@ -913,8 +1010,8 @@ mod tests {
         let hair_before = hair;
         let hair = red.hair().unwrap();
         // The painted 20 pixels at the left: 10 are cut off, the others are twice as wide now
-        assert_eq!(hair.dimensions(), (80, 200));
-        assert!(hair.get_pixel(5, 90).0 == [255] && hair.get_pixel(15, 90).0 == [0]);
+        assert_eq!(hair.dimensions(), (160, 400));
+        assert!(hair.get_pixel(10, 180).0 == [255] && hair.get_pixel(30, 180).0 == [0]);
         let w = p.load().unwrap();
         assert_eq!(
             condition(&w, SWITCH),
@@ -926,7 +1023,7 @@ mod tests {
         let green = RgbaImage::from_pixel(100, 200, Rgba([0, 255, 0, 255]));
         p.edit(&first.key, Some(&green), None, Vec::new(), None).unwrap();
         let after = first.motion().unwrap().unwrap();
-        assert_eq!((after.neck, after.eyes[0].skin), (saved.neck, Some([[0.0, 1.0, 0.0]; 2])));
+        assert_eq!((after.neck, after.eyes[0].tones), (saved.neck, Some([[[0.0, 1.0, 0.0]; 3]; 2])));
 
         // Off again: nothing is left in the wallpaper, but it can be turned on again
         p.remove(&red.key).unwrap();
@@ -935,7 +1032,8 @@ mod tests {
         assert!(settings(&w).is_empty() && effect(&w, &first).is_none());
         assert_eq!(w.group_mut().unwrap()["angles"], before);
         assert_eq!(first.motion().unwrap(), Some(Motion { on: false, ..after }));
-        assert_eq!(first.hair().unwrap(), hair_before);
+        assert_eq!(first.hair_in((50, 100)).unwrap(), hair_before);
+        assert_eq!(first.hair().unwrap().dimensions(), (100, 200));
         assert!(!p.wallpaper().join("materials/characters/alice/standing_original_hair.png").exists());
         assert_eq!(image::image_dimensions(&picture).unwrap(), (100, 200));
         assert_eq!(layer_size(&p.load().unwrap()), "100.00000 200.00000");

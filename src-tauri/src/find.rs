@@ -235,10 +235,15 @@ fn between(a: Point, b: Point, part: f64) -> Point {
 
 struct Body {
     feet: Point,
+    /// Only if it stands: when it sits, the line ends right below the hips.
+    knees: Option<Point>,
+    hips: Option<Point>,
     waist: Point,
     chest: Point,
     neck: Point,
     width: f64,
+    /// Where the line across the chest points to, in radians.
+    angle: f64,
     /// How strong it sways: less for close-ups, and not at all if it lies.
     sway: f64,
     legs: f64,
@@ -263,6 +268,14 @@ fn body_of(joints: &[Mark], [_, _, _, bottom]: [f64; 4], face: Option<(Point, f6
     let waist = between(from, hips, 0.61);
     let torso = length(minus(neck, waist)).max(1.0);
 
+    // The line across the chest is tilted like the shoulders
+    let line = minus(joints[SHOULDERS[0]].0, joints[SHOULDERS[1]].0);
+    let spine = minus(neck, waist);
+    let level = [-spine[1], spine[0]];
+    let line = if dot(line, level) < 0.0 { line.map(|n| -n) } else { line };
+    let tilt = dot([-level[1], level[0]], line).atan2(dot(level, line));
+    let angle = level[1].atan2(level[0]) + tilt.clamp(-0.6, 0.6);
+
     // 1: upright, 0: lies
     let up = (hips[1] - neck[1]) / length(minus(hips, neck)).max(1.0);
     let upright = ((up - 0.5) / 0.35).clamp(0.0, 1.0);
@@ -274,8 +287,15 @@ fn body_of(joints: &[Mark], [_, _, _, bottom]: [f64; 4], face: Option<(Point, f6
     let far = length(minus(knees, hips)) > torso * 0.45;
     let folded = ankles_seen > SURE && [0, 1].iter().any(|&i| down(joints[KNEES[i]].0, joints[ANKLES[i]].0) < 0.6);
     let stands = whole && upright > 0.9 && (knees_seen < SURE * 0.6 || straight && far && !folded);
+    // Knees right at the edge of the picture have nothing below them that could bend
+    let bends = stands && knees_seen > SURE && knees[1] > hips[1] && bottom - knees[1] > torso * 0.25;
     let feet = if stands && ankles_seen > SURE && ankles[1] > knees[1] {
         ankles
+    } else if stands && knees_seen > SURE && knees[1] > hips[1] {
+        // The legs go on to the lower edge of the picture
+        let end = bottom.min(hips[1] + torso * 2.0);
+        let aside = (knees[0] - hips[0]) * (end - hips[1]) / (knees[1] - hips[1]);
+        [hips[0] + if bends { knees[0] - hips[0] } else { aside }, end]
     } else if stands {
         // They would be about here, but nothing below the picture is needed
         [hips[0] + (hips[0] - waist[0]) * 0.3, bottom.min(hips[1] + torso * 2.0)]
@@ -289,10 +309,13 @@ fn body_of(joints: &[Mark], [_, _, _, bottom]: [f64; 4], face: Option<(Point, f6
     let rests = if stands || !whole { 1.0 } else { 0.8 };
     Body {
         feet,
+        knees: (bends && knees[1] < feet[1]).then_some(knees),
+        hips: stands.then_some(hips),
         waist,
         chest,
         neck,
         width: (across * 0.54).max(torso * 0.2),
+        angle,
         sway: calm * upright * rests,
         legs: if stands && front { calm } else { 0.0 },
         breathing: calm.powf(0.7) * rests,
@@ -300,8 +323,22 @@ fn body_of(joints: &[Mark], [_, _, _, bottom]: [f64; 4], face: Option<(Point, f6
     }
 }
 
-/// Follows the dark line of the upper lashes, starting from the points of the network.
-fn eye_of(sizes: &Sizes, marks: &[Mark], points: [usize; 6]) -> Option<Eye> {
+/// Where the neck meets the head: between the chin and the back of the jaw.
+fn head_of(marks: &[Mark], eyes: Point, body: &Body) -> Option<Point> {
+    let (a, chin, b) = (marks.first()?.0, marks.get(2)?.0, marks.get(4)?.0);
+    let head = between(chin, middle(a, b), 0.12);
+    let torso = length(minus(body.neck, body.waist)).max(1.0);
+    let way = minus(head, body.neck);
+    let up = dot(way, minus(body.neck, body.waist)) / torso;
+    // From some sides the chin is in front of the neck, and not between it and the eyes
+    let face = minus(eyes, body.neck);
+    let towards = dot(way, face) > length(way) * length(face) * 0.6;
+    (up > torso * 0.06 && up > length(way) * 0.35 && towards).then_some(head)
+}
+
+/// Looks for the edges of both lids, starting from the points of the network. `outer` is the corner that is
+/// away from the nose: 0 at the left, 1 at the right.
+fn eye_of(sizes: &Sizes, marks: &[Mark], points: [usize; 6], outer: usize) -> Option<Eye> {
     let sure = points.iter().map(|&i| marks[i].1).sum::<f64>() / 6.0;
     let p = points.map(|i| marks[i].0);
     let (left, right) = (middle(p[0], p[3]), middle(p[2], p[5]));
@@ -348,7 +385,7 @@ fn eye_of(sizes: &Sizes, marks: &[Mark], points: [usize; 6]) -> Option<Eye> {
         }
         best
     };
-    let [upper, lower] = [1, 4].map(|i| inside(p[i]));
+    let upper = inside(p[1]);
     let start = run(upper[0], upper[1] - 0.05);
     let mut lashes: Vec<[f64; 3]> = Vec::new();
     if let Some([top, end]) = start {
@@ -373,62 +410,151 @@ fn eye_of(sizes: &Sizes, marks: &[Mark], points: [usize; 6]) -> Option<Eye> {
         }
     }
     lashes.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    // Lashes reach a little further than the eye. How far is much the same for all eyes, so the line
-    // cannot get lost in the hair
-    let end_at = |usual: [f64; 2], range: [f64; 2]| -> [f64; 2] {
-        let found = if usual[0] < 0.5 { lashes.first() } else { lashes.last() };
-        let Some(end) = found else { return usual };
-        let u = end[0].clamp(range[0], range[1]);
-        let near = lashes.iter().min_by(|a, b| (a[0] - u).abs().total_cmp(&(b[0] - u).abs())).unwrap_or(end);
-        [u, ((near[1] + near[2]) / 2.0).clamp(usual[1] - 0.1, usual[1] + 0.25)]
+    // The edge of the lower lid: from the cheek upwards, the first thing that is not skin
+    let look = |u: f64, v: f64| -> [f64; 3] {
+        let [r, g, b] = smooth(picture, place(u, v).map(|n| n * part - 0.5)).map(f64::from);
+        let light = 0.3 * r + 0.59 * g + 0.11 * b;
+        [(light + 12.0).ln() * 0.5, (r - light) / (light + 12.0), (b - light) / (light + 12.0)]
     };
-    let a = end_at([-0.28, -0.14], [-0.42, -0.18]);
-    let b = end_at([1.2, -0.14], [1.08, 1.4]);
-    // The effect draws the lids as arches over the line between the corners
-    let line = |u: f64| a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]);
-    let arch = |u: f64, top: f64| {
-        let n = (u - a[0]) / (b[0] - a[0]);
+    let usual_look = |spots: &mut dyn Iterator<Item = (f64, f64)>| -> [f64; 3] {
+        let all: Vec<[f64; 3]> = spots.map(|(u, v)| look(u, v)).collect();
+        [0, 1, 2].map(|i| {
+            let mut row: Vec<f64> = all.iter().map(|c| c[i]).collect();
+            row.sort_by(f64::total_cmp);
+            row[row.len() / 2]
+        })
+    };
+    let differs = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|i| (a[i] - b[i]).powi(2)).iter().sum::<f64>().sqrt();
+    let under = [3, 4, 5].map(|i| inside(p[i]));
+    // Where the network has the lower lid. Beyond its ends it goes on like the line between them
+    let guessed = |u: f64| {
+        let [l, m, r] = under;
+        let n = ((u - l[0]) / (r[0] - l[0])).clamp(-0.5, 1.5);
+        let deep = m[1] - (l[1] + r[1]) / 2.0;
+        l[1] + (r[1] - l[1]) * n + deep * (1.0 - (2.0 * n - 1.0).powi(2)).max(-0.5)
+    };
+    let grid = |from: f64, to: f64, n: usize| (0..=n).map(move |i| from + (to - from) * i as f64 / n as f64);
+    let skin = usual_look(&mut grid(0.2, 0.8, 12).flat_map(|u| grid(0.2, 0.35, 5).map(move |d| (u, d))).map(|(u, d)| (u, guessed(u) + d)));
+    let mut lower_edge: Vec<[f64; 2]> = Vec::new();
+    for u in grid(-0.4, 1.4, 90) {
+        let from = guessed(u);
+        let near = usual_look(&mut grid(0.16, 0.34, 9).map(|d| (u, from + d)));
+        // Hair hangs there
+        if differs(near, skin) > 0.2 {
+            continue;
+        }
+        let other: Vec<bool> = grid(0.2, -0.4, 60).map(|d| differs(look(u, from + d), near) > 0.13).collect();
+        if let Some(i) = (0..other.len() - 7).find(|&i| other[i] && other[i..i + 7].iter().filter(|o| **o).count() >= 6) {
+            lower_edge.push([u, from + 0.2 - 0.01 * i as f64]);
+        }
+    }
+
+    // The effect draws both lids as arches from corner to corner, so all of it is fitted at once: the
+    // corners and how high and how deep the lids are, for every place their highest points may have.
+    // Single lashes that stick out count less
+    let arch = |u: f64, [from, to]: [f64; 2], top: f64| {
+        let n = (u - from) / (to - from);
         let away = (n - top) / if n < top { top } else { 1.0 - top };
         (1.0 - away * away).max(0.0)
     };
-    let fit = |points: &[[f64; 2]], usual: f64| -> (f64, f64) {
-        let mut best = (0.5, usual, f64::MAX);
-        for i in 0..=10 {
-            let top = 0.25 + 0.05 * f64::from(i);
-            let used: Vec<_> = points.iter().map(|q| (q[1] - line(q[0]), arch(q[0], top))).filter(|q| q.1 > 0.2).collect();
-            let weight: f64 = used.iter().map(|q| q.1 * q.1).sum();
-            if used.is_empty() || weight < 1e-6 {
-                continue;
+    let upper_edge: Vec<[f64; 2]> = lashes.iter().map(|l| [l[0], l[1]]).filter(|q| (-0.45..0.05).contains(&(q[1] - upper[1]))).collect();
+    let far = |usual: f64, range: [f64; 2]| {
+        let found = if usual < 0.5 { lashes.first() } else { lashes.last() };
+        found.map_or(usual, |l| l[0]).clamp(range[0], range[1])
+    };
+    let ends = [far(-0.2, [-0.36, -0.1]), far(1.2, [1.06, 1.34])];
+    let mut best = (f64::MAX, [0.0; 4], ends, [0.5; 2]);
+    for (da, db) in (-2..=2).flat_map(|i| (-2..=2).map(move |k| (0.04 * f64::from(i), 0.04 * f64::from(k)))) {
+        let ends = [ends[0] + da, ends[1] + db];
+        for (high, low) in (0..=6).flat_map(|i| (0..=6).map(move |k| (0.2 + 0.1 * f64::from(i), 0.2 + 0.1 * f64::from(k)))) {
+            // What a point should be like: left corner, right corner, height above and depth below
+            let row = |u: f64, above: bool| {
+                let n = (u - ends[0]) / (ends[1] - ends[0]);
+                let a = arch(u, ends, if above { high } else { low });
+                [1.0 - n, n, if above { a } else { 0.0 }, if above { 0.0 } else { a }]
+            };
+            let within = |q: &&[f64; 2]| q[0] > ends[0] && q[0] < ends[1];
+            let points: Vec<([f64; 4], f64, bool)> = upper_edge.iter().filter(within).map(|q| (row(q[0], true), q[1], true))
+                .chain(lower_edge.iter().filter(within).map(|q| (row(q[0], false), q[1], false)))
+                .collect();
+            // What it is usually like, for the parts that hair covers. The thick end of the lashes is at the
+            // outer corner
+            let end = |i: usize| -> (f64, f64) {
+                let near = lashes.iter().min_by(|a, b| (a[0] - ends[i]).abs().total_cmp(&(b[0] - ends[i]).abs()));
+                let found = near.filter(|l| i == outer && (l[0] - ends[i]).abs() < 0.06);
+                found.map_or((0.0, 1.5), |l| ((l[1] + (l[2] - l[1]) * 0.6).clamp(-0.2, 0.03), 25.0))
+            };
+            let known = [
+                ([1.0, 0.0, 0.0, 0.0], end(0)),
+                ([0.0, 1.0, 0.0, 0.0], end(1)),
+                (row(upper[0], true), (upper[1] - 0.2, 1.5)),
+                (row(under[1][0], false), (under[1][1] - 0.02, 1.5)),
+            ];
+            let mut found = [0.0, 0.0, upper[1] - 0.2, under[1][1]];
+            for _ in 0..5 {
+                let mut m = [[0.0; 5]; 4];
+                let mut add = |row: [f64; 4], value: f64, weight: f64| {
+                    for i in 0..4 {
+                        for k in 0..4 {
+                            m[i][k] += weight * row[i] * row[k];
+                        }
+                        m[i][4] += weight * row[i] * value;
+                    }
+                };
+                for (row, value, above) in &points {
+                    add(*row, *value, weight_of(value - (0..4).map(|i| row[i] * found[i]).sum::<f64>(), *above));
+                }
+                known.iter().for_each(|(row, (value, weight))| add(*row, *value, *weight));
+                found = solve(m);
             }
-            let height = used.iter().map(|q| q.0 * q.1).sum::<f64>() / weight;
-            let error = used.iter().map(|q| (q.0 - height * q.1).powi(2)).sum::<f64>() / used.len() as f64;
-            if error < best.2 {
-                best = (top, height, error);
+            let error = |q: &([f64; 4], f64, bool)| {
+                let away = q.1 - (0..4).map(|i| q.0[i] * found[i]).sum::<f64>();
+                (away * away).min(0.01)
+            };
+            let missed = |q: &&[f64; 2]| !within(q);
+            let outside = lower_edge.iter().filter(missed).filter(|q| upper_edge.iter().any(|t| (t[0] - q[0]).abs() < 0.02 && q[1] - t[1] > 0.07)).count();
+            let error = points.iter().map(error).sum::<f64>() + 0.003 * outside as f64
+                + known.iter().map(|(row, (value, weight))| 0.2 * weight * ((0..4).map(|i| row[i] * found[i]).sum::<f64>() - value).powi(2)).sum::<f64>();
+            if error < best.0 {
+                best = (error, found, ends, [high, low]);
             }
         }
-        (best.0, best.1)
-    };
-    // The lashes are above the points of the network, by about this much
-    let usual = upper[1] - 0.23;
-    let expected = |u: f64| line(u) + (usual - line(upper[0])) * arch(u, 0.4);
-    let edge: Vec<[f64; 2]> = lashes
-        .iter()
-        .filter(|l| l[0] > a[0] + 0.1 && l[0] < b[0] - 0.1 && (l[1] - expected(l[0])).abs() < 0.15)
-        .map(|l| [l[0], l[1]])
-        .collect();
-    let (high, above) = if edge.len() < 8 { (0.4, usual - line(upper[0])) } else { fit(&edge, -0.3) };
-    // The lower lid is where the network says
-    let under: Vec<[f64; 2]> = [3, 4, 5].map(|i| inside(p[i])).to_vec();
-    let (low, below) = fit(&under, lower[1] + 0.1);
-    let middle = usual - line(a[0] + (b[0] - a[0]) * high);
+    }
+    let (_, [va, vb, above, below], [ua, ub], [high, low]) = best;
+    let (a, b) = ([ua, va], [ub, vb]);
+    let line = |u: f64| a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]);
     // A little more, so that no lashes stay above the closed eye
-    let above = above.clamp(middle - 0.12, middle + 0.12).min(-0.1) - 0.04;
-    let below = (below + 0.02).max(0.06);
+    let above = above.min(-0.08) - 0.02;
+    let below = below.max(0.05);
     let at = |top: f64, height: f64| {
         let u = a[0] + (b[0] - a[0]) * top;
         place(u, line(u) + height)
     };
-    Some(Eye { corners: [place(a[0], a[1]), place(b[0], b[1])], top: at(high, above), bottom: at(low, below), skin: None })
+    Some(Eye { corners: [place(a[0], a[1]), place(b[0], b[1])], top: at(high, above), bottom: at(low, below), tones: None })
+}
+
+/// How much a point counts that is this far below its lid. Lashes stick out to one side only.
+fn weight_of(away: f64, above: bool) -> f64 {
+    let lash = if above { -away } else { away };
+    let usual = if lash > 0.0 { 0.02 } else { 0.05 };
+    1.0 / (1.0 + (away / usual).powi(2))
+}
+
+/// Four equations with four unknown numbers, each with its result at the end.
+fn solve(mut m: [[f64; 5]; 4]) -> [f64; 4] {
+    for i in 0..4 {
+        let best = (i..4).max_by(|&a, &b| m[a][i].abs().total_cmp(&m[b][i].abs())).unwrap_or(i);
+        m.swap(i, best);
+        let row = m[i].map(|n| n / if m[i][i].abs() < 1e-12 { 1.0 } else { m[i][i] });
+        m[i] = row;
+        for (k, other) in m.iter_mut().enumerate() {
+            if k != i {
+                let times = other[i];
+                other.iter_mut().zip(row).for_each(|(n, r)| *n -= times * r);
+            }
+        }
+    }
+    m.map(|row| row[4])
 }
 
 /// The colors of one thing, as how light they are and which tint they have. The tint is compared to the
@@ -556,6 +682,7 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
         hair = Colors::of(&around).unwrap_or(hair);
     }
     let odd = |n: f64| (n as u32).max(1) * 2 + 1;
+    let solid = GrayImage::from_fn(w, h, |x, y| Luma([if small.get_pixel(x, y).0[3] > 60 { 255 } else { 0 }]));
     // Single dots away. Other shades of the hair count right next to it
     let found = mask::grow(&mask::shrink(&select(&hair, 11.0), 3), 3);
     let next = mask::both(&select(&hair, 18.0), &mask::grow(&found, odd(size / 40.0)));
@@ -567,7 +694,7 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
     let mut found = mask::invert(&mask::keep_parts(&mask::invert(&found), |area, _| area > hole));
     // Eyes and mouth have similar colors with red hair
     // Everything inside of a shape, or only what is as dark as lashes
-    let mut clear = |shape: &[Point], all: bool| {
+    let clear = |found: &mut GrayImage, shape: &[Point], all: bool| {
         let (xs, ys) = (shape.iter().map(|p| p[0] / 2.0), shape.iter().map(|p| p[1] / 2.0));
         let range = |all: &mut dyn Iterator<Item = f64>, end: u32| {
             let (low, high) = all.fold((f64::MAX, f64::MIN), |(l, h), n| (l.min(n), h.max(n)));
@@ -588,19 +715,47 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
             }
         }
     };
-    for eye in eyes {
-        let whole = minus(eye.bottom, eye.top);
-        let bottom = [0, 1].map(|i| eye.bottom[i] + whole[i] * 0.2);
-        clear(&[eye.corners[0], eye.top, eye.corners[1], bottom], true);
-        clear(&eye.lid(1.15), false);
-    }
     let mouth = center(&MOUTH);
     let reach = MOUTH.iter().map(|&i| length(minus(marks[i].0, mouth))).fold(size * 0.08, f64::max) * 1.35;
     let around = |i: usize| {
         let turn = i as f64 / 12.0 * std::f64::consts::TAU;
         [mouth[0] + reach * turn.cos(), mouth[1] + reach * 0.85 * turn.sin()]
     };
-    clear(&std::array::from_fn::<Point, 12, _>(around), true);
+    // A strand in front of an eye comes from above and is thin, unlike an iris of the same color
+    let in_front = {
+        let mut inside = GrayImage::new(w, h);
+        let mut above = GrayImage::new(w, h);
+        for eye in eyes {
+            let wide = length(minus(eye.corners[1], eye.corners[0]));
+            let up = minus(eye.top, eye.bottom).map(|n| n / length(minus(eye.top, eye.bottom)).max(1.0));
+            let [lid, lower] = eye.lids(1.0);
+            let shape = lid.iter().copied().chain(lower.into_iter().rev());
+            mask::fill(&mut inside, &shape.map(|p| p.map(|n| n / 2.0)).collect::<Vec<_>>());
+            let over = lid.iter().map(|p| [0, 1].map(|i| p[i] + up[i] * wide * 0.25)).chain(lid.iter().rev().copied());
+            mask::fill(&mut above, &over.map(|p| p.map(|n| n / 2.0)).collect::<Vec<_>>());
+        }
+        let bright = GrayImage::from_fn(w, h, |x, y| {
+            let p = small.get_pixel(x, y).0;
+            Luma([if p[..3].iter().map(|n| u32::from(*n)).sum::<u32>() / 3 > 70 { 255 } else { 0 }])
+        });
+        let strands = mask::both(&select(&hair, 7.0), &bright);
+        let thick = eyes.first().map_or(1, |e| odd(length(minus(e.corners[1], e.corners[0])) * 0.045));
+        let thick = mask::grow(&mask::shrink(&mask::both(&strands, &inside), thick), thick + 2);
+        let thin = mask::both(&strands, &mask::invert(&mask::both(&thick, &inside)));
+        mask::both(&mask::spread(&mask::both(&thin, &above), &mask::both(&thin, &mask::either(&inside, &above))), &inside)
+    };
+    let without_face = |found: &mut GrayImage| {
+        for eye in eyes {
+            let whole = minus(eye.bottom, eye.top);
+            let bottom = [0, 1].map(|i| eye.bottom[i] + whole[i] * 0.2);
+            clear(found, &[eye.corners[0], eye.top, eye.corners[1], bottom], true);
+            clear(found, &eye.lids(1.15)[0], false);
+        }
+        clear(found, &std::array::from_fn::<Point, 12, _>(around), true);
+        *found = mask::either(found, &in_front);
+    };
+    without_face(&mut found);
+    let found = mask::both(&found, &solid);
 
     // Only what is connected with the head, and large enough
     let room = (size * size / 4.0 * 0.012) as usize;
@@ -622,6 +777,48 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
     });
     let other = mask::grow(&mask::keep_parts(&other, |area, _| area > room * 2), thin + 4);
     let found = linked(&mask::both(&found, &mask::invert(&other)), gap);
+
+    // Thin strands go on from there in more shades than the rest. In something wide it would run into
+    // clothes and glasses. Tips are still thinner, but so are the lines around the body: only a short way
+    let strands = |limit: f64, dark: u32| {
+        let mut found = GrayImage::from_fn(w, h, |x, y| {
+            let p = small.get_pixel(x, y).0;
+            let c = Colors::tint([0, 1, 2].map(|i| f32::from(p[i])));
+            let light = p[..3].iter().map(|n| u32::from(*n)).sum::<u32>() / 3;
+            let away = hair.away(c);
+            let is = p[3] > 60 && light > dark && away < limit && skin.as_ref().is_none_or(|s| away < s.away(c));
+            Luma([if is && other.get_pixel(x, y).0[0] == 0 { 255 } else { 0 }])
+        });
+        without_face(&mut found);
+        found
+    };
+    let long = strands(60.0, 55);
+    let wide = odd(size / 45.0);
+    let wide = mask::grow(&mask::shrink(&long, wide), wide + 2);
+    let long = mask::both(&mask::grow(&mask::shrink(&long, 3), 3), &mask::both(&long, &mask::invert(&wide)));
+    // Fingers and glasses may cut a strand in two. A fingernail is smaller than what is left of it
+    let far = mask::keep_parts(&mask::both(&strands(30.0, 55), &mask::invert(&wide)), |area, _| area > room / 5);
+    // Above the brows are only glasses, hats and things like that
+    let far = GrayImage::from_fn(w, h, |x, y| {
+        let below = dot(minus([f64::from(x) * 2.0, f64::from(y) * 2.0], brows), down) > 0.0;
+        Luma([if below { far.get_pixel(x, y).0[0] } else { 0 }])
+    });
+    let near = mask::both(&far, &mask::grow(&found, odd(size / 14.0)));
+    let start = mask::either(&found, &near);
+    let all = mask::either(&start, &long);
+    let found = mask::both(&all, &mask::spread(&start, &mask::grow(&all, 5)));
+    let tips = mask::both(&strands(40.0, 40), &mask::grow(&found, odd(size / 26.0)));
+    let all = mask::either(&found, &tips);
+    let mut found = mask::spread(&found, &all);
+    // The dark line around a strand belongs to it
+    let next = mask::grow(&found, 3);
+    let line = GrayImage::from_fn(w, h, |x, y| {
+        let p = small.get_pixel(x, y).0;
+        let light = p[..3].iter().map(|n| u32::from(*n)).sum::<u32>() / 3;
+        Luma([if next.get_pixel(x, y).0[0] > 0 && p[3] > 60 && light < 90 { 255 } else { 0 }])
+    });
+    found = mask::either(&found, &line);
+    without_face(&mut found);
     (mask::white(&found) as f64 > size * size / 4.0 * 0.12).then_some(found)
 }
 
@@ -645,7 +842,7 @@ fn find(picture: &RgbaImage, models: &Models, scale: f64) -> Result<Found> {
     };
     let body = body_of(&joints, around, face.map(|f| (f.0, f.1)), scale);
 
-    let eyes: Vec<Eye> = if marks.is_empty() { Vec::new() } else { EYES.iter().filter_map(|e| eye_of(&sizes, &marks, *e)).collect() };
+    let eyes: Vec<Eye> = if marks.is_empty() { Vec::new() } else { (0..2).filter_map(|i| eye_of(&sizes, &marks, EYES[i], i)).collect() };
     let hair = face.and_then(|(at, size, _)| hair_of(picture, &marks, &eyes, &joints, at, size));
     let size = (picture.width().div_ceil(2), picture.height().div_ceil(2));
     let motion_hair = face.zip(hair.as_ref()).map(|((at, size, _), hair)| {
@@ -666,10 +863,14 @@ fn find(picture: &RgbaImage, models: &Models, scale: f64) -> Result<Found> {
     let motion = Motion {
         on: true,
         feet: body.feet,
+        knees: body.knees,
+        hips: body.hips,
         waist: body.waist,
         chest: body.chest,
         width: body.width,
+        angle: Some(body.angle),
         neck: body.neck,
+        head: face.and_then(|(at, ..)| head_of(&marks, at, &body)),
         sway: part(body.sway),
         legs: part(body.legs),
         breathing: part(body.breathing),
@@ -744,7 +945,24 @@ mod tests {
     fn the_strength_fits_the_pose() {
         let stands = body(&joints(), 1080.0);
         assert!(stands.sure && stands.legs > 0.9 && stands.sway > 0.9);
-        assert_eq!(stands.feet, [500.0, 1040.0]);
+        assert_eq!((stands.feet, stands.knees, stands.hips), ([500.0, 1040.0], Some([500.0, 800.0]), Some([500.0, 560.0])));
+        // Cut off right below the knees, which are further to the right than the hips
+        let mut cut = joints();
+        for side in 0..2 {
+            cut[KNEES[side]].0[0] += 24.0;
+            cut[ANKLES[side]].1 = 0.1;
+        }
+        let cut = body(&cut, 820.0);
+        assert!(cut.knees.is_none() && cut.feet[1] == 820.0 && (cut.feet[0] - 526.0).abs() < 1e-9);
+
+        assert!(stands.angle.abs() < 1e-9);
+
+        // One shoulder is lower, or it is seen from behind: the line goes along
+        let mut leans = joints();
+        leans[SHOULDERS[0]].0[1] += 36.0;
+        assert!((body(&leans, 1080.0).angle - 0.2_f64.atan()).abs() < 1e-9);
+        leans.swap(SHOULDERS[0], SHOULDERS[1]);
+        assert!((body(&leans, 1080.0).angle - 0.2_f64.atan()).abs() < 1e-9);
 
         // The lower legs to the side: it sits, so the legs rest and the seat stays in place
         let mut sits = joints();
@@ -753,7 +971,7 @@ mod tests {
             sits[ANKLES[side]].0 = [x + 100.0, 770.0];
         }
         let sits = body(&sits, 800.0);
-        assert!(sits.legs == 0.0 && sits.sway > 0.5 && sits.feet[1] < 750.0);
+        assert!(sits.legs == 0.0 && sits.sway > 0.5 && sits.feet[1] < 750.0 && sits.knees.is_none());
 
         // A close-up: the hips are somewhere below the picture
         let mut close = joints();

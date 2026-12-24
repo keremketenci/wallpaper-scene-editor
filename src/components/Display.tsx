@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ColorField } from "@/components/ColorField";
 import { DisplayPreview, type Shown } from "@/components/DisplayPreview";
 import { GridSettings } from "@/components/PlaceButtons";
+import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
 import { VersionList } from "@/components/VersionList";
 import {
@@ -203,7 +204,10 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
       </section>
       <aside className="flex w-80 shrink-0 flex-col border-l">
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-          <p className="text-xs text-muted-foreground">{t("display.hint")}</p>
+          <h2 className="mb-2 flex items-center gap-1 text-sm font-medium">
+            {t("tabs.display")}
+            <Info text={t("display.hint")} />
+          </h2>
           <nav className="grid grid-cols-2 gap-1.5" aria-label={t("tabs.display")}>
             {parts.map((p) => (
               <Button
@@ -219,11 +223,13 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
             ))}
           </nav>
           <section className="space-y-4">
-            <h2 className="text-sm font-medium">{t(`display.${open}`)}</h2>
+            <h2 className="flex items-center gap-1 text-sm font-medium">
+              {t(`display.${open}`)}
+              {open === "reaction" && <Info text={t("display.reactionHint")} />}
+            </h2>
             {open !== "background" && row(PARTS[open][0])}
             {(open === "background" || shown.values[PARTS[open][0]] === true) &&
               PARTS[open].slice(open === "background" ? 0 : 1).map(row)}
-            {open === "reaction" && <p className="text-xs text-muted-foreground">{t("display.reactionHint")}</p>}
             {isMovable(open) && !saved.places[open] && (
               <p className="text-xs text-muted-foreground">{t("display.fixed")}</p>
             )}

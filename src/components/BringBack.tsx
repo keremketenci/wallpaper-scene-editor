@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Info } from "@/components/Info";
 import { backend, pictureUrl, problemText, type Removed } from "@/lib/backend";
 import { Button } from "@/shadcn/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/shadcn/ui/sheet";
@@ -54,8 +55,10 @@ export function BringBack({ disabled, onOpen, onPick }: BringBackProps) {
               .filter((group) => group.items.length > 0)
               .map(({ title, hint, items }) => (
                 <section key={title} className="space-y-2">
-                  <h3 className="font-medium">{title}</h3>
-                  {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+                  <h3 className="flex items-center gap-1 font-medium">
+                    {title}
+                    {hint && <Info text={hint} />}
+                  </h3>
                   <ul className="space-y-1">
                     {items.map((item) => (
                       <li key={item.name} className="flex items-center gap-3 rounded-md border p-2">

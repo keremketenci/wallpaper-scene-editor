@@ -225,6 +225,27 @@ pub fn keep_parts(m: &GrayImage, keep: impl Fn(usize, bool) -> bool) -> GrayImag
     out
 }
 
+/// Paints the inside of a shape white.
+pub fn fill(m: &mut GrayImage, shape: &[[f64; 2]]) {
+    let (w, h) = m.dimensions();
+    let low = shape.iter().map(|p| p[1]).fold(f64::MAX, f64::min).max(0.0) as u32;
+    let high = (shape.iter().map(|p| p[1]).fold(0.0, f64::max).ceil() as u32).min(h);
+    for y in low..high {
+        let at = f64::from(y) + 0.5;
+        let sides = shape.iter().zip(shape.iter().cycle().skip(1));
+        let mut crossed: Vec<f64> = sides
+            .filter(|(a, b)| (a[1] > at) != (b[1] > at))
+            .map(|(a, b)| a[0] + (b[0] - a[0]) * (at - a[1]) / (b[1] - a[1]))
+            .collect();
+        crossed.sort_by(f64::total_cmp);
+        for [from, to] in crossed.as_chunks::<2>().0 {
+            for x in (from + 0.5).max(0.0) as u32..((to + 0.5).max(0.0) as u32).min(w) {
+                m.put_pixel(x, y, image::Luma([255]));
+            }
+        }
+    }
+}
+
 /// Everything in `room` that is connected to `start`, also diagonally.
 pub fn spread(start: &GrayImage, room: &GrayImage) -> GrayImage {
     let (w, h) = (room.width() as usize, room.height() as usize);
