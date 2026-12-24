@@ -677,6 +677,7 @@ fn find(picture: &RgbaImage, models: &Models, scale: f64) -> Result<Found> {
         hair: motion_hair,
         eyes,
         blink: Blink { speed: 1.0, pause: 1.0, lash: 0.38 },
+        cut: None,
     };
     Ok(Found { motion, hair: hair.unwrap_or_else(|| GrayImage::new(size.0, size.1)), unsure })
 }

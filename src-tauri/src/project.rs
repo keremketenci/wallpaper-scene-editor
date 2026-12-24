@@ -9,13 +9,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::cutout;
 use crate::items::{self, Item};
-use crate::motion::Alignment;
+use crate::motion::{self, Alignment};
 use crate::problem::{At, Problem, Result};
 use crate::removed::PLACE;
 use crate::templates::{self, Start};
@@ -922,7 +923,11 @@ impl Project {
             }
         }
         w.adjustable(&versions);
+        self.renew_motions(w, &versions)?;
         w.motions(&versions)?;
+        if self.wallpaper().join(motion::EFFECT).exists() {
+            self.put_motion_effect()?;
+        }
         w.changes(&versions);
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
@@ -1021,8 +1026,17 @@ impl Project {
     }
     /// Copies a picture into the wallpaper. Its old .tex is removed, Wallpaper Engine builds a new
     /// one when it opens the wallpaper.
-    fn put_asset(&self, asset: &str, png: &Path) -> Result<()> {
+    pub(crate) fn put_asset(&self, asset: &str, png: &Path) -> Result<()> {
         self.put_asset_data(asset, &fs::read(png).at(png)?)
+    }
+    pub(crate) fn put_asset_image(&self, asset: &str, picture: &RgbaImage) -> Result<()> {
+        let mut png = Vec::new();
+        let fast = PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive);
+        picture.write_with_encoder(fast).at(&self.asset_files(asset)[0])?;
+        self.put_asset_data(asset, &png)
+    }
+    pub(crate) fn has_asset(&self, asset: &str) -> bool {
+        self.asset_files(asset)[0].exists()
     }
     fn put_asset_data(&self, asset: &str, png: &[u8]) -> Result<()> {
         let [picture, material, texture, built, model] = self.asset_files(asset);
@@ -1073,8 +1087,6 @@ impl Project {
         let mut w = self.load()?;
         let place = w.layer(v).map(|_| w.place_of(v)).transpose()?;
         let cigarette = v.cigarette()?;
-        let picture = if cigarette.is_some() { v.step("5_no-cigarette.png") } else { v.picture() };
-        self.put_asset(&v.asset(), &picture)?;
         self.put_items(v)?;
         self.put_motion(v)?;
         if place.is_none() {
@@ -1154,7 +1166,9 @@ impl Project {
         if let Err(problem) = store() {
             // The wallpaper files are written last, so only the new files have to go
             let _ = self.remove_asset(&v.asset());
-            let _ = self.remove_asset(&(v.asset() + "_motion"));
+            for mask in motion::MASKS {
+                let _ = self.remove_asset(&(v.asset() + mask));
+            }
             let _ = fs::remove_dir_all(&v.folder);
             tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
             return Err(problem);
@@ -1294,7 +1308,7 @@ impl Project {
         tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
         forget_oldest(&removed, false);
         // It is gone from the wallpaper. A file that is still open somewhere only takes up space
-        for part in ["", "_motion", "_cigarette"] {
+        for part in ["", motion::MASKS[0], motion::MASKS[1], "_cigarette"] {
             let _ = self.remove_asset(&(v.asset() + part));
         }
         Ok(())

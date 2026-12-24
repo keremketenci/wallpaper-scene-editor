@@ -138,8 +138,10 @@ export function bodyOffset([x, y], points, body, step) {
 	const far = Math.abs(out) / Math.max(width, 1);
 	const ribs = bell((along - dot(chest[0] - waist[0], chest[1] - waist[1], ...spine) / torso) / 0.32);
 	const wide = width * Math.min(far, 1) * (1 - smoothstep(1, 2.2, far)) * Math.sign(out) * ribs * air * 0.024;
-	return [
+	const offset = [
 		-up[1] * aside - up[0] * down - (y - neck[1]) * turn + spine[0] * lift - spine[1] * wide,
 		up[0] * aside - up[1] * down + (x - neck[0]) * turn + spine[1] * lift + spine[0] * wide,
 	];
+	const less = Math.pow(1 + Math.pow(Math.hypot(...offset) / (torso * 0.2), 4), -0.25); // atMost
+	return offset.map((n) => n * less);
 }

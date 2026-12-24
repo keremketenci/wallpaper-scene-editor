@@ -161,14 +161,11 @@ In Wallpaper Engine there is the category **Character Motion**. It is shown whil
 | Setting | Can be changed |
 |---|---|
 | **Character motion** | Everything on or off |
-| **Blinking** | On or off, speed, time between blinks |
-| **Hair in the wind** | On or off, strength, waves, speed |
+| **Blinking**, **Hair in the wind**, **Body sway**, **Legs and hips**, **Breathing** | Each on or off |
 | **Body rhythm** | As set for the character, random, or steady: sway, legs and breathing never rest |
-| **Body sway** | On or off, strength, speed |
-| **Legs and hips** | On or off, strength, speed. The weight goes from one leg to the other |
-| **Breathing** | On or off, strength, speed |
+| **Fine-tune** | Pick one of the parts, then its sliders are shown: strength and speed, for the hair also the waves, for blinking the time between blinks |
 
-What is set in the program is the default: 1 leaves it as it is, 2 is twice as much.
+What is set in the program is the default: 1 leaves it as it is, 2 is twice as much. With everything at its highest value the movement ends where the character would be distorted: next to skin the hair moves less, and the eyes stay in place. Wallpapers from version 1.10 or older get this and the shorter list with the next change.
 
 It works best with a front or slightly turned view and with eyes that are clearly open. Parts of the body do not move on their own, an arm only moves along with the body.
 
@@ -274,7 +271,7 @@ cargo clippy --all-targets
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So **Cigarette** comes after everything that belongs to **Character**.
 - Scripts cannot change a setting, so `characters_change.js` shows and hides the layers itself and writes the number of the shown character to `shared.character`. Every script that needs it reads `shared.character || settings.character`.
 - Motion is one effect for all characters, `motion/character_motion.frag`. Where the body, the eyes and the hair are comes from `motion.json` and `motion-hair.png` in the folder of the version. The preview runs the same shader and the same `motion_state.js` as the wallpaper, so it cannot look different; the few things around them exist twice and have to stay alike: `constants`, `mask` and `skin_of` in `motion.rs`, `setUp`, `mask` and `skin` in `motion.ts`. All numbers of the movement itself are in the shader and in `motion_state.js`.
-- The effect bends the picture, there are no separate parts. Near the edge of the picture it only moves as far as there is free space.
+- The effect bends the picture, there are no separate parts. In the wallpaper a moving picture gets an empty edge, so that an elbow or the hair can move out of it. Where the picture cuts through the character, it stands still.
 - `align.rs` finds the parts of a pose on a picture that was drawn again. It compares shades of gray, from coarse to fine, first the head, then each eye and the points of the body around it.
 - `find.rs` runs three networks with [rten](https://github.com/robertknight/rten), without a graphics card: the face ([anime_face_detection](https://huggingface.co/deepghs/anime_face_detection), MIT), 28 points of the face ([anime-face-detector](https://github.com/hysts/anime-face-detector), MIT) and 26 of the body ([RTMPose](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose), Apache 2.0). They only say about where things are. From there it follows the dark line of the lashes, and learns the color of the hair from the strands above the brows. The numbers in it were measured on 11 pictures that were set up by hand, and tried on 9 other poses, mirrored pictures and six other hair colors.
 - The networks are downloaded in fixed versions, checked with SHA-256. `SOURCES` in `models.rs` has their addresses, `MOTION_MODELS` selects another folder with them. `cli.rs find <folder>` writes what would be found without changing the wallpaper.

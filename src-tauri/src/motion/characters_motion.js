@@ -38,7 +38,7 @@ export function update(value) {
 		material.wind = new Vec4(...now.wind);
 		material.blink = now.blink;
 	}
-	const [x, y] = on && mouth ? bodyOffset(mouth.at, mouth, now.body, now.step) : [0, 0];
+	const [x, y] = mouth ? bodyOffset(mouth.at, mouth, now.body, now.step) : [0, 0];
 	shared.characterShift = { x: x * (mouth ? mouth.scale : 0), y: -y * (mouth ? mouth.scale : 0) };
 	return value;
 }

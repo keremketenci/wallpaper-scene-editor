@@ -19,7 +19,7 @@ use crate::problem::{At, Result};
 use crate::change::or_changing;
 use crate::project::{Info, Project, Version, Wallpaper, has_script, order, read, write};
 
-const EFFECT: &str = "effects/character_motion/effect.json";
+pub(crate) const EFFECT: &str = "effects/character_motion/effect.json";
 /// The script finds the effect by this name.
 const EFFECT_NAME: &str = "Character motion";
 const FRAGMENT: &str = include_str!("motion/character_motion.frag");
@@ -29,8 +29,16 @@ const MOTION_JS: &str = include_str!("motion/characters_motion.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_position.js");
 /// The painted hair has half the size of the picture.
 const PART: u32 = 2;
-/// Width of the soft edge of the hair, compared to the way from the waist to the neck.
+/// These are parts of the way from the waist to the neck. Soft edge of the hair next to skin, ...
 const SOFT: f64 = 0.03;
+/// ... of hair that hangs free, ...
+const FREE: f64 = 0.09;
+/// ... how far around skin the hair is held back, ...
+const HOLD: f64 = 0.06;
+/// ... and the empty edge that a moving picture gets. The body moves up to 0.2, see `atMost` in the effect.
+const ROOM: f64 = 0.23;
+/// What is added to the name of the picture for its mask. The first one is from before version 1.11.
+pub(crate) const MASKS: [&str; 2] = ["_motion", "_hair"];
 const SWITCH: &str = "charactermotion";
 
 pub(crate) type Point = [f64; 2];
@@ -99,6 +107,9 @@ pub struct Motion {
     /// None, one or two.
     pub eyes: Vec<Eye>,
     pub blink: Blink,
+    /// If the picture cuts through the character at its left, upper, right and lower edge. Found when saving.
+    #[serde(default)]
+    pub cut: Option<[bool; 4]>,
 }
 
 /// Where a point of one picture is on another one of the same pose.
@@ -241,6 +252,7 @@ impl Motion {
         for eye in &mut self.eyes {
             eye.skin = Some(eye.skin_of(picture));
         }
+        self.cut = Some(self.cut_edges(picture));
         self
     }
 
@@ -287,6 +299,23 @@ impl Motion {
     }
 
     /// The settings of the effect.
+    fn torso(&self) -> f64 {
+        length(minus(self.neck, self.waist)).max(1.0)
+    }
+    /// An elbow only touches the edge, a cut goes along it for a while.
+    fn cut_edges(&self, picture: &RgbaImage) -> [bool; 4] {
+        let (w, h) = picture.dimensions();
+        let long = |line: Vec<(u32, u32)>| {
+            line.into_iter().filter(|(x, y)| picture.get_pixel(*x, *y).0[3] > 128).count() as f64 > self.torso() * 0.08
+        };
+        let (upright, flat) = (|x| (0..h).map(|y| (x, y)).collect(), |y| (0..w).map(|x| (x, y)).collect());
+        [long(upright(0)), long(flat(0)), long(upright(w - 1)), long(flat(h - 1))]
+    }
+    /// The empty edge around the picture in the wallpaper, in pixels.
+    fn room(&self) -> u32 {
+        (self.torso() * ROOM).ceil() as u32
+    }
+
     fn constants(&self, size: [u32; 2]) -> Value {
         let text = |numbers: &[f64]| numbers.iter().map(|n| format!("{n:.5}")).collect::<Vec<_>>().join(" ");
         let pair = |a: Point, b: Point| text(&[a[0], a[1], b[0], b[1]]);
@@ -295,6 +324,8 @@ impl Motion {
         let mut all = Map::new();
         let mut put = |name: String, value: Value| all.insert(name, value);
         put("size".into(), text(&size.map(f64::from)).into());
+        put("room".into(), self.room().into());
+        put("cut".into(), text(&self.cut.unwrap_or_default().map(|c| if c { 1.0 } else { 0.0 })).into());
         put("legs".into(), pair(self.feet, self.waist).into());
         put("chest".into(), pair(self.chest, self.neck).into());
         put("width".into(), self.width.into());
@@ -316,13 +347,24 @@ impl Motion {
         Value::Object(all)
     }
 
-    fn mask(&self, hair: &GrayImage) -> RgbImage {
-        let sigma = length(minus(self.neck, self.waist)) * SOFT / f64::from(PART);
-        let soft = image::imageops::fast_blur(hair, sigma.max(0.5) as f32);
+    /// What the effect reads. Hair that hangs free takes the empty space around it along, so that its tips
+    /// keep their shape. Next to skin and clothes only a narrow edge moves, they would be dragged along.
+    fn mask(&self, hair: &GrayImage, picture: &RgbaImage) -> RgbImage {
+        let blur = |image: &GrayImage, part: f64| {
+            image::imageops::fast_blur(image, (self.torso() * part / f64::from(PART)).max(0.5) as f32)
+        };
+        let body = GrayImage::from_fn(hair.width(), hair.height(), |x, y| {
+            let at = |n: u32, end: u32| (n * PART).min(end - 1);
+            let alpha = picture.get_pixel(at(x, picture.width()), at(y, picture.height())).0[3];
+            image::Luma([(u32::from(alpha) * u32::from(255 - hair.get_pixel(x, y).0[0]) / 255) as u8])
+        });
+        let (soft, free, near) = (blur(hair, SOFT), blur(hair, FREE), blur(&body, HOLD));
         RgbImage::from_fn(hair.width(), hair.height(), |x, y| {
-            // Reaches a little further than the painted part
-            let edge = (f32::from(soft.get_pixel(x, y).0[0]) * 1.8).min(255.0) as u8;
-            Rgb([edge, hair.get_pixel(x, y).0[0], 0])
+            let part = |image: &GrayImage, times: f32| (f32::from(image.get_pixel(x, y).0[0]) / 255.0 * times).min(1.0);
+            // Both reach a little further than the painted part
+            let (soft, free, hold) = (part(&soft, 1.8), part(&free, 3.0), part(&near, 2.0));
+            let moves = soft * hold + free * (1.0 - hold);
+            Rgb([(moves * 255.0).round() as u8, hair.get_pixel(x, y).0[0], (hold * 255.0).round() as u8])
         })
     }
 }
@@ -380,7 +422,11 @@ impl Version {
         Ok(cut_out.or(self.info.tip.map(|t| t.map(|n| n as f64))))
     }
     fn mask_asset(&self) -> String {
-        self.asset() + "_motion"
+        self.asset() + MASKS[1]
+    }
+    /// The picture in the wallpaper. A cigarette that was cut out of it is a layer of its own.
+    fn shown_picture(&self) -> Result<PathBuf> {
+        Ok(if self.cigarette()?.is_some() { self.step("5_no-cigarette.png") } else { self.picture() })
     }
 }
 
@@ -398,11 +444,38 @@ impl Project {
         self.save(&mut w)
     }
 
-    /// The mask and the effect in the wallpaper's folder. Takes the mask out if the version does not move.
+    /// The picture in the wallpaper's folder, with its mask and the effect if it moves.
     pub(crate) fn put_motion(&self, v: &Version) -> Result<()> {
-        let asset = v.mask_asset();
-        let Some(motion) = v.moving()? else { return self.remove_asset(&asset) };
-        self.put_texture(&asset, &motion.mask(&v.hair()?))?;
+        for mask in MASKS {
+            self.remove_asset(&(v.asset() + mask))?;
+        }
+        let Some(mut motion) = v.moving()? else { return self.put_asset(&v.asset(), &v.shown_picture()?) };
+        if motion.cut.is_none() {
+            // Saved by an older version of this program
+            v.write_motion(motion.clone(), None)?;
+            motion = v.moving()?.unwrap_or(motion);
+        }
+        let picture = cutout::open(&v.shown_picture()?)?;
+        let room = motion.room();
+        let mut larger = RgbaImage::new(picture.width() + 2 * room, picture.height() + 2 * room);
+        image::imageops::replace(&mut larger, &picture, room.into(), room.into());
+        self.put_asset_image(&v.asset(), &larger)?;
+        self.put_texture(&v.mask_asset(), &motion.mask(&v.hair()?, &picture))?;
+        self.put_motion_effect()
+    }
+
+    /// Wallpapers from before version 1.11 have pictures without an empty edge and other masks.
+    pub(crate) fn renew_motions(&self, w: &Wallpaper, versions: &[Version]) -> Result<()> {
+        for v in versions.iter().filter(|v| w.layer(v).is_some()) {
+            if v.moving()?.is_some() && !self.has_asset(&v.mask_asset()) {
+                self.put_motion(v)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The effect itself. Written again with every change, so that wallpapers get the newest one.
+    pub(crate) fn put_motion_effect(&self) -> Result<()> {
         let folder = self.wallpaper();
         let material = "materials/effects/character_motion.json";
         let shaders = [("shaders/effects/character_motion.frag", FRAGMENT), ("shaders/effects/character_motion.vert", VERTEX)];
@@ -471,30 +544,33 @@ impl Project {
     }
 }
 
-/// Name and text of the settings in Wallpaper Engine, and what they belong to: sliders are only shown
-/// while that switch is on. They change what was set in this program, 1 leaves it as it is.
-const SETTINGS: [(&str, &str, Option<&str>); 18] = [
+/// Name and text of the settings in Wallpaper Engine. They change what was set in this program, 1 leaves
+/// it as it is. The sliders belong to a switch. Wallpaper Engine has no categories inside of others, and
+/// all of them at once are a long list: "Fine-tune" chooses whose sliders are shown.
+const SETTINGS: [(&str, &str, Option<&str>); 19] = [
     (SWITCH, "Character motion", None),
     ("motionblink", "Blinking", None),
+    ("motionhair", "Hair in the wind", None),
+    ("motionsway", "Body sway", None),
+    ("motionlegs", "Legs and hips", None),
+    ("motionbreathing", "Breathing", None),
+    (RHYTHM, "Body rhythm", None),
+    (FINE_TUNE, "Fine-tune", None),
     ("motionblinkspeed", "Blink speed", Some("motionblink")),
     ("motionblinkpause", "Time between blinks", Some("motionblink")),
-    ("motionhair", "Hair in the wind", None),
     ("motionhairstrength", "Hair strength", Some("motionhair")),
     ("motionhairwaves", "Hair waves", Some("motionhair")),
     ("motionhairspeed", "Hair speed", Some("motionhair")),
-    (RHYTHM, "Body rhythm", None),
-    ("motionsway", "Body sway", None),
     ("motionswaystrength", "Sway strength", Some("motionsway")),
     ("motionswayspeed", "Sway speed", Some("motionsway")),
-    ("motionlegs", "Legs and hips", None),
     ("motionlegsstrength", "Legs and hips strength", Some("motionlegs")),
     ("motionlegsspeed", "Legs and hips speed", Some("motionlegs")),
-    ("motionbreathing", "Breathing", None),
     ("motionbreathingstrength", "Breathing strength", Some("motionbreathing")),
     ("motionbreathingspeed", "Breathing speed", Some("motionbreathing")),
 ];
 const GROUP: &str = "groupcharactermotion";
 const RHYTHM: &str = "motionrhythm";
+const FINE_TUNE: &str = "motionfinetune";
 
 impl Wallpaper {
     /// Gives every version its effect, or takes it out, and shows the settings if anything moves.
@@ -504,6 +580,9 @@ impl Wallpaper {
         for v in versions {
             let Some(layer) = self.layer(v) else { continue };
             let motion = v.moving()?;
+            let room = motion.as_ref().map_or(0, Motion::room);
+            let size = v.info.size.map(|n| f64::from(n + 2 * room));
+            self.objects_mut()[layer]["size"] = format!("{:.5} {:.5}", size[0], size[1]).into();
             self.put_effect(layer, v, motion.as_ref());
             self.put_cigarette_script(v, motion.is_some());
             let Some(motion) = motion else { continue };
@@ -569,7 +648,9 @@ impl Wallpaper {
                 "constantshadervalues": motion.constants(v.info.size), "id": id(&old_effect["passes"][0], ids[1]),
                 "textures": [null, v.mask_asset()],
             }],
-            "visible": { "user": SWITCH, "value": true },
+            // Not the switch: without an effect Wallpaper Engine draws the picture from smaller copies of it,
+            // which looks blurred. The script stops the motion instead
+            "visible": true,
         });
         match (old, layer["effects"].as_array_mut()) {
             (Some(i), Some(effects)) => effects[i] = effect,
@@ -599,6 +680,7 @@ impl Wallpaper {
         properties.entry(GROUP).or_insert_with(|| json!({
             "index": 0, "open": false, "order": at, "text": "Character Motion", "type": "group", "value": "",
         }));
+        let arranged = properties.contains_key(FINE_TUNE);
         let mut before = at;
         for (name, text, switch) in &SETTINGS {
             if !properties.contains_key(*name) {
@@ -606,8 +688,15 @@ impl Wallpaper {
             }
             let setting = properties.entry(*name).or_insert_with(|| {
                 let order = before + 1;
-                if *name == RHYTHM {
-                    let option = |label: &str, value: &str| json!({ "label": label, "value": value });
+                let option = |label: &str, value: &str| json!({ "label": label, "value": value });
+                if *name == FINE_TUNE {
+                    let parts = SETTINGS.iter().filter(|(part, ..)| SETTINGS.iter().any(|s| s.2 == Some(*part)));
+                    let mut options = vec![option("Nothing", "none")];
+                    options.extend(parts.map(|(part, text, _)| option(text, part)));
+                    json!({
+                        "index": 0, "options": options, "order": order, "text": text, "type": "combo", "value": "none",
+                    })
+                } else if *name == RHYTHM {
                     json!({
                         "index": 0, "options": [
                             option("As set for the character", "own"), option("Random", "random"), option("Steady", "steady"),
@@ -628,13 +717,21 @@ impl Wallpaper {
             if *name != SWITCH {
                 needs.push(format!("{SWITCH}.value"));
             }
-            needs.extend(switch.map(|s| format!("{s}.value")));
+            needs.extend(switch.map(|s| format!("{FINE_TUNE}.value == '{s}'")));
             if needs.is_empty() {
                 if let Some(setting) = setting.as_object_mut() {
                     setting.shift_remove("condition");
                 }
             } else {
                 setting["condition"] = needs.join(" && ").into();
+            }
+        }
+        if !arranged {
+            // Up to version 1.10 the sliders were below their switches
+            let mut places: Vec<i64> = SETTINGS.iter().map(|s| order(&properties[s.0])).collect();
+            places.sort_unstable();
+            for ((name, ..), place) in SETTINGS.iter().zip(places) {
+                properties[*name]["order"] = place.into();
             }
         }
     }
@@ -678,7 +775,7 @@ mod tests {
         Motion {
             on: true, feet: [50.0, 200.0], waist: [50.0, 100.0], chest: [50.0, 80.0], width: 20.0, neck: [50.0, 60.0],
             sway: Part { strength: 1.0, speed: 1.0 }, legs: Part { strength: 0.5, speed: 1.0 }, breathing: Part { strength: 9.0, speed: 0.5 }, steady: false, hair: Some(Hair { top: [50.0, 10.0], length: 40.0, strength: 1.0, waves: 1.0, speed: 1.5 }),
-            eyes: vec![eye], blink: Blink { speed: 1.0, pause: 2.0, lash: 0.4 },
+            eyes: vec![eye], blink: Blink { speed: 1.0, pause: 2.0, lash: 0.4 }, cut: None,
         }
     }
 
@@ -734,9 +831,11 @@ mod tests {
         let mut w = p.load().unwrap();
         let first_effect = effect(&w, &first).unwrap();
         let pass = &first_effect[0]["passes"][0];
-        assert_eq!(pass["textures"][1], "characters/alice/standing_original_motion");
+        assert_eq!(pass["textures"][1], "characters/alice/standing_original_hair");
         assert_eq!(pass["constantshadervalues"]["legs"], "50.00000 200.00000 50.00000 100.00000");
         assert_eq!(pass["constantshadervalues"]["lower"], 0.5);
+        // Off must look like a still moment, not like another picture: the switch is not in the effect
+        assert_eq!(first_effect[0]["visible"], true);
         assert_eq!(pass["constantshadervalues"]["corners2"], "0.00000 0.00000 0.00000 0.00000");
         assert!(effect(&w, &sitting).is_none());
         let group = w.group_mut().unwrap()["angles"].clone();
@@ -744,8 +843,20 @@ mod tests {
         let script = group["script"].as_str().unwrap();
         assert!(script.contains("CHARACTERS = {\"1\":{\"speeds\":{\"sway\":1.0,\"legs\":1.0,\"breathing\":0.5,\"blink\":1.0,\"pause\":2.0,\"hair\":1.5},\"mouth\":{\"at\":[50.0,34.0]") && script.contains("\nfunction createMotion()"));
         assert!(!script.contains("#include") && !script.contains("%s"));
-        let mask = image::open(p.wallpaper().join("materials/characters/alice/standing_original_motion.png")).unwrap();
+        let mask = image::open(p.wallpaper().join("materials/characters/alice/standing_original_hair.png")).unwrap();
         let mask = mask.into_rgb8();
+        // The picture has an empty edge, so that nothing is cut off when it moves
+        let layer_size = |w: &Wallpaper| w.objects()[w.layer(&first).unwrap()]["size"].clone();
+        let picture = p.wallpaper().join("materials/characters/alice/standing_original.png");
+        assert_eq!(image::image_dimensions(&picture).unwrap(), (120, 220));
+        assert_eq!(layer_size(&w), "120.00000 220.00000");
+        assert_eq!(first.motion().unwrap().unwrap().cut, Some([true; 4]));
+        // A wallpaper of version 1.10 gets it with the next change
+        fs::remove_file(p.wallpaper().join("materials/characters/alice/standing_original_hair.png")).unwrap();
+        p.put_asset(&first.asset(), &first.picture()).unwrap();
+        p.save(&mut w).unwrap();
+        w = p.load().unwrap();
+        assert_eq!(image::image_dimensions(&picture).unwrap(), (120, 220));
         assert!(mask.get_pixel(5, 50).0[..2] == [255, 255] && mask.get_pixel(40, 50).0[..2] == [0, 0]);
         for file in [EFFECT, "materials/effects/character_motion.json", "shaders/effects/character_motion.frag"] {
             assert!(p.wallpaper().join(file).exists(), "{file}");
@@ -758,7 +869,7 @@ mod tests {
         assert_eq!(condition(&w, SWITCH), "(character.value == '1' || characterchange.value != 'off')");
         assert_eq!(
             condition(&w, "motionhairstrength"),
-            "(character.value == '1' || characterchange.value != 'off') && charactermotion.value && motionhair.value",
+            "(character.value == '1' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
         );
         // A wallpaper from before there was a rhythm: it gets its place in between
         let orders = |w: &Wallpaper| -> Vec<i64> {
@@ -771,6 +882,17 @@ mod tests {
         p.save(&mut w).unwrap();
         w = p.load().unwrap();
         assert_eq!(settings(&w), names);
+        // One of 1.10: no "Fine-tune", and the sliders below their switches
+        let properties = w.project["general"]["properties"].as_object_mut().unwrap();
+        properties.shift_remove(FINE_TUNE);
+        let (switch, slider) = (order(&properties["motionhair"]), order(&properties["motionhairstrength"]));
+        properties["motionhair"]["order"] = slider.into();
+        properties["motionhairstrength"]["order"] = switch.into();
+        p.save(&mut w).unwrap();
+        w = p.load().unwrap();
+        assert_eq!(settings(&w), names);
+        let at = |name: &str| order(&w.project["general"]["properties"][name]);
+        assert_eq!(at(FINE_TUNE), at(RHYTHM) + 1);
         assert_eq!(orders(&w).windows(2).filter(|o| o[0] == o[1]).count(), places.windows(2).filter(|o| o[0] == o[1]).count());
 
         // What was chosen in the editor stays, and so do the numbers of the effect
@@ -814,6 +936,8 @@ mod tests {
         assert_eq!(w.group_mut().unwrap()["angles"], before);
         assert_eq!(first.motion().unwrap(), Some(Motion { on: false, ..after }));
         assert_eq!(first.hair().unwrap(), hair_before);
-        assert!(!p.wallpaper().join("materials/characters/alice/standing_original_motion.png").exists());
+        assert!(!p.wallpaper().join("materials/characters/alice/standing_original_hair.png").exists());
+        assert_eq!(image::image_dimensions(&picture).unwrap(), (100, 200));
+        assert_eq!(layer_size(&p.load().unwrap()), "100.00000 200.00000");
     }
 }

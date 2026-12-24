@@ -16,6 +16,8 @@ interface PictureViewProps {
   image: CanvasImageSource | null;
   width: number;
   height: number;
+  /** Empty edge that the image has around the picture. */
+  room?: number;
   /** Left, top, right and bottom of what is visible at first, if that is not only the picture. */
   bounds?: [number, number, number, number];
   /** Color behind transparent parts. */
@@ -42,7 +44,7 @@ const MAX_ZOOM = 24;
  * view. The left button is reported in pixels of the picture.
  */
 export function PictureView(props: PictureViewProps) {
-  const { image, width, height, background, marker, items, handles, overlay, brush } = props;
+  const { image, width, height, room = 0, background, marker, items, handles, overlay, brush } = props;
   const { onPress, onDrag, onRelease } = props;
   const [boundsLeft, boundsTop, boundsRight, boundsBottom] = props.bounds ?? [0, 0, width, height];
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -72,10 +74,11 @@ export function PictureView(props: PictureViewProps) {
       if (!image) return;
       const { k, x, y } = view.current;
       const [left, top] = [-x * k, -y * k];
+      const whole = [left - room * k, top - room * k, (width + 2 * room) * k, (height + 2 * room) * k] as const;
       context.fillStyle = background;
-      context.fillRect(left, top, width * k, height * k);
+      context.fillRect(...whole);
       context.imageSmoothingEnabled = k < 4;
-      context.drawImage(image, left, top, width * k, height * k);
+      context.drawImage(image, ...whole);
       if (items?.length) {
         context.save();
         context.translate(left, top);

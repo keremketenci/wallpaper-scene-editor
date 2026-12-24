@@ -14,7 +14,7 @@ function part(slider, down, up) {
 }
 // The category "Mouse Reaction": the character moves a little away from the mouse, as if it stood in
 // front of the background. In pixels of the screen, with the mouse at its edge
-const REACH = { x: 28, y: 14 };
+const REACH = { x: 40, y: 20 };
 const reaction = { x: 0, y: 0 };
 // The end of a picture that reaches the edge of the screen is cut off there: it must not be seen
 function within(way, low, high, end) {

@@ -19,7 +19,7 @@ import {
   type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
-import { guess, guessEye, guessHairTop, MovingPicture, Painted, pixelsOf, type Line } from "@/lib/motion";
+import { guess, guessEye, guessHairTop, MovingPicture, Painted, pixelsOf, roomOf, type Line } from "@/lib/motion";
 import { useBusy, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Checkbox } from "@/shadcn/ui/checkbox";
@@ -617,6 +617,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
             image={selected ? (motion && showing !== "points" ? selected.moving.canvas : selected.image) : null}
             width={selected?.pixels.width ?? 1}
             height={selected?.pixels.height ?? 1}
+            room={motion && showing !== "points" ? roomOf(motion) : 0}
             bounds={motion && mode === "body" && showing === "points" ? bounds : undefined}
             background={cssColor(overview?.background ?? [21, 33, 31])}
             brush={painting ? radius : undefined}

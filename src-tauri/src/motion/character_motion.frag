@@ -5,11 +5,15 @@
 varying vec2 v_TexCoord;
 
 uniform sampler2D g_Texture0; // {"hidden":true}
-// Green: hair and ribbons, as painted. Red: the same with soft edges.
+// Green: hair and ribbons, as painted. Red: where they can move, with soft edges. Blue: how close skin
+// and clothes are, see "mask" in motion.rs.
 uniform sampler2D g_Texture1; // {"label":"Mask","mode":"opacitymask","default":"util/black"}
 
 // All places are in pixels of the picture, y points down
 uniform vec2 u_size; // {"material":"size","label":"Size","default":"1000 1000"}
+uniform float u_room; // {"material":"room","label":"Empty edge around the picture","default":0}
+// 1 for the left, top, right and lower edge if the character is cut off there
+uniform vec4 u_cut; // {"material":"cut","label":"Cut off edges","default":"1 1 1 1"}
 uniform vec4 u_legs; // {"material":"legs","label":"Feet and waist","default":"500 1000 500 600"}
 uniform vec4 u_chest; // {"material":"chest","label":"Chest and neck","default":"500 400 500 300"}
 uniform float u_width; // {"material":"width","label":"Half of the chest","default":100}
@@ -37,6 +41,17 @@ uniform vec2 u_step; // {"material":"step","label":"Step","default":"0 0"}
 // Push of the wind, strength of the ripples and their two phases
 uniform vec4 u_wind; // {"material":"wind","label":"Wind","default":"0 0 0 0"}
 uniform float u_blink; // {"material":"blink","label":"Blink","default":0}
+
+vec4 picture(vec2 p) {
+	return texSample2D(g_Texture0, (p + vec2(u_room, u_room)) / (u_size + 2.0 * vec2(u_room, u_room)));
+}
+
+// Up to about two thirds of "most" everything stays as it is, more than that is never reached. All
+// settings at their ends together would tear the character apart.
+vec2 atMost(vec2 offset, float most) {
+	float part = dot(offset, offset) / (most * most);
+	return offset / pow(1.0 + part * part, 0.25);
+}
 
 float bell(float x) {
 	return exp(-x * x);
@@ -80,20 +95,40 @@ vec2 bodyOffset(vec2 p) {
 	float ribs = bell((along - dot(chest - waist, spine) / torso) / 0.32);
 	float wide = min(far, 1.0) * (1.0 - smoothstep(1.0, 2.2, far)) * sign(out_);
 	offset += across * u_width * wide * ribs * body.w * 0.024;
-	return offset;
+	return atMost(offset, torso * 0.2);
 }
 
-vec2 hairOffset(vec2 p, float loose) {
+// 0 on an eye and the cheek below it, 1 away from them. The hair next to them must not drag them along,
+// however strong the wind is
+float awayFrom(vec2 p, vec4 corners) {
+	vec2 line_ = corners.zw - corners.xy;
+	float width = length(line_);
+	if (width < 1.0) return 1.0;
+	vec2 right = line_ / width;
+	vec2 from = p - (corners.xy + corners.zw) * 0.5;
+	float down = dot(from, vec2(-right.y, right.x));
+	vec2 far = vec2(dot(from, right), down * (down > 0.0 ? 0.6 : 1.2)) / width;
+	return smoothstep(0.6, 1.6, length(far));
+}
+
+vec2 hairOffset(vec2 p, vec4 mask) {
 	float torso = max(length(u_chest.zw - u_legs.zw), 1.0);
 	float down = length(p - u_hair.xy) / max(u_hair.z, 1.0);
-	float weight = u_strength.z * loose * pow(smoothstep(0.15, 1.1, down), 1.3);
+	float loose = mask.r * awayFrom(p, u_corners1) * awayFrom(p, u_corners2) * pow(smoothstep(0.15, 1.1, down), 1.3);
+	float push = u_strength.z * u_wind.x;
+	float ripple = u_strength.z * u_strength.w * u_wind.y;
 	// Neighbouring strands are a little ahead or behind
 	vec2 q = p / torso;
 	float strand = sin(q.x * 11.0 + 1.6 * sin(q.y * 6.0)) + 0.5 * sin(q.x * 23.0 - q.y * 4.0);
+	// In high waves they move together, otherwise they would go through each other
+	strand /= max(ripple, 1.0);
+	ripple /= sqrt(1.0 + ripple * ripple / 12.0);
 	float wave = 0.62 * sin(u_wind.z - down * 3.2 + strand * 0.8) + 0.38 * sin(u_wind.w - down * 5.5 + strand * 1.7);
 	float rise = sin(u_wind.z * 0.8 - down * 2.4 + strand + 1.3);
-	float ripple = u_wind.y * u_strength.w;
-	return torso * weight * vec2(u_wind.x * 0.024 + ripple * 0.016 * wave, ripple * 0.005 * rise - abs(u_wind.x) * 0.006);
+	vec2 blown = vec2(push * 0.024 + ripple * 0.016 * wave, ripple * 0.005 * rise - abs(push) * 0.006);
+	// The further it is blown, the more it resists. Next to skin early, so that it does not drag it along
+	float most = mix(0.075, 0.03, mask.b);
+	return torso * loose * blown / sqrt(1.0 + dot(blown, blown) / (most * most));
 }
 
 // 0 at the corners of the eye, 1 at its highest or lowest point "top"
@@ -136,7 +171,7 @@ vec4 blink(vec4 color, vec2 p, vec4 corners, vec4 lids, vec3 above, vec3 below, 
 
 	vec2 from = p + down * (top + (y - edge) / thin - y);
 	float band = smoothstep(edge - soft, edge + soft, y) * (1.0 - smoothstep(below_ - soft, below_ + soft, y));
-	vec4 lashes = texSample2D(g_Texture0, from / u_size);
+	vec4 lashes = picture(from);
 	float hidden = smoothstep(0.3, 0.7, texSample2D(g_Texture1, from / u_size).g);
 	lashes.rgb = mix(lashes.rgb, vec3(0.05, 0.04, 0.05), hidden);
 	// Nothing of the eye shines through at the lower edge of the lashes
@@ -146,21 +181,23 @@ vec4 blink(vec4 color, vec2 p, vec4 corners, vec4 lids, vec3 above, vec3 below, 
 	return color;
 }
 
-// The picture often ends right next to an elbow or cuts through the legs. Nothing moves further than
-// the free space there, so that it is not cut off and no gap opens.
+// Nothing moves further than the empty edge around the picture. Where the picture cuts through the
+// character, it stands still at that edge, so that no gap opens.
 vec2 inside(vec2 p, vec2 offset) {
-	vec2 room = 0.7 * max(min(p, u_size - p), vec2(0.01, 0.01));
-	vec2 part = offset / room;
-	return offset / sqrt(vec2(1.0, 1.0) + part * part);
+	vec2 low = mix(p + vec2(u_room, u_room), p * 0.3, u_cut.xy);
+	vec2 high = mix(u_size - p + vec2(u_room, u_room), (u_size - p) * 0.3, u_cut.zw);
+	vec2 part = offset / max(0.9 * min(low, high), vec2(0.01, 0.01));
+	part *= part;
+	return offset / pow(vec2(1.0, 1.0) + part * part, vec2(0.25, 0.25));
 }
 
 void main() {
-	vec2 p = v_TexCoord * u_size;
+	vec2 p = v_TexCoord * (u_size + 2.0 * vec2(u_room, u_room)) - vec2(u_room, u_room);
 	vec2 offset = bodyOffset(p);
 	vec2 still = p - offset;
-	offset += hairOffset(still, texSample2D(g_Texture1, still / u_size).r);
+	offset += hairOffset(still, texSample2D(g_Texture1, still / u_size));
 	p -= inside(p, offset);
-	vec4 color = texSample2D(g_Texture0, p / u_size);
+	vec4 color = picture(p);
 	if (u_blink > 0.0) {
 		// Hair stays in front of the eyes
 		float front = smoothstep(0.3, 0.7, texSample2D(g_Texture1, p / u_size).g);

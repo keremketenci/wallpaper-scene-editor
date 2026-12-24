@@ -4,8 +4,26 @@ import { createMotion, type MotionState, type Wanted } from "../../src-tauri/src
 
 /** The painted hair has half the size of the picture, see PART in motion.rs. */
 const PART = 2;
-/** See SOFT in motion.rs. */
-const SOFT = 0.03;
+/** See motion.rs. */
+const [SOFT, FREE, HOLD, ROOM] = [0.03, 0.09, 0.06, 0.23];
+
+const torsoOf = ({ neck, waist }: Motion) => Math.max(Math.hypot(...minus(neck, waist)), 1);
+/** The empty edge around a moving picture, in pixels. */
+export const roomOf = (motion: Motion) => Math.ceil(torsoOf(motion) * ROOM);
+/** `cut_edges` in motion.rs: where the picture cuts through the character. */
+function cutEdges(motion: Motion, { data, width, height }: ImageData): number[] {
+  const cut = (length: number, at: (n: number) => number) => {
+    let filled = 0;
+    for (let n = 0; n < length; n++) if (data[at(n) * 4 + 3] > 128) filled++;
+    return filled > torsoOf(motion) * 0.08 ? 1 : 0;
+  };
+  return [
+    cut(height, (y) => y * width),
+    cut(width, (x) => x),
+    cut(height, (y) => y * width + width - 1),
+    cut(width, (x) => (height - 1) * width + x),
+  ];
+}
 
 const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
@@ -303,33 +321,42 @@ export class Painted {
   }
 
   /** What the effect reads, the same as `mask` in motion.rs. */
-  mask(motion: Motion): HTMLCanvasElement {
-    const mask = document.createElement("canvas");
-    mask.width = this.canvas.width;
-    mask.height = this.canvas.height;
-    const context = mask.getContext("2d")!;
-    context.fillRect(0, 0, mask.width, mask.height);
-    const torso = Math.hypot(...minus(motion.neck, motion.waist));
-    context.filter = `blur(${Math.max(0.5, (torso * SOFT) / PART)}px)`;
-    context.globalCompositeOperation = "lighter";
-    context.drawImage(this.canvas, 0, 0);
-    context.globalAlpha = 0.8;
-    context.drawImage(this.canvas, 0, 0);
-    context.globalAlpha = 1;
-    context.filter = "none";
-    context.globalCompositeOperation = "multiply";
-    context.fillStyle = "#f00";
-    context.fillRect(0, 0, mask.width, mask.height);
-    const green = document.createElement("canvas");
-    green.width = mask.width;
-    green.height = mask.height;
-    const paint = green.getContext("2d")!;
-    paint.drawImage(this.canvas, 0, 0);
-    paint.globalCompositeOperation = "source-in";
-    paint.fillStyle = "#0f0";
-    paint.fillRect(0, 0, mask.width, mask.height);
-    context.globalCompositeOperation = "lighter";
-    context.drawImage(green, 0, 0);
+  mask(motion: Motion, picture: ImageData): ImageData {
+    const { width, height } = this.canvas;
+    const surface = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      context.fillRect(0, 0, width, height);
+      return context;
+    };
+    const hair = surface();
+    hair.drawImage(this.canvas, 0, 0);
+    const mask = hair.getImageData(0, 0, width, height);
+    const near = new ImageData(width, height);
+    for (let i = 0; i < width * height; i++) {
+      const x = Math.min((i % width) * PART, picture.width - 1);
+      const y = Math.min(Math.floor(i / width) * PART, picture.height - 1);
+      near.data.fill((picture.data[(y * picture.width + x) * 4 + 3] * (255 - mask.data[i * 4])) / 255, i * 4, i * 4 + 3);
+      near.data[i * 4 + 3] = 255;
+    }
+    const body = surface();
+    body.putImageData(near, 0, 0);
+    const blur = (image: HTMLCanvasElement, part: number) => {
+      const context = surface();
+      context.filter = `blur(${Math.max(0.5, (torsoOf(motion) * part) / PART)}px)`;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, width, height).data;
+    };
+    const [soft, free, close] = [blur(hair.canvas, SOFT), blur(hair.canvas, FREE), blur(body.canvas, HOLD)];
+    for (let i = 0; i < mask.data.length; i += 4) {
+      const hold = Math.min((close[i] / 255) * 2, 1);
+      const moves = Math.min((soft[i] / 255) * 1.8, 1) * hold + Math.min((free[i] / 255) * 3, 1) * (1 - hold);
+      mask.data[i + 1] = mask.data[i];
+      mask.data[i] = Math.round(moves * 255);
+      mask.data[i + 2] = Math.round(hold * 255);
+    }
     return mask;
   }
 
@@ -365,7 +392,9 @@ export class MovingPicture {
   private readonly gl: WebGLRenderingContext;
   private readonly program: WebGLProgram;
   private readonly places = new Map<string, WebGLUniformLocation | null>();
+  private readonly picture: WebGLTexture;
   private readonly mask: WebGLTexture;
+  private room = -1;
   private next = createMotion();
   /** How strong is told to the shader, see `setUp`. */
   private wanted: Wanted = {
@@ -377,9 +406,7 @@ export class MovingPicture {
     steady: false,
   };
 
-  constructor(image: HTMLImageElement, private readonly pixels: ImageData) {
-    this.canvas.width = pixels.width;
-    this.canvas.height = pixels.height;
+  constructor(private readonly image: HTMLImageElement, private readonly pixels: ImageData) {
     const gl = this.canvas.getContext("webgl", { premultipliedAlpha: false, preserveDrawingBuffer: true });
     if (!gl) throw new Error("WebGL is not available");
     this.gl = gl;
@@ -399,8 +426,7 @@ export class MovingPicture {
     gl.enableVertexAttribArray(place);
     gl.vertexAttribPointer(place, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1i(gl.getUniformLocation(this.program, "g_Texture1"), 1);
-    this.texture(0);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    this.picture = this.texture(0);
     this.mask = this.texture(1);
   }
 
@@ -428,9 +454,22 @@ export class MovingPicture {
   /** The same values as `constants` in motion.rs. */
   setUp(motion: Motion, painted: Painted) {
     const { gl } = this;
+    const room = roomOf(motion);
+    if (this.room !== room) {
+      this.room = room;
+      this.canvas.width = this.pixels.width + 2 * room;
+      this.canvas.height = this.pixels.height + 2 * room;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.picture);
+      const { width, height } = this.canvas;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(width * height * 4));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, room, room, gl.RGBA, gl.UNSIGNED_BYTE, this.image);
+      this.set("room", room);
+      this.set("cut", ...cutEdges(motion, this.pixels));
+    }
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, painted.mask(motion));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, painted.mask(motion, this.pixels));
     const { hair } = motion;
     this.set("size", this.pixels.width, this.pixels.height);
     this.set("legs", ...motion.feet, ...motion.waist);

@@ -431,7 +431,7 @@ export function drawTrailOf(context: CanvasRenderingContext2D, shown: Arrangemen
 }
 
 /** Pixels the character moves with the mouse at the edge of the screen, see characters_position.js. */
-const REACH: Point = [28, 14];
+const REACH: Point = [40, 20];
 
 /** Goes on with the reaction of the character to the mouse, both from the top left of the screen. */
 export function react(old: Point, mouse: Point, { values }: Arrangement, seconds: number): Point {
