@@ -12,6 +12,8 @@ use rayon::prelude::*;
 fn resize_raw(
     data: &[u8], from: (u32, u32), pixel: PixelType, area: [f64; 4], to: (u32, u32), filter: FilterType,
 ) -> Vec<u8> {
+    // Very narrow pictures would become nothing
+    let to = (to.0.max(1), to.1.max(1));
     let src = ImageRef::new(from.0, from.1, data, pixel).expect("buffer fits the size");
     let mut dst = Image::new(to.0, to.1, pixel);
     let options = ResizeOptions::new()
@@ -49,6 +51,7 @@ pub fn average_rgb(im: &RgbImage, to: (u32, u32)) -> RgbImage {
 }
 
 pub fn average_gray(im: &GrayImage, to: (u32, u32)) -> GrayImage {
+    let to = (to.0.max(1), to.1.max(1));
     let v = resize_raw(im, im.dimensions(), PixelType::U8, whole(im.dimensions()), to, FilterType::Box);
     GrayImage::from_raw(to.0, to.1, v).expect("size matches")
 }

@@ -9,6 +9,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - [Several wallpapers](#several-wallpapers)
 - [Adding a picture](#adding-a-picture)
 - [Changing existing characters](#changing-existing-characters)
+- [Characters that move](#characters-that-move)
 - [Photo for the Windows desktop](#photo-for-the-windows-desktop)
 - [Good pictures](#good-pictures)
 - [For developers](#for-developers)
@@ -19,6 +20,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Clean up a cutout by hand with a brush
 - Move and resize characters on a small copy of the screen, with a grid that snaps to the middle
 - Add a cigarette, with smoke at its tip
+- Make characters move: breathing, a slight sway, hair in the wind and blinking
 - Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
 - Rename and remove characters
 - Save photos of a character on any background color, for the Windows desktop, and change them later
@@ -56,7 +58,7 @@ Windows may warn about an unknown publisher, because the program has no paid cer
 At the first start, choose the folder with your wallpapers. An empty one is fine. It is remembered.
 
 ### Real-ESRGAN
-New pictures are enlarged to four times their size. [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), a free program by other authors, keeps them sharp. It is not part of the setup: at the first start the program offers to download it (45 MB, from the project's GitHub release) and puts it into the folder `Real-ESRGAN` next to itself. Uninstalling removes it too.
+New pictures are enlarged to four times their size. [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), a free program by other authors, keeps them sharp. Pictures that are large enough already are used as they are. It is not part of the setup: at the first start the program offers to download it (45 MB, from the project's GitHub release) and puts it into the folder `Real-ESRGAN` next to itself. Uninstalling removes it too.
 
 It needs a graphics card with Vulkan. You can skip it: pictures can still be added, but look a bit softer. The **Download** button stays on the **Add a picture** page and in the settings.
 
@@ -71,7 +73,7 @@ The program starts with a list of the wallpapers in the folder. Click one to edi
 It appears in Wallpaper Engine under **Installed**. If it does not, restart Wallpaper Engine.
 
 ## Adding a picture
-1. Drop the picture onto the window, or put it into the `inbox` folder.
+1. Drop the picture onto the window, on any page, or put it into the `inbox` folder.
 2. Say what it is:
 
    | Field | Meaning | Example |
@@ -118,6 +120,35 @@ Positions go from -100 to 100. At the ends, only an edge of the character is lef
 
 What is set in the program is the default: position 0 and size 1. Wallpaper Engine remembers its own changes for every picture. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
 
+## Characters that move
+On the page **Motion** a still picture learns to breathe, sway a little, blink and move its hair. It works for every pose, because you show where everything is. Nothing changes until you press **Save changes**.
+
+1. Pick a version and turn on **This character moves**.
+2. **Body**: drag the points to the neck, the chest, the waist and to what stays in place: the feet, the seat, or the lower edge of a picture that is cut off. The line across the chest reaches from side to side. A spot that is not on the picture, like the waist in a close-up, goes where it would be, below the picture.
+3. **Eyes**: turn on **Blinking** and put four points on each open eye: both corners, the highest point of the upper lashes and the lowest point of the eye. **Close the eyes** shows how it looks closed. For a face from the side choose **One eye**.
+4. **Hair**: turn on **Hair in the wind**, paint over the loose hair and put the point where it starts. The further away from it, the more the hair moves. **Only similar colors** keeps a wide brush away from the face and the eyes. Paint a strand in front of an eye without it, with a small brush. Ribbons and other loose things can be painted too. Hair in front of an eye stays there when it blinks.
+5. **Play** shows all of it as it will look in Wallpaper Engine. Every part has its own strength and speed, blinking also the time between two blinks, and the hair how much of its movement are waves.
+
+Everything can be changed later: the page opens with the points, the painted hair and the sliders as they were saved. Turning a character's motion off keeps them too.
+
+A new version of the same pose takes all of this over. An AI never draws a pose twice on exactly the same spots, so the program looks for the face, the eyes and the body on the new picture, also if it has another size or was cut out differently. For versions that are already there, turning motion on starts with what another version of the pose has. Look at the eyes once with **Close the eyes**.
+
+The movement belongs to the character: it comes along when the character is moved or resized, here or in Wallpaper Engine. A cigarette and its smoke follow the mouth. The clock and everything else stand still, and photos show the character without motion.
+
+In Wallpaper Engine there is the category **Character Motion**. It is shown while a character that moves is chosen:
+
+| Setting | Can be changed |
+|---|---|
+| **Character motion** | Everything on or off |
+| **Blinking** | On or off, speed, time between blinks |
+| **Hair in the wind** | On or off, strength, waves, speed |
+| **Body sway** | On or off, strength, speed |
+| **Breathing** | On or off, strength, speed |
+
+What is set in the program is the default: 1 leaves it as it is, 2 is twice as much.
+
+It works best with a front or slightly turned view and with eyes that are clearly open. Parts of the body do not move on their own, an arm only moves along with the body.
+
 ## Photo for the Windows desktop
 Wallpaper Engine shows the wallpaper only while it is running. On the page **Photo** you make a still picture of it for the rest of the time:
 1. Pick the character and the background color. Colors can be picked with the mouse, taken from the screen, or pasted as `#7a2038` or `122, 32, 56`. You see the photo the way it will be saved: only the character and the background, without clock, media display and smoke.
@@ -161,7 +192,9 @@ cargo clippy --all-targets
 | `src-tauri/windows/hooks.nsh` | Removes Real-ESRGAN when the program is uninstalled |
 | `src-tauri/src/items.rs`, `items/` | Items such as the cigarette: their pictures, and drawing them into a picture |
 | `src-tauri/src/mask.rs` | Black and white masks used for that |
-| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. The only place that changes them |
+| `src-tauri/src/project.rs` | `scene.json`, `project.json` and the files of the characters. Together with `motion.rs` the only place that changes them |
+| `src-tauri/src/align.rs` | Finds the face, the eyes and the body on another version of a pose |
+| `src-tauri/src/motion.rs`, `motion/` | Moving characters: `motion.json`, the mask, the effect with its script and settings |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
 | `src-tauri/src/portable.rs`, `portable_update.rs` | The portable program: its `data` folder and its updates |
@@ -171,12 +204,14 @@ cargo clippy --all-targets
 | `src-tauri/examples/cli.rs` | The same changes from the command line, for scripts |
 | `src/components/Wallpapers.tsx` | First page: the list and the form for a new wallpaper |
 | `src/components/Enlarger.tsx` | The download of Real-ESRGAN and its explanation |
-| `src/components/AddPicture.tsx`, `Characters.tsx`, `Photo.tsx` | The three pages of a wallpaper |
+| `src/components/AddPicture.tsx`, `Characters.tsx`, `Motion.tsx`, `Photo.tsx` | The pages of a wallpaper |
 | `src/components/SavedPhotos.tsx` | The list of saved photos |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
 | `src/components/ItemsPanel.tsx`, `src/lib/items.ts` | Adding items, and moving them with the mouse |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
+| `src/lib/motion.ts` | First guess for the points, painted hair and the moving preview |
 | `src/lib/backend.ts` | Types and calls of the backend |
+| `src/lib/browser.ts` | Turns off what the window can do only because it is a browser page, such as reloading |
 | `src/i18n/locales/` | Texts in English and Turkish, keep the keys identical |
 | `src/shadcn/` | Made by the shadcn CLI |
 
@@ -190,6 +225,9 @@ cargo clippy --all-targets
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So **Cigarette** comes after everything that belongs to **Character**.
+- Motion is one effect for all characters, `motion/character_motion.frag`. Where the body, the eyes and the hair are comes from `motion.json` and `motion-hair.png` in the folder of the version. The preview runs the same shader and the same `motion_state.js` as the wallpaper, so it cannot look different; the few things around them exist twice and have to stay alike: `constants`, `mask` and `skin_of` in `motion.rs`, `setUp`, `mask` and `skin` in `motion.ts`. All numbers of the movement itself are in the shader and in `motion_state.js`.
+- The effect bends the picture, there are no separate parts. Near the edge of the picture it only moves as far as there is free space.
+- `align.rs` finds the parts of a pose on a picture that was drawn again. It compares shades of gray, from coarse to fine, first the head, then each eye and the points of the body around it.
 - Editing an existing character keeps its crop and size, so its place, smoke and cigarette layer still fit. `follow` in `cutout.rs` carries the change over to a separate cigarette layer.
 
 ### Updates

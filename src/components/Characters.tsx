@@ -24,7 +24,7 @@ import { cssColor } from "@/lib/color";
 import { useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { CHECK_COLOR } from "@/lib/screen";
-import { useProject } from "@/project/ProjectContext";
+import { useBusy, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Input } from "@/shadcn/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/shadcn/ui/toggle-group";
@@ -68,7 +68,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const [limit, setLimit] = useState(60);
   const [shadow, setShadow] = useState(true);
   const [checkColor, setCheckColor] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useBusy("characters");
   const [message, setMessage] = useState<MessageContent | null>(null);
   const [needsEnlarger, setNeedsEnlarger] = useState(false);
 
@@ -129,7 +129,13 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   // Follow the selection; reload it when the project changed and nothing is being edited here
   useEffect(() => {
     const item = versions.find((v) => v.key === selectedKey) ?? versions[0];
-    if ((changed || edit) && selected && versions.some((v) => v.key === selected.item.key)) return;
+    const there = selected !== null && versions.some((v) => v.key === selected.item.key);
+    if ((changed || edit) && there) return;
+    if (edit) {
+      // Its folder is gone
+      stopEditing();
+      setMessage(null);
+    }
     if (item) void show(item);
     else setSelected(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps

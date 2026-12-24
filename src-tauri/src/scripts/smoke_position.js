@@ -23,6 +23,12 @@ export function update(value) {
 		value.x = p[2] + part(settings['cigaretteposx' + id], p[4], p[5]) + x * Math.cos(turn) - y * Math.sin(turn);
 		value.y = p[3] + part(settings['cigaretteposy' + id], p[6], p[7]) + x * Math.sin(turn) + y * Math.cos(turn);
 	}
+	// Along with the breathing and swaying character, see characters_motion.js
+	const shift = shared.characterShift;
+	if (shift) {
+		value.x += shift.x;
+		value.y += shift.y;
+	}
 	// no cigarette, no smoke: move it far below the screen
 	const on = p && p[8] ? settings['cigaretteshow' + id] : settings.cigarette !== false;
 	if (!on) value.y = -5000;

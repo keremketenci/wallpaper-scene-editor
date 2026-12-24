@@ -14,6 +14,7 @@ import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updat
 import { Download, Loader2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shadcn/ui/button";
+import { useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
 
 // Mirrors UpdateInfo in src-tauri/src/update.rs
@@ -43,7 +44,8 @@ interface AppUpdate {
   /** Download progress 0..1 while installing (null when the size is unknown). */
   progress: number | null;
   check: () => Promise<void>;
-  install: () => Promise<void>;
+  /** `ready` is asked after the download, right before the program closes. */
+  install: (ready: () => Promise<boolean>) => Promise<void>;
   openReleasePage: () => void;
   dismissed: boolean;
   dismiss: () => void;
@@ -125,7 +127,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     if (info && update) void openUrl(`${info.releasesUrl}/tag/v${update.version}`);
   }, [info, update]);
 
-  const install = useCallback(async () => {
+  const install = useCallback(async (ready: () => Promise<boolean>) => {
     if (!update) return;
     if (!info?.selfUpdate || problem) {
       openReleasePage();
@@ -143,7 +145,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
           setProgress(total > 0 ? Math.min(1, done / total) : null);
         }
       });
-      await installUpdate();
+      if (await ready()) await installUpdate();
+      else setStatus("available");
     } catch (e) {
       setError(String(e));
       setStatus("error");
@@ -180,6 +183,7 @@ export function useAppUpdate(): AppUpdate {
 /** Banner under the header when a new version is available. */
 export function AppUpdateBanner() {
   const { t } = useTranslation();
+  const { mayClose } = useProject();
   const {
     info,
     status,
@@ -218,7 +222,7 @@ export function AppUpdateBanner() {
         <Button variant="ghost" size="sm" onClick={openReleasePage}>
           {t("appUpdate.notes")}
         </Button>
-        <Button size="sm" disabled={installing} onClick={() => void install()}>
+        <Button size="sm" disabled={installing} onClick={() => void install(mayClose)}>
           {installing && <Loader2 className="size-4 animate-spin" />}
           {installing
             ? progress !== null

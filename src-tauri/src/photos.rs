@@ -234,7 +234,7 @@ mod tests {
         let alpha = GrayImage::from_fn(100, 200, |x, _| Luma([if x < 50 { 0 } else { 255 }]));
         p.add(&NewVersion {
             character: "Alice", pose: "Sitting", version: "No hat", label: "Alice", source: &source,
-            source_size: [100, 200], enlarged: &source, plain: &RgbImage::new(100, 200), alpha: &alpha,
+            source_size: [100, 200], enlarged: Some(&source), plain: &RgbImage::new(100, 200), alpha: &alpha,
             crop: [0, 0, 100, 200], tip: None, items: Vec::new(), limit: None,
             place: Place { x: 900.0, y: 500.0, scale: 2.0 },
         })

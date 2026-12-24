@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::cutout;
 use crate::items::{self, Item};
+use crate::motion::Alignment;
 use crate::problem::{At, Problem, Result};
 use crate::templates::{self, Start};
 
@@ -89,7 +90,7 @@ impl Version {
         let info = serde_json::from_value(read(&path)?).at(&path)?;
         Ok(Self { folder, key, info })
     }
-    fn value(&self) -> String {
+    pub(crate) fn value(&self) -> String {
         self.info.id.to_string()
     }
     /// The finished picture, with the cigarette.
@@ -114,7 +115,7 @@ impl Version {
         Ok(found.into_iter().next())
     }
     /// Path below `wallpaper/materials` and `wallpaper/models`, without extension.
-    fn asset(&self) -> String {
+    pub(crate) fn asset(&self) -> String {
         asset_name(&self.key)
     }
     /// Corner and size of the cigarette layer, `None` if the cigarette cannot be switched off.
@@ -146,7 +147,7 @@ impl Version {
         })
     }
     /// All items that are layers in the wallpaper.
-    fn layers(&self) -> impl Iterator<Item = Item> {
+    pub(crate) fn layers(&self) -> impl Iterator<Item = Item> {
         self.info.items.iter().cloned().chain(self.spare())
     }
     /// Its cigarette is not part of the picture, so it has a switch of its own, which is off at first.
@@ -170,10 +171,12 @@ fn asset_name(key: &str) -> String {
     format!("characters/{character}/{}", rest.replace('/', "_"))
 }
 
-/// Folder name for a typed name: small letters, digits and "-".
+/// Folder name for a typed name: small letters, digits and "-". Letters of other alphabets become a
+/// number, so that those names work too and stay different. `slug` in names.ts does the same.
 pub fn slug(text: &str) -> String {
     let mut out = String::new();
-    for c in text.to_lowercase().chars() {
+    let text = text.trim().to_lowercase();
+    for c in text.chars() {
         let c = match c {
             'ı' => 'i',
             'ç' => 'c',
@@ -190,7 +193,19 @@ pub fn slug(text: &str) -> String {
             out.push('-');
         }
     }
-    out.trim_end_matches('-').to_owned()
+    let mut out = out.trim_end_matches('-').to_owned();
+    if text.chars().any(|c| c >= '\u{250}' && c.is_alphanumeric()) {
+        // FNV-1a
+        let number = text.bytes().fold(0x811c_9dc5_u32, |n, b| (n ^ u32::from(b)).wrapping_mul(0x0100_0193));
+        let dash = if out.is_empty() { "" } else { "-" };
+        out += &format!("{dash}{number:08x}");
+    }
+    // Windows does not allow these as names of folders
+    let port = |name: &str| out.strip_prefix(name).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    if ["con", "prn", "aux", "nul"].contains(&out.as_str()) || port("com") || port("lpt") {
+        out += "-x";
+    }
+    out
 }
 
 /// Name in the "Character" list of Wallpaper Engine.
@@ -251,12 +266,15 @@ fn to_text(data: &impl Serialize) -> Result<Vec<u8>> {
 }
 
 /// Never leaves a half-written file.
-fn write(path: &Path, data: &impl Serialize) -> Result<()> {
+pub(crate) fn write(path: &Path, data: &impl Serialize) -> Result<()> {
     let mut new = path.as_os_str().to_owned();
     new.push(".new");
     let new = PathBuf::from(new);
-    fs::write(&new, to_text(data)?).at(&new)?;
-    fs::rename(&new, path).at(path)
+    let done = to_text(data).and_then(|text| fs::write(&new, text).at(&new)).and_then(|()| fs::rename(&new, path).at(path));
+    if done.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    done
 }
 
 fn now(format: &str) -> String {
@@ -335,7 +353,8 @@ pub struct NewVersion<'a> {
     pub label: &'a str,
     pub source: &'a Path,
     pub source_size: [u32; 2],
-    pub enlarged: &'a Path,
+    /// `None` if the original is large enough.
+    pub enlarged: Option<&'a Path>,
     pub plain: &'a RgbImage,
     pub alpha: &'a GrayImage,
     pub crop: [i64; 4],
@@ -364,9 +383,14 @@ fn is_character(layer: &Value) -> bool {
         || layer["image"].as_str().is_some_and(|i| i.starts_with("models/characters/") || i.starts_with("models/items/"))
 }
 
+/// A value of a layer that is controlled by a script with this text.
+pub(crate) fn has_script(value: &Value, text: &str) -> bool {
+    value["script"].as_str().is_some_and(|s| s.contains(text))
+}
+
 /// The layer all characters are below, so that the settings in Wallpaper Engine can move them.
 fn is_group(layer: &Value) -> bool {
-    layer["origin"]["script"].as_str().is_some_and(|s| s.contains("const TOP = "))
+    has_script(&layer["origin"], "const TOP = ")
 }
 
 /// A setting for one version in Wallpaper Engine: name, text, lowest, highest and normal value,
@@ -400,7 +424,7 @@ fn shown_with(switch: &str, v: &Version) -> String {
     CIGARETTE_JS.replace("%setting", switch).replace("%s", &v.value())
 }
 
-fn order(property: &Value) -> i64 {
+pub(crate) fn order(property: &Value) -> i64 {
     property["order"].as_i64().unwrap_or(0)
 }
 
@@ -444,17 +468,21 @@ fn put_sliders(
 type Smoke = (usize, Map<String, Value>, (f64, f64));
 
 /// scene.json and project.json, loaded fresh for every change.
-struct Wallpaper {
+pub(crate) struct Wallpaper {
     scene: Value,
-    project: Value,
+    pub(crate) project: Value,
 }
 
 impl Wallpaper {
-    fn objects(&self) -> &Vec<Value> {
+    pub(crate) fn objects(&self) -> &Vec<Value> {
         self.scene["objects"].as_array().expect("checked when loading")
     }
-    fn objects_mut(&mut self) -> &mut Vec<Value> {
+    pub(crate) fn objects_mut(&mut self) -> &mut Vec<Value> {
         self.scene["objects"].as_array_mut().expect("checked when loading")
+    }
+    /// See `is_group`.
+    pub(crate) fn group_mut(&mut self) -> Option<&mut Value> {
+        self.objects_mut().iter_mut().find(|o| is_group(o))
     }
     fn options(&self) -> &Vec<Value> {
         self.project["general"]["properties"][PROP]["options"].as_array().expect("checked when loading")
@@ -462,14 +490,14 @@ impl Wallpaper {
 
     /// The picture's layer, found through its "Character" value, so renaming it in the editor does
     /// no harm.
-    fn layer(&self, v: &Version) -> Option<usize> {
+    pub(crate) fn layer(&self, v: &Version) -> Option<usize> {
         self.objects().iter().position(|o| {
             let user = &o["visible"]["user"];
             let condition = &user["condition"];
             user["name"] == PROP && (condition == &v.value() || condition.as_u64() == Some(v.info.id))
         })
     }
-    fn cigarette_layer(&self, v: &Version) -> Option<usize> {
+    pub(crate) fn cigarette_layer(&self, v: &Version) -> Option<usize> {
         let model = format!("models/{}_cigarette.json", v.asset());
         self.objects().iter().position(|o| o["image"] == model.as_str())
     }
@@ -478,7 +506,7 @@ impl Wallpaper {
         layer["image"].as_str().is_some_and(|i| i.starts_with("models/items/"))
             && layer["visible"]["script"].as_str().is_some_and(|s| s.contains(&format!("character === '{}'", v.value())))
     }
-    fn place_of(&self, v: &Version) -> Result<Place> {
+    pub(crate) fn place_of(&self, v: &Version) -> Result<Place> {
         let numbers = |o: &Value, key: &str| -> Vec<f64> {
             o[key].as_str().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect()
         };
@@ -511,7 +539,7 @@ impl Wallpaper {
     }
 
     /// Moves the picture, its cigarette, its items and its smoke.
-    fn place(&mut self, v: &Version, p: Place) -> Result<()> {
+    pub(crate) fn place(&mut self, v: &Version, p: Place) -> Result<()> {
         let layer = self.layer(v).ok_or_else(|| Problem::new("noLayer", &v.info.label))?;
         let [w, h] = v.info.size.map(f64::from);
         let at = |x: f64, y: f64| (p.x + (x - w / 2.0) * p.scale, p.y - (y - h / 2.0) * p.scale);
@@ -595,7 +623,7 @@ impl Wallpaper {
         };
         let list: Vec<String> = places.iter().map(top).collect();
         let script = POSITION_JS.replace("%s", &format!("{{{}}}", list.join(", ")));
-        if let Some(group) = self.objects_mut().iter_mut().find(|o| is_group(o)) {
+        if let Some(group) = self.group_mut() {
             group["origin"]["script"] = script.into();
         } else if let Some(first) = self.objects().iter().position(is_character) {
             let id = self.new_id();
@@ -667,8 +695,16 @@ impl Wallpaper {
         }
     }
 
+    /// The highest number of a layer, an effect or a pass of one.
+    pub(crate) fn top_id(&self) -> u64 {
+        fn top(value: &Value) -> u64 {
+            let below = |key: &str| value[key].as_array().into_iter().flatten().map(top).max().unwrap_or(0);
+            value["id"].as_u64().unwrap_or(0).max(below("effects")).max(below("passes"))
+        }
+        self.objects().iter().map(top).max().unwrap_or(0)
+    }
     fn new_id(&self) -> u64 {
-        self.objects().iter().filter_map(|o| o["id"].as_u64()).max().unwrap_or(0) + 1
+        self.top_id() + 1
     }
     /// Adds an image layer in front of the first `behind` layers.
     fn new_layer(&mut self, asset: &str, size: [f64; 2], visible: Value, behind: usize) {
@@ -700,6 +736,7 @@ impl Wallpaper {
         prop["options"] = json!([]);
         prop["value"] = "".into();
         self.adjustable(&[]);
+        let _ = self.motions(&[]);
     }
 
     /// Refreshes the "Character" list: names from info.json, sorted by character and pose.
@@ -814,13 +851,13 @@ impl Project {
         self.wallpaper().join("project.json")
     }
 
-    fn load(&self) -> Result<Wallpaper> {
+    pub(crate) fn load(&self) -> Result<Wallpaper> {
         let w = Wallpaper { scene: read(&self.scene())?, project: read(&self.settings())? };
         let good = w.scene["objects"].is_array()
             && w.project["general"]["properties"][PROP]["options"].is_array();
         if good { Ok(w) } else { Err(Problem::new("notThisWallpaper", self.wallpaper().display())) }
     }
-    fn save(&self, w: &mut Wallpaper) -> Result<()> {
+    pub(crate) fn save(&self, w: &mut Wallpaper) -> Result<()> {
         let versions = self.versions()?;
         for v in versions.iter().filter(|v| v.spare().is_some()) {
             // Added by an older version of this program
@@ -831,6 +868,7 @@ impl Project {
             }
         }
         w.adjustable(&versions);
+        w.motions(&versions)?;
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
         fs::create_dir_all(&folder).at(&folder)?;
@@ -842,7 +880,12 @@ impl Project {
             fs::remove_dir_all(folder).at(folder)?;
         }
         write(&self.scene(), &w.scene)?;
-        write(&self.settings(), &w.project)
+        let done = write(&self.settings(), &w.project);
+        if done.is_err() {
+            // Both or none
+            let _ = fs::copy(folder.join("scene.json"), self.scene());
+        }
+        done
     }
 
     /// Color behind the character in the wallpaper.
@@ -908,7 +951,7 @@ impl Project {
         [("materials", "png"), ("materials", "json"), ("materials", "tex-json"), ("materials", "tex"), ("models", "json")]
             .map(|(folder, ext)| self.wallpaper().join(folder).join(format!("{asset}.{ext}")))
     }
-    fn remove_asset(&self, asset: &str) -> Result<()> {
+    pub(crate) fn remove_asset(&self, asset: &str) -> Result<()> {
         for file in self.asset_files(asset) {
             exists_or(&file, |p| fs::remove_file(p))?;
             for folder in ["materials", "models"] {
@@ -941,8 +984,20 @@ impl Project {
         write(&model, &json!({ "autosize": true, "material": format!("materials/{asset}.json") }))
     }
 
+    /// A picture for an effect: only the texture, it is not a layer.
+    pub(crate) fn put_texture(&self, asset: &str, picture: &RgbImage) -> Result<()> {
+        let [png, _, texture, built, _] = self.asset_files(asset);
+        let folder = png.parent().unwrap_or(&png);
+        fs::create_dir_all(folder).at(folder)?;
+        picture.save(&png).at(&png)?;
+        exists_or(&built, |p| fs::remove_file(p))?;
+        write(&texture, &json!({
+            "clampuvs": true, "format": "rgba8888", "nomip": "true", "nointerpolation": "false", "nonpoweroftwo": "true",
+        }))
+    }
+
     /// Copies the pictures of its items into the wallpaper if they are not there yet.
-    fn put_items(&self, v: &Version) -> Result<()> {
+    pub(crate) fn put_items(&self, v: &Version) -> Result<()> {
         for (item, s) in v.layers().filter_map(|i| items::sprite(&i.kind).map(|s| (i, s))) {
             let asset = format!("items/{}", item.kind);
             let there = self.asset_files(&asset).iter().all(|f| f.extension().is_some_and(|e| e == "tex") || f.exists());
@@ -962,6 +1017,7 @@ impl Project {
         let picture = if cigarette.is_some() { v.step("5_no-cigarette.png") } else { v.picture() };
         self.put_asset(&v.asset(), &picture)?;
         self.put_items(v)?;
+        self.put_motion(v)?;
         if place.is_none() {
             let visible = json!({ "user": { "condition": v.value(), "name": PROP }, "value": false });
             w.new_layer(&v.asset(), v.info.size.map(f64::from), visible, w.behind_new());
@@ -991,7 +1047,10 @@ impl Project {
         }
         let w = self.load()?;
         let listed = w.options().iter().filter_map(|o| o["value"].as_str()?.parse().ok());
-        let id = self.versions()?.iter().map(|v| v.info.id).chain(listed).max().unwrap_or(0) + 1;
+        // Wallpaper Engine remembers the settings of removed characters by their number
+        let removed = subfolders(&self.characters().join("_removed")).unwrap_or_default();
+        let removed = removed.iter().filter_map(|(_, f)| read(&f.join("info.json")).ok()?["id"].as_u64());
+        let id = self.versions()?.iter().map(|v| v.info.id).chain(listed).chain(removed).max().unwrap_or(0) + 1;
         let info = Info {
             id,
             label: new.label.to_owned(),
@@ -1012,9 +1071,12 @@ impl Project {
             v.save()?;
             cutout::join(new.plain, new.alpha).save(v.picture())?;
             new.plain.save(v.step("4_cropped.png"))?;
-            fs::copy(new.enlarged, v.step("3_enlarged-4x.png")).at(new.enlarged)?;
+            if let Some(enlarged) = new.enlarged {
+                fs::copy(enlarged, v.step("3_enlarged-4x.png")).at(enlarged)?;
+            }
             let ext = new.source.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
             fs::copy(new.source, v.step(&format!("2_ai-result.{ext}"))).at(new.source)?;
+            self.follow_pose(&v)?;
             let (mut w, _) = self.put_pictures(&v)?;
             w.place(&v, new.place)?;
             w.list(&self.versions()?);
@@ -1030,6 +1092,7 @@ impl Project {
         if let Err(problem) = store() {
             // The wallpaper files are written last, so only the new files have to go
             let _ = self.remove_asset(&v.asset());
+            let _ = self.remove_asset(&(v.asset() + "_motion"));
             let _ = fs::remove_dir_all(&v.folder);
             tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
             return Err(problem);
@@ -1041,6 +1104,7 @@ impl Project {
     /// keeps the position.
     pub fn refresh(&self, key: &str) -> Result<()> {
         let v = self.version(key)?;
+        self.refresh_motion(&v)?;
         let (mut w, place) = self.put_pictures(&v)?;
         w.place(&v, place.ok_or_else(|| Problem::new("noLayer", &v.info.label))?)?;
         self.save(&mut w)
@@ -1056,6 +1120,7 @@ impl Project {
         let place = self.place_of(&v)?;
         let cigarette = v.cigarette()?;
         let mut files = vec![v.folder.join("info.json"), v.picture()];
+        files.extend([v.folder.join("motion.json")].into_iter().filter(|f| f.exists()));
         let layers = [v.step("5_no-cigarette.png"), v.step("5_cigarette-only.png")];
         if cigarette.is_some() {
             files.extend(layers.clone());
@@ -1083,6 +1148,9 @@ impl Project {
                 v.info.background_limit = limit;
             }
             v.save()?;
+            if new.is_some() {
+                self.refresh_motion(&v)?;
+            }
             self.put_items(&v)?;
             let mut w = if new.is_some() { self.put_pictures(&v)?.0 } else { self.load()? };
             w.place(&v, place)?;
@@ -1107,12 +1175,17 @@ impl Project {
         if let Some(place) = place {
             w.place(&v, place)?;
         }
-        if let Some(label) = label {
-            v.info.label = label.to_owned();
+        let old = label.map(|label| std::mem::replace(&mut v.info.label, label.to_owned()));
+        if old.is_some() {
             v.save()?;
         }
         w.list(&self.versions()?);
-        self.save(&mut w)
+        let done = self.save(&mut w);
+        if let (true, Some(old)) = (done.is_err(), old) {
+            v.info.label = old;
+            let _ = v.save();
+        }
+        done
     }
 
     /// Takes a version out of the wallpaper. Its folder is moved to `characters/_removed`.
@@ -1144,8 +1217,11 @@ impl Project {
         }
         tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
         forget_oldest(&removed, false);
-        self.remove_asset(&v.asset())?;
-        self.remove_asset(&(v.asset() + "_cigarette"))
+        // It is gone from the wallpaper. A file that is still open somewhere only takes up space
+        for part in ["", "_motion", "_cigarette"] {
+            let _ = self.remove_asset(&(v.asset() + part));
+        }
+        Ok(())
     }
 
     /// Position for a new version of an existing pose, so the body does not jump when switching.
@@ -1156,22 +1232,15 @@ impl Project {
         let prefix = format!("{}/{}/", slug(character), slug(pose));
         let w = self.load()?;
         for v in self.versions()?.iter().filter(|v| v.key.starts_with(&prefix)) {
-            let (Some(old_source), Some(old_crop)) = (v.info.source_size, v.info.crop) else { continue };
-            let ([aw, ah], [bw, bh]) = (old_source.map(f64::from), source.map(f64::from));
-            if (aw / ah - bw / bh).abs() > 0.01 {
-                continue;
-            }
+            let Some(way) = Alignment::new(&v.info, source, crop, factor) else { continue };
             let Ok(old) = w.place_of(v) else { continue };
-            let old_size = v.info.size.map(f64::from);
-            let old_factor = old_size[0] / (old_crop[2] - old_crop[0]) as f64;
-            let r = bw / aw;
-            // The centre of the new picture in its source, then the same point in the old picture
-            let centre = [0, 1].map(|i| crop[i] as f64 + size[i] as f64 / 2.0 / factor);
-            let at = [0, 1].map(|i| (centre[i] / r - old_crop[i] as f64) * old_factor);
+            // The middle of the new picture on the old one
+            let at = way.back(size.map(|n| f64::from(n) / 2.0));
+            let middle = v.info.size.map(|n| f64::from(n) / 2.0);
             return Ok(Some(Place {
-                x: old.x + (at[0] - old_size[0] / 2.0) * old.scale,
-                y: old.y - (at[1] - old_size[1] / 2.0) * old.scale,
-                scale: old.scale * old_factor / r / factor,
+                x: old.x + (at[0] - middle[0]) * old.scale,
+                y: old.y - (at[1] - middle[1]) * old.scale,
+                scale: old.scale / way.scale,
             }));
         }
         Ok(None)
@@ -1191,6 +1260,13 @@ mod tests {
         assert_eq!(slug("Sitting (can raised)"), "sitting-can-raised");
         assert_eq!(slug("  İstanbul Çılgın ŞÖĞÜ! "), "istanbul-cilgin-sogu");
         assert_eq!(slug("???"), "");
+        // Other alphabets; names.ts has to come to the same results
+        assert_eq!(slug("レイ"), "2b83c4e4");
+        assert_eq!(slug("Rei レイ 2"), "rei-2-a944e506");
+        assert_ne!(slug("レイ 2"), slug("アスカ 2"));
+        assert_eq!([slug("José"), slug("Ева")], ["jos", "f3acb8b8"]);
+        // Reserved by Windows
+        assert_eq!([slug("CON"), slug("com1"), slug("Com10"), slug("console")], ["con-x", "com1-x", "com10", "console"]);
     }
 
     #[test]
@@ -1242,7 +1318,7 @@ mod tests {
         let add = |character: &str, items: Vec<Item>| {
             p.add(&NewVersion {
                 character, pose: "Standing", version: "Original", label: character, source: &source,
-                source_size: [100, 200], enlarged: &source, plain: &plain, alpha: &alpha,
+                source_size: [100, 200], enlarged: Some(&source), plain: &plain, alpha: &alpha,
                 crop: [0, 0, 100, 200], tip: None, items, limit: None, place,
             })
             .unwrap()
@@ -1330,6 +1406,64 @@ mod tests {
         write(&p.scene(), &w.scene).unwrap();
         p.change(&bob.key, Some("Bobby"), None).unwrap();
         assert_eq!(layers(&p.load().unwrap()).len(), 3);
+    }
+    /// A file that is in use must not leave half of a change behind, and a number is never used again.
+    #[test]
+    fn nothing_changes_when_a_file_is_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::Empty).unwrap();
+        let p = Project::open(&root).unwrap();
+        let source = top.path().join("picture.png");
+        RgbaImage::from_pixel(10, 20, image::Rgba([200, 100, 50, 255])).save(&source).unwrap();
+        let (plain, alpha) = (RgbImage::new(10, 20), GrayImage::from_pixel(10, 20, image::Luma([255])));
+        let place = Place { x: 900.0, y: 500.0, scale: 2.0 };
+        let add = |character: &str| p.add(&NewVersion {
+            character, pose: "Standing", version: "Original", label: character, source: &source,
+            source_size: [10, 20], enlarged: Some(&source), plain: &plain, alpha: &alpha,
+            crop: [0, 0, 10, 20], tip: None, items: Vec::new(), limit: None, place,
+        });
+        let (alice, bob) = (add("Alice").unwrap(), add("Bob").unwrap());
+        let files = || {
+            let mut all = Vec::new();
+            for folder in ["wallpaper", "characters"] {
+                let mut todo = vec![root.join(folder)];
+                while let Some(next) = todo.pop() {
+                    for entry in fs::read_dir(next).unwrap() {
+                        let path = entry.unwrap().path();
+                        if path.is_dir() { todo.push(path) } else { all.push((path.clone(), fs::read(path).unwrap())) }
+                    }
+                }
+            }
+            all.sort();
+            all
+        };
+        let before = files();
+        {
+            // Can be read, but not replaced
+            let _open = fs::OpenOptions::new().read(true).share_mode(1).open(p.settings()).unwrap();
+            assert_eq!(add("Carol").unwrap_err().code, "file");
+            assert_eq!(p.change(&alice.key, Some("Alicia"), Some(Place { x: 1.0, ..place })).unwrap_err().code, "file");
+            assert_eq!(p.remove(&bob.key).unwrap_err().code, "file");
+            let red = RgbaImage::from_pixel(10, 20, image::Rgba([255, 0, 0, 255]));
+            assert_eq!(p.edit(&alice.key, Some(&red), None, Vec::new(), None).unwrap_err().code, "file");
+        }
+        let after = files().into_iter().filter(|(path, _)| !path.to_string_lossy().contains("_removed")).collect::<Vec<_>>();
+        let names = |all: &[(PathBuf, Vec<u8>)]| all.iter().map(|(path, _)| path.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&after), names(&before));
+        for (old, new) in before.iter().zip(&after) {
+            assert!(old.1 == new.1, "{} changed", old.0.display());
+        }
+
+        // The built picture is open in Wallpaper Engine: the character is removed anyway
+        let built = p.wallpaper().join("materials/characters/bob/standing_original.tex");
+        fs::write(&built, "x").unwrap();
+        let open = fs::OpenOptions::new().read(true).share_mode(1).open(&built).unwrap();
+        p.remove(&bob.key).unwrap();
+        drop(open);
+        assert_eq!(p.versions().unwrap().len(), 1);
+        assert_eq!((alice.info.id, bob.info.id, add("Bob").unwrap().info.id), (1, 2, 3));
     }
     fn alice_pixel(p: &Project, key: &str) -> image::Rgba<u8> {
         *p.version(key).unwrap().complete().unwrap().get_pixel(50, 55)

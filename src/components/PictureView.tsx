@@ -7,6 +7,8 @@ export interface PictureViewHandle {
   zoom: (factor: number) => void;
   fit: () => void;
   redraw: () => void;
+  /** Looks closely at a part of the picture. */
+  show: (x: number, y: number, width: number, height: number) => void;
 }
 
 interface PictureViewProps {
@@ -14,6 +16,8 @@ interface PictureViewProps {
   image: CanvasImageSource | null;
   width: number;
   height: number;
+  /** Left, top, right and bottom of what is visible at first, if that is not only the picture. */
+  bounds?: [number, number, number, number];
   /** Color behind transparent parts. */
   background: string;
   /** Cross in pixels of the picture. */
@@ -22,6 +26,8 @@ interface PictureViewProps {
   items?: Item[];
   /** Show where the items can be turned. */
   handles?: boolean;
+  /** Draws more on top; `place` gives the spot of a point of the picture. */
+  overlay?: (context: CanvasRenderingContext2D, place: (point: Point) => Point) => void;
   /** Radius of the brush on the screen; shows a ring instead of the cross pointer. */
   brush?: number;
   onPress?: (point: Point, zoom: number) => void;
@@ -36,20 +42,24 @@ const MAX_ZOOM = 24;
  * view. The left button is reported in pixels of the picture.
  */
 export function PictureView(props: PictureViewProps) {
-  const { image, width, height, background, marker, items, handles, brush, onPress, onDrag, onRelease } = props;
+  const { image, width, height, background, marker, items, handles, overlay, brush } = props;
+  const { onPress, onDrag, onRelease } = props;
+  const [boundsLeft, boundsTop, boundsRight, boundsBottom] = props.bounds ?? [0, 0, width, height];
   const canvas = useRef<HTMLCanvasElement>(null);
   useSprites();
   // Zoom and the picture position at the canvas corner
   const view = useRef({ k: 1, x: 0, y: 0, fitted: true });
   const pointer = useRef<Point | null>(null);
 
+  const fitting = (c: HTMLCanvasElement) =>
+    Math.min(c.clientWidth / (boundsRight - boundsLeft), c.clientHeight / (boundsBottom - boundsTop));
   const place = () => {
     const c = canvas.current!;
-    const k = Math.min(c.clientWidth / width, c.clientHeight / height);
+    const k = fitting(c);
     view.current = {
       k,
-      x: (width - c.clientWidth / k) / 2,
-      y: (height - c.clientHeight / k) / 2,
+      x: (boundsLeft + boundsRight - c.clientWidth / k) / 2,
+      y: (boundsTop + boundsBottom - c.clientHeight / k) / 2,
       fitted: true,
     };
   };
@@ -96,6 +106,7 @@ export function PictureView(props: PictureViewProps) {
         const [tx, ty] = tipOf(item);
         line(() => context.arc((tx - x) * k, (ty - y) * k, 8, 0, 2 * Math.PI));
       }
+      overlay?.(context, ([px, py]) => [(px - x) * k, (py - y) * k]);
       if (brush && pointer.current) {
         const [px, py] = pointer.current;
         context.lineWidth = 1;
@@ -118,13 +129,18 @@ export function PictureView(props: PictureViewProps) {
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, height]);
+  useEffect(() => {
+    if (canvas.current?.clientWidth && view.current.fitted) place();
+    redraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundsLeft, boundsTop, boundsRight, boundsBottom]);
 
   const zoom = (factor: number, at?: Point) => {
     const c = canvas.current;
     if (!c || !image) return;
     const [px, py] = at ?? [c.clientWidth / 2, c.clientHeight / 2];
     const v = view.current;
-    const smallest = Math.min(c.clientWidth / width, c.clientHeight / height);
+    const smallest = fitting(c);
     const k = Math.min(MAX_ZOOM, v.k * factor);
     if (k <= smallest) place();
     else view.current = { k, x: v.x + px / v.k - px / k, y: v.y + py / v.k - py / k, fitted: false };
@@ -136,6 +152,18 @@ export function PictureView(props: PictureViewProps) {
     redraw,
     fit: () => {
       place();
+      redraw();
+    },
+    show: (x, y, w, h) => {
+      const c = canvas.current;
+      if (!c?.clientWidth) return;
+      const k = Math.min(MAX_ZOOM, c.clientWidth / w, c.clientHeight / h);
+      view.current = {
+        k,
+        x: x + (w - c.clientWidth / k) / 2,
+        y: y + (h - c.clientHeight / k) / 2,
+        fitted: false,
+      };
       redraw();
     },
   }));
@@ -168,9 +196,9 @@ export function PictureView(props: PictureViewProps) {
         } else if (e.buttons & 1) onDrag?.(spot(e));
         if (brush || e.buttons) redraw();
       }}
-      onPointerUp={(e) => {
-        if (e.button === 0) onRelease?.();
-      }}
+      // Whichever button was let go last: with two of them there is only this one event
+      onPointerUp={() => onRelease?.()}
+      onPointerCancel={() => onRelease?.()}
       onPointerLeave={() => {
         pointer.current = null;
         if (brush) redraw();

@@ -23,7 +23,7 @@ import {
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
 import { SCREEN_H, SCREEN_W } from "@/lib/screen";
-import { useProject } from "@/project/ProjectContext";
+import { useBusy, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shadcn/ui/select";
 
@@ -67,7 +67,7 @@ export function Photo({ saves }: { saves: number }) {
   const [color, setColor] = useState<Color | null>(null);
   const [ownWidth] = useState(screenWidth);
   const [width, setWidth] = useState(ownWidth);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useBusy("photo");
   const [message, setMessage] = useState<MessageContent | null>(null);
   /** The photo that was saved or opened last. */
   const [file, setFile] = useState<string | null>(null);

@@ -16,9 +16,12 @@ import { backend, problemText, type Overview, type Wallpaper } from "@/lib/backe
 
 /** What would be lost by closing the window or the wallpaper. */
 interface Guard {
-  busy: boolean;
+  /** The pages that are changing something right now. */
+  busy: Set<string>;
   adding: boolean;
   editing: boolean;
+  /** Motion that is not saved. */
+  moving: boolean;
 }
 
 interface ProjectContextValue {
@@ -39,12 +42,14 @@ interface ProjectContextValue {
   /** Back to the list. */
   closeWallpaper: () => Promise<void>;
   chooseFolder: () => Promise<void>;
+  /** Asks before unfinished work is lost by closing the program. */
+  mayClose: () => Promise<boolean>;
   guard: RefObject<Guard>;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
 const STORAGE_KEY = "project-folder";
-const nothing = (): Guard => ({ busy: false, adding: false, editing: false });
+const nothing = (): Guard => ({ busy: new Set(), adding: false, editing: false, moving: false });
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -113,13 +118,17 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   );
 
   /** Asks before unfinished work is lost. */
-  const mayLeave = async () => {
-    const { busy, adding, editing } = guard.current;
-    if (busy) return false; // never stop in the middle of a change
-    if (!adding && !editing) return true;
-    const text = t(adding ? "close.adding" : "close.editing");
-    return confirm({ title: t("close.wallpaper"), text, action: t("close.leave") });
-  };
+  const ask = useCallback(
+    async (title: string, action: string) => {
+      const { busy, adding, editing, moving } = guard.current;
+      if (busy.size) return false; // never stop in the middle of a change
+      if (!adding && !editing && !moving) return true;
+      return confirm({ title: t(title), text: t(adding ? "close.adding" : "close.editing"), action: t(action) });
+    },
+    [confirm, t],
+  );
+  const mayLeave = () => ask("close.wallpaper", "close.leave");
+  const mayClose = useCallback(() => ask("close.title", "close.action"), [ask]);
 
   const closeWallpaper = async () => {
     if (!(await mayLeave())) return;
@@ -151,7 +160,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!read) return;
     const onFocus = () => {
-      if (!guard.current.busy) void read();
+      if (!guard.current.busy.size) void read();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
@@ -159,17 +168,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      const { busy, adding, editing } = guard.current;
-      if (!busy && !adding && !editing) return;
+      const { busy, adding, editing, moving } = guard.current;
+      if (!busy.size && !adding && !editing && !moving) return;
       event.preventDefault();
-      if (busy) return; // never stop in the middle of a change
-      const text = t(adding ? "close.adding" : "close.editing");
-      if (await confirm({ title: t("close.title"), text, action: t("close.action") })) {
-        await getCurrentWindow().destroy();
-      }
+      if (await mayClose()) await getCurrentWindow().destroy();
     });
     return () => void unlisten.then((stop) => stop());
-  }, [confirm, t]);
+  }, [mayClose]);
 
   return (
     <ProjectContext.Provider
@@ -185,12 +190,28 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         openWallpaper,
         closeWallpaper,
         chooseFolder,
+        mayClose,
         guard,
       }}
     >
       {children}
     </ProjectContext.Provider>
   );
+}
+
+/** Like `useState(false)`; while it is true, neither the window nor the wallpaper can be closed. */
+export function useBusy(page: string): [boolean, (busy: boolean) => void] {
+  const { guard } = useProject();
+  const [busy, setBusy] = useState(false);
+  const change = useCallback(
+    (next: boolean) => {
+      if (next) guard.current.busy.add(page);
+      else guard.current.busy.delete(page);
+      setBusy(next);
+    },
+    [guard, page],
+  );
+  return [busy, change];
 }
 
 export function useProject(): ProjectContextValue {

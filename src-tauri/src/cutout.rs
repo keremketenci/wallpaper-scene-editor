@@ -265,7 +265,13 @@ pub fn enlarge_softly(src: &RgbaImage, dst: &Path) -> Result<()> {
     Ok(large.save(dst)?)
 }
 
-fn without_alpha(src: &RgbaImage) -> RgbImage {
+/// Has enough pixels already: four times as many would only take minutes and gigabytes.
+pub fn large_enough(src: &RgbaImage, crop: [i64; 4]) -> bool {
+    factor(crop) <= 1.0 || src.width() as u64 * src.height() as u64 > 16_000_000
+}
+
+/// The colors alone, transparent parts are dark.
+pub fn without_alpha(src: &RgbaImage) -> RgbImage {
     let mut flat = RgbImage::new(src.width(), src.height());
     for (o, i) in flat.pixels_mut().zip(src.pixels()) {
         let a = i[3] as u32;
@@ -291,18 +297,20 @@ pub fn factor([x0, y0, x1, y1]: [i64; 4]) -> f64 {
     (MAX_SIZE.0 / (x1 - x0) as f64).min(MAX_SIZE.1 / (y1 - y0) as f64).min(4.0)
 }
 
-/// Cuts the part out of the 4x picture, in the final size.
-pub fn crop_enlarged(big: &RgbImage, crop: [i64; 4]) -> Cropped {
+/// Cuts the part out of the enlarged picture, in the final size. `width` is the one of the original.
+pub fn crop_enlarged(big: &RgbImage, width: u32, crop: [i64; 4]) -> Cropped {
     let [x0, y0, x1, y1] = crop;
     let (w, h) = ((x1 - x0) as f64, (y1 - y0) as f64);
     let factor = factor(crop);
-    let to = (round(w * factor) as u32, round(h * factor) as u32);
-    Cropped { plain: part_of(big, crop, to), crop, factor }
+    let to = [w, h].map(|n| round(n * factor).max(1) as u32);
+    let to = (to[0], to[1]);
+    Cropped { plain: part_of(big, width, crop, to), crop, factor }
 }
 
-/// The crop box of the 4x picture, resized to `to`.
-pub fn part_of(big: &RgbImage, crop: [i64; 4], to: (u32, u32)) -> RgbImage {
-    let [x, y, w, h] = [crop[0], crop[1], crop[2] - crop[0], crop[3] - crop[1]].map(|n| n as f64 * 4.0);
+/// The crop box of the enlarged picture, resized to `to`. `width` is the one of the original.
+pub fn part_of(big: &RgbImage, width: u32, crop: [i64; 4], to: (u32, u32)) -> RgbImage {
+    let k = f64::from(big.width() / width);
+    let [x, y, w, h] = [crop[0], crop[1], crop[2] - crop[0], crop[3] - crop[1]].map(|n| n as f64 * k);
     mask::lanczos_rgb(big, [x, y, w, h], to)
 }
 
@@ -455,6 +463,48 @@ mod tests {
         // Completely outside
         let none = super::photo(&im, Place { x: -500.0, y: 540.0, scale: 1.0 }, green.0, 1920);
         assert!(none.pixels().all(|p| *p == green));
+    }
+
+    /// Every step for pictures nobody expects: they may be refused, but must not crash.
+    #[test]
+    fn odd_pictures_do_no_harm() {
+        let (green, gray) = ([22, 33, 29, 255], [128, 128, 128, 255]);
+        let sizes = [(1, 1), (1, 700), (700, 1), (2, 3), (3, 2), (5, 5), (4000, 2), (1, 9000), (37, 1500), (300, 200)];
+        for (w, h) in sizes {
+            // Plain, with something in the middle, something that fills everything, noise, transparent
+            let middle = |x: u32, y: u32| x >= w / 3 && x <= w * 2 / 3 && y >= h / 3 && y <= h * 2 / 3;
+            let noise = |x: u32, y: u32| (x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)).wrapping_mul(2_654_435_761).to_be_bytes();
+            let skin = image::Rgba([230, 180, 160, 255]);
+            let pictures = [
+                RgbaImage::from_pixel(w, h, image::Rgba(green)),
+                RgbaImage::from_fn(w, h, |x, y| if middle(x, y) { skin } else { image::Rgba(green) }),
+                RgbaImage::from_fn(w, h, |x, y| if middle(x, y) { skin } else { image::Rgba(gray) }),
+                RgbaImage::from_fn(w, h, |x, y| { let [r, g, b, _] = noise(x, y); image::Rgba([r, g, b, 255]) }),
+                RgbaImage::new(w, h),
+                RgbaImage::from_fn(w, h, |x, y| if middle(x, y) { skin } else { image::Rgba([0; 4]) }),
+            ];
+            let dir = tempfile::tempdir().unwrap();
+            for (n, im) in pictures.iter().enumerate() {
+                let bg = background(im);
+                guess_size(im, &bg);
+                let path = dir.path().join("large.png");
+                enlarge_softly(im, &path).unwrap();
+                let large = image::DynamicImage::from(open(&path).unwrap()).into_rgb8();
+                for size in [Size::Full, Size::Legs, Size::Fill] {
+                    let Ok(crop) = find_crop(im, &bg, size, bg.default_limit()) else { continue };
+                    let part = crop_enlarged(&large, w, crop);
+                    let same = crop_enlarged(&without_alpha(im), w, crop);
+                    assert_eq!(part.plain.dimensions(), same.plain.dimensions());
+                    let Ok(mut alpha) = cut(im, &bg, &part, bg.default_limit(), true) else { continue };
+                    let line = Stroke { erase: true, radius: 2.0, points: vec![[0.0, 0.0], [f64::from(w), f64::from(h)]] };
+                    retouch(&mut alpha, &[line], crop, part.factor, None);
+                    let place = auto_place(&alpha, size);
+                    let good = [place.x, place.y, place.scale].iter().all(|n| n.is_finite());
+                    assert!(good && mass_center(&alpha).is_finite(), "{w}x{h}, picture {n}: {place:?}");
+                    photo(&join(&part.plain, &alpha), place, [0; 3], 1920);
+                }
+            }
+        }
     }
 
     #[test]

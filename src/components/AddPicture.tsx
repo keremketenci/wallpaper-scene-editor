@@ -27,7 +27,7 @@ import { useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { cssColor } from "@/lib/color";
 import { CHECK_COLOR } from "@/lib/screen";
-import { useProject } from "@/project/ProjectContext";
+import { useBusy, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Checkbox } from "@/shadcn/ui/checkbox";
 import {
@@ -54,7 +54,13 @@ interface Result {
   retouched: Retouched;
 }
 
-export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
+interface AddPictureProps {
+  onAdded: (key: string) => void;
+  /** Pictures were dropped into the window, maybe while another page is open. */
+  onDropped: () => void;
+}
+
+export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const { t } = useTranslation();
   const { overview, reload, guard } = useProject();
   const [source, setSource] = useState<Source | null>(null);
@@ -68,7 +74,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   const [place, setPlace] = useState<Place | null>(null);
   const [mode, setMode] = useState<"place" | "clean" | "items">("place");
   const [checkColor, setCheckColor] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useBusy("add");
   const [message, setMessage] = useState<MessageContent | null>(null);
   const view = useRef<PictureViewHandle>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -81,7 +87,6 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   const complete = [spelled.character, spelled.pose, spelled.version].every((n) => slug(n) !== "");
   const clear = source?.info.background === "clear";
   const usable = source !== null && source.info.background !== "busy";
-  guard.current.busy = busy;
   guard.current.adding = result !== null;
 
   const fail = useCallback(
@@ -92,14 +97,12 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   /** Runs one slow step; everything else is locked meanwhile. */
   const run = async (text: string, work: () => Promise<void>) => {
     setBusy(true);
-    guard.current.busy = true;
     setMessage({ kind: "busy", text });
     try {
       await work();
     } catch (e) {
       fail(e);
     }
-    guard.current.busy = false;
     setBusy(false);
   };
 
@@ -151,7 +154,7 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   }, [overview, busy, current]);
 
   const importFiles = async (paths: string[]) => {
-    if (guard.current.busy) return;
+    if (guard.current.busy.size) return;
     let last: string | null = null;
     let problem: unknown = null;
     for (const path of paths) {
@@ -161,7 +164,11 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
         problem = e;
       }
     }
-    if (last) {
+    if (last && result) {
+      // The one that is open is not finished yet
+      await reload();
+      setMessage({ kind: "info", text: t("add.waiting", { name: last }) });
+    } else if (last) {
       opening.current = true;
       await reload();
       await load(last);
@@ -171,9 +178,13 @@ export function AddPicture({ onAdded }: { onAdded: (key: string) => void }) {
   };
   const importLatest = useRef(importFiles);
   importLatest.current = importFiles;
+  const droppedLatest = useRef(onDropped);
+  droppedLatest.current = onDropped;
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === "drop") void importLatest.current(payload.paths);
+      if (payload.type !== "drop" || !payload.paths.length) return;
+      droppedLatest.current();
+      void importLatest.current(payload.paths);
     });
     return () => void unlisten.then((stop) => stop());
   }, []);

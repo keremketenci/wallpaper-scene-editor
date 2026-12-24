@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Message, type MessageContent } from "@/components/Message";
 import { backend, pictureUrl, problemText, type StartWith, type Wallpaper } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
+import { LONGEST_NAME } from "@/lib/names";
 import { useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Input } from "@/shadcn/ui/input";
@@ -108,9 +109,12 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
   const { t } = useTranslation();
   const { wallpapers, openWallpaper, refresh } = useProject();
   const [title, setTitle] = useState("");
-  const [choice, setChoice] = useState(STAGE);
+  const [chosen, setChoice] = useState(STAGE);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
+  // Another folder was chosen meanwhile
+  const gone = chosen.startsWith(COPY) && !wallpapers.some((w) => COPY + w.name === chosen);
+  const choice = gone ? STAGE : chosen;
   const start = (value: string | null) => {
     const source = wallpapers.find((w) => COPY + w.name === value);
     if (source) return t("wallpapers.copyOf", { name: source.title });
@@ -158,6 +162,7 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
             <Input
               className="mt-2 font-normal"
               value={title}
+              maxLength={LONGEST_NAME}
               disabled={busy}
               onChange={(e) => setTitle(e.target.value)}
             />

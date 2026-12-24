@@ -18,5 +18,11 @@ export function update(value) {
 	const x = MIDDLE[0] * size, y = MIDDLE[1] * size;
 	value.x = START[0] + part(settings['cigaretteposx' + ID], WAY[0], WAY[1]) + x * Math.cos(angle) - y * Math.sin(angle);
 	value.y = START[1] + part(settings['cigaretteposy' + ID], WAY[2], WAY[3]) + x * Math.sin(angle) + y * Math.cos(angle);
+	// Along with the breathing and swaying character, see characters_motion.js
+	const shift = shared.characterShift;
+	if (shift) {
+		value.x += shift.x;
+		value.y += shift.y;
+	}
 	return value;
 }

@@ -1,9 +1,11 @@
+mod align;
 pub mod commands;
 pub mod cutout;
 pub mod enlarger;
 pub mod items;
 pub mod library;
 pub mod mask;
+pub mod motion;
 pub mod photos;
 mod portable;
 #[cfg(windows)]
@@ -69,6 +71,9 @@ pub fn run() {
             commands::photos,
             commands::photo,
             commands::save_photo,
+            commands::motion,
+            commands::pose_motion,
+            commands::save_motion,
             commands::remove_version,
             commands::show_folder,
         ])

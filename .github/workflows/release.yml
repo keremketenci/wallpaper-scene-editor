@@ -1,7 +1,7 @@
 # Builds Wallpaper Scene Editor for Windows on GitHub's machines and attaches the installer
 # and the portable zip to a draft release. Runs when a version tag such as v1.0.0 is pushed, or by
 # hand from the Actions tab. Also signs the update files and uploads latest.json for the in-app
-# updater: needs the secret TAURI_SIGNING_PRIVATE_KEY (see "In-app updates" in README.md).
+# updater: needs the secret TAURI_SIGNING_PRIVATE_KEY (see "Updates" in README.md).
 # If a job fails, use "Re-run failed jobs": the files go into the same release, also when it is
 # already published.
 name: release

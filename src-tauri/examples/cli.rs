@@ -6,6 +6,9 @@
 //! cargo run --example cli -- refresh <key>...          the pictures changed: update the wallpaper
 //! cargo run --example cli -- cigarette <key> <x> <y> <length> <angle>
 //!                                                      where its cigarette is, in pixels of its picture
+//! cargo run --example cli -- motion <key> <motion.json> <hair.png>
+//!                                                      how it moves, see motion.rs
+//! cargo run --example cli -- same-motion <key>         like another version of the same pose
 //! cargo run --example cli -- add <batch.json> <folder> cut out, write previews to <folder>
 //! cargo run --example cli -- add <batch.json> <folder> install
 
@@ -44,12 +47,14 @@ fn add(p: &Project, e: &Entry, folder: &Path, install: bool) -> Any<()> {
     let bg = cutout::background(&im);
     let limit = e.limit.unwrap_or(bg.default_limit());
     let size = e.size.unwrap_or(cutout::guess_size(&im, &bg));
+    let crop = e.crop.map_or_else(|| cutout::find_crop(&im, &bg, size, limit), Ok)?;
     let enlarged = folder.join(format!("{}.enlarged.png", e.file));
-    if !enlarged.exists() {
+    let large = cutout::large_enough(&im, crop);
+    if !large && !enlarged.exists() {
         cutout::enlarge(&im, &enlarged)?;
     }
-    let crop = e.crop.map_or_else(|| cutout::find_crop(&im, &bg, size, limit), Ok)?;
-    let part = cutout::crop_enlarged(&DynamicImage::from(cutout::open(&enlarged)?).into_rgb8(), crop);
+    let big = if large { cutout::without_alpha(&im) } else { DynamicImage::from(cutout::open(&enlarged)?).into_rgb8() };
+    let part = cutout::crop_enlarged(&big, im.width(), crop);
     let alpha = cutout::cut(&im, &bg, &part, limit, true)?;
     if !install {
         cutout::join(&part.plain, &alpha).save(folder.join(format!("{}.cutout.png", e.file)))?;
@@ -62,7 +67,7 @@ fn add(p: &Project, e: &Entry, folder: &Path, install: bool) -> Any<()> {
     let tip = e.tip.map(|t| [0, 1].map(|i| ((t[i] - crop[i] as f64) * part.factor).round_ties_even() as i64));
     let v = p.add(&NewVersion {
         character: &e.character, pose: &e.pose, version: &e.version, label: &label,
-        source: &source, source_size, enlarged: &enlarged, plain: &part.plain, alpha: &alpha,
+        source: &source, source_size, enlarged: (!large).then_some(enlarged.as_path()), plain: &part.plain, alpha: &alpha,
         crop, tip, items: Vec::new(),
         limit: (bg.kind != Kind::Clear).then_some(limit),
         place: e.place.or(same).unwrap_or_else(|| cutout::auto_place(&alpha, size)),
@@ -98,6 +103,19 @@ fn main() -> Any<()> {
             p.edit(key, None, p.version(key)?.info.tip, vec![item], None)?;
             println!("placed the cigarette of {key}");
         }
+        ["motion", key, motion, hair] => {
+            let motion = serde_json::from_str(&fs::read_to_string(motion)?)?;
+            p.save_motion(key, motion, &fs::read(hair)?)?;
+            println!("{key} moves");
+        }
+        ["same-motion", key] => {
+            let v = p.version(key)?;
+            let (motion, hair) = p.pose_motion(&v)?.ok_or("no other version of this pose moves")?;
+            let mut png = std::io::Cursor::new(Vec::new());
+            hair.write_to(&mut png, image::ImageFormat::Png)?;
+            p.save_motion(key, motion, png.get_ref())?;
+            println!("{key} moves");
+        }
         ["add", batch, folder, rest @ ..] => {
             fs::create_dir_all(folder)?;
             let entries: Vec<Entry> = serde_json::from_str(&fs::read_to_string(batch)?)?;
@@ -105,7 +123,7 @@ fn main() -> Any<()> {
                 add(&p, e, Path::new(folder), rest == ["install"])?;
             }
         }
-        _ => return Err("usage: new <title> | refresh <key>... | cigarette <key> <x> <y> <length> <angle> | add <batch.json> <folder> [install]".into()),
+        _ => return Err("usage: new <title> | refresh <key>... | cigarette <key> <x> <y> <length> <angle> | motion <key> <motion.json> <hair.png> | same-motion <key> | add <batch.json> <folder> [install]".into()),
     }
     Ok(())
 }

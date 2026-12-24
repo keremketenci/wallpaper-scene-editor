@@ -17,6 +17,7 @@ use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::enlarger;
 use crate::items::{self, Item as Added};
 use crate::library;
+use crate::motion::Motion;
 use crate::photos::Shot;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
@@ -44,6 +45,8 @@ struct Work {
     enlarged: Option<RgbImage>,
     /// How it was enlarged.
     how: Enlarged,
+    /// It was not: the picture is large enough.
+    large: bool,
     part: Option<Cropped>,
     cutout: Option<GrayImage>,
     limit: Option<u8>,
@@ -274,14 +277,25 @@ pub fn import_picture(path: PathBuf, session: State<Session>) -> Result<String> 
     if !project::is_picture(&path) {
         return Err(Problem::new("notAPicture", text));
     }
-    let to = inbox.join(name);
-    if to != path {
-        if to.exists() {
-            return Err(Problem::new("nameTaken", text));
-        }
-        fs::copy(&path, &to).at(&path)?;
+    if inbox.join(name) == path {
+        return Ok(text);
     }
-    Ok(text)
+    fs::create_dir_all(&inbox).at(&inbox)?;
+    let data = fs::read(&path).at(&path)?;
+    let to = free_name(&inbox, &text, &data);
+    if !to.exists() {
+        fs::write(&to, data).at(&to)?;
+    }
+    Ok(to.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
+/// Pictures from the AI often have the same name: another one becomes "name (2).png". A picture that
+/// is there already keeps its name.
+fn free_name(folder: &Path, name: &str, data: &[u8]) -> PathBuf {
+    let (start, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let names = std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{start} ({n}).{ext}")));
+    let free = |path: &PathBuf| !path.exists() || fs::read(path).is_ok_and(|old| old == data);
+    names.map(|name| folder.join(name)).find(free).expect("the names never end")
 }
 
 #[derive(Serialize)]
@@ -325,6 +339,7 @@ pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
         folder: tempfile::tempdir()?,
         enlarged: None,
         how: Enlarged::Missing,
+        large: false,
         part: None,
         cutout: None,
         limit: None,
@@ -353,13 +368,17 @@ pub fn cut(size: Size, limit: u8, shadow: bool, sharpen: bool, session: State<Se
     if w.background.kind == Kind::Busy {
         return Err(Problem::new("busyBackground", ""));
     }
-    let sharpen = sharpen || w.background.kind != Kind::Clear;
+    let crop = cutout::find_crop(&w.source, &w.background, size, limit)?;
+    let large = cutout::large_enough(&w.source, crop);
+    let sharpen = !large && (sharpen || w.background.kind != Kind::Clear);
     // Chosen differently, or Real-ESRGAN was downloaded meanwhile
-    if sharpen == (w.how == Enlarged::Plain) || w.how == Enlarged::Missing && enlarger::ready() {
+    if large != w.large || sharpen == (w.how == Enlarged::Plain) || w.how == Enlarged::Missing && enlarger::ready() {
         w.enlarged = None;
     }
-    let crop = cutout::find_crop(&w.source, &w.background, size, limit)?;
-    if w.enlarged.is_none() {
+    if w.enlarged.is_none() && large {
+        (w.how, w.part) = (Enlarged::Plain, None);
+        w.enlarged = Some(cutout::without_alpha(&w.source));
+    } else if w.enlarged.is_none() {
         let path = w.folder.path().join("enlarged.png");
         w.how = if !sharpen {
             Enlarged::Plain
@@ -376,9 +395,10 @@ pub fn cut(size: Size, limit: u8, shadow: bool, sharpen: bool, session: State<Se
         w.part = None;
         w.enlarged = Some(DynamicImage::from(cutout::open(&path)?).into_rgb8());
     }
+    w.large = large;
     let enlarged = w.enlarged.as_ref().ok_or_else(no_picture)?;
     if w.part.as_ref().is_none_or(|p| p.crop != crop) {
-        w.part = Some(cutout::crop_enlarged(enlarged, crop));
+        w.part = Some(cutout::crop_enlarged(enlarged, w.source.width(), crop));
     }
     let part = w.part.as_ref().ok_or_else(no_picture)?;
     let alpha = cutout::cut(&w.source, &w.background, part, limit, shadow)?;
@@ -438,7 +458,7 @@ pub fn add_version(
         label: &project::auto_label(&names.character, &names.pose, &names.version),
         source: &w.path,
         source_size: [w.source.width(), w.source.height()],
-        enlarged: &w.folder.path().join("enlarged.png"),
+        enlarged: (!w.large).then(|| w.folder.path().join("enlarged.png")).as_deref(),
         plain: &part.plain,
         alpha: &alpha,
         crop: part.crop,
@@ -449,8 +469,8 @@ pub fn add_version(
     })?;
     let source = w.path.clone();
     *work = None;
-    // Its copy is in the version's folder now
-    fs::remove_file(&source).at(&source)?;
+    // Its copy is in the version's folder now. If it cannot be deleted, it only stays in the inbox
+    let _ = fs::remove_file(&source);
     Ok(v.key)
 }
 
@@ -516,14 +536,16 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
     let plain = if cropped.exists() {
         rgb(&cropped)?
     } else {
-        if !enlarged.exists() {
+        let large = !enlarged.exists() && cutout::large_enough(&source, crop);
+        if !enlarged.exists() && !large {
             let folder = tempfile::tempdir()?;
             let path = folder.path().join("enlarged.png");
             cutout::enlarge(&source, &path)?;
             fs::copy(&path, &enlarged).at(&enlarged)?;
         }
         // The first pictures were cut to slightly different sizes than new ones
-        let plain = cutout::part_of(&rgb(&enlarged)?, crop, (width, height));
+        let big = if large { cutout::without_alpha(&source) } else { rgb(&enlarged)? };
+        let plain = cutout::part_of(&big, source.width(), crop, (width, height));
         plain.save(&cropped)?;
         plain
     };
@@ -620,6 +642,26 @@ pub fn save_photo(shot: Shot, width: u32, replace: Option<String>, session: Stat
     session.project()?.save_photo(&shot, width, replace.as_deref())
 }
 
+/// How a version moves, `None` if that was never set up. The painted hair is the picture `hair/<key>`.
+#[tauri::command(async)]
+pub fn motion(key: String, session: State<Session>) -> Result<Option<Motion>> {
+    session.project()?.version(&key)?.motion()
+}
+
+/// The same for a version that was never set up, from another one of its pose. The hair is the picture
+/// `pose-hair/<key>`.
+#[tauri::command(async)]
+pub fn pose_motion(key: String, session: State<Session>) -> Result<Option<Motion>> {
+    let p = session.project()?;
+    Ok(p.pose_motion(&p.version(&key)?)?.map(|(motion, _)| motion))
+}
+
+/// `hair` is a PNG, white where hair was painted.
+#[tauri::command(async)]
+pub fn save_motion(key: String, motion: Motion, hair: Vec<u8>, session: State<Session>) -> Result<()> {
+    session.project()?.save_motion(&key, motion, &hair)
+}
+
 #[tauri::command(async)]
 pub fn remove_version(key: String, session: State<Session>) -> Result<()> {
     session.project()?.remove(&key)
@@ -663,6 +705,14 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
     if let Some(key) = path.strip_prefix("version/") {
         return file(&session.project()?.version(key)?.picture());
     }
+    if let Some(key) = path.strip_prefix("hair/") {
+        return made(session.project()?.version(key)?.hair()?.into());
+    }
+    if let Some(key) = path.strip_prefix("pose-hair/") {
+        let p = session.project()?;
+        let hair = p.pose_motion(&p.version(key)?)?.map(|(_, hair)| hair);
+        return made(hair.unwrap_or_else(|| image::GrayImage::new(1, 1)).into());
+    }
     if let Some(key) = path.strip_prefix("small/") {
         let v = session.project()?.version(key)?;
         return made(DynamicImage::from(v.complete()?).thumbnail(96, 96));
@@ -697,11 +747,31 @@ pub fn pictures<R: Runtime>(context: UriSchemeContext<'_, R>, request: Request<V
     std::thread::spawn(move || {
         let path = request.uri().path().trim_start_matches('/');
         let answer = match picture(path, &app.state::<Session>()) {
-            Ok((kind, data)) => Response::builder().header(header::CONTENT_TYPE, kind).body(data),
+            // The Motion page also reads the pixels, and the window has another address than the pictures
+            Ok((kind, data)) => Response::builder()
+                .header(header::CONTENT_TYPE, kind)
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .body(data),
             Err(problem) => Response::builder().status(404).body(problem.to_string().into_bytes()),
         };
         if let Ok(answer) = answer {
             responder.respond(answer);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_with_the_same_name_stay_apart() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = |data: &[u8]| free_name(folder.path(), "image.png", data).file_name().unwrap().to_owned();
+        assert_eq!(name(b"one"), "image.png");
+        fs::write(folder.path().join("image.png"), "one").unwrap();
+        assert_eq!((name(b"one"), name(b"two")), ("image.png".into(), "image (2).png".into()));
+        fs::write(folder.path().join("image (2).png"), "two").unwrap();
+        assert_eq!((name(b"two"), name(b"three")), ("image (2).png".into(), "image (3).png".into()));
+    }
 }

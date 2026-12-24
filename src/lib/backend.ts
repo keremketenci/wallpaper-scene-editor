@@ -1,7 +1,7 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "i18next";
 
-// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, photos.rs and project.rs
+// Mirrors the types in src-tauri/src/commands.rs, cutout.rs, motion.rs, photos.rs and project.rs
 
 export type Size = "full" | "legs" | "fill";
 export type Background = "clear" | "green" | "flat" | "busy";
@@ -134,6 +134,38 @@ export interface SavedPhoto {
   modified: number;
 }
 
+/** An eye of a character that blinks, in pixels of its finished picture. */
+export interface Eye {
+  corners: [Point, Point];
+  top: Point;
+  bottom: Point;
+}
+
+/** 1 is normal, 0 is off. */
+export interface MotionPart {
+  strength: number;
+  speed: number;
+}
+
+/** How a character moves, see motion.rs. */
+export interface Motion {
+  /** Off: it stands still, but everything is kept for later. */
+  on: boolean;
+  feet: Point;
+  waist: Point;
+  chest: Point;
+  /** Half of the rib cage. */
+  width: number;
+  neck: Point;
+  sway: MotionPart;
+  breathing: MotionPart;
+  /** `length`: from `top` to the tips. `waves` run through the hair. */
+  hair: (MotionPart & { top: Point; length: number; waves: number }) | null;
+  eyes: Eye[];
+  /** `pause`: how long the eyes stay open. `lash`: thickness of the lashes, compared to the open eye. */
+  blink: { speed: number; pause: number; lash: number };
+}
+
 /** Real-ESRGAN, which enlarges the pictures. */
 export interface EnlargerInfo {
   ready: boolean;
@@ -169,6 +201,13 @@ export const backend = {
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
     invoke<void>("save_edit", { key, strokes, tip, items }),
+  /** null if it was never set up. */
+  motion: (key: string) => invoke<Motion | null>("motion", { key }),
+  /** From another version of the same pose, null if there is none that moves. */
+  poseMotion: (key: string) => invoke<Motion | null>("pose_motion", { key }),
+  /** `hair` is a PNG, white where hair was painted. */
+  saveMotion: (key: string, motion: Motion, hair: number[]) =>
+    invoke<void>("save_motion", { key, motion, hair }),
   photos: () => invoke<SavedPhoto[]>("photos"),
   photo: (name: string) => invoke<Shot & { width: number }>("photo", { name }),
   /** `replace` is the name of the photo that is changed. Returns the path of the photo. */
@@ -180,14 +219,16 @@ export const backend = {
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
- * small/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
+ * small/<key>, hair/<key>, pose-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);
 }
 
-export async function loadImage(url: string): Promise<HTMLImageElement> {
+/** `pixels`: they will be read, not only shown. */
+export async function loadImage(url: string, pixels = false): Promise<HTMLImageElement> {
   const image = new Image();
+  if (pixels) image.crossOrigin = "anonymous";
   image.src = url;
   await image.decode();
   return image;

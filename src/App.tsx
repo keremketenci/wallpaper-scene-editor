@@ -6,6 +6,7 @@ import { AppUpdateBanner, AppUpdateProvider } from "@/components/AppUpdate";
 import { Characters } from "@/components/Characters";
 import { ConfirmProvider } from "@/components/Confirm";
 import { EnlargerProvider, useEnlarger, Welcome } from "@/components/Enlarger";
+import { Motion } from "@/components/Motion";
 import { Photo } from "@/components/Photo";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { Wallpapers } from "@/components/Wallpapers";
@@ -73,9 +74,10 @@ function Editor() {
   const { overview, error, closeWallpaper } = useProject();
   const [selected, setSelected] = useState<string | null>(null);
   const [saves, setSaves] = useState(0);
+  const [tab, setTab] = useState("add");
 
   return (
-    <Tabs defaultValue="add" className="h-dvh gap-0 select-none">
+    <Tabs value={tab} onValueChange={(next) => setTab(String(next))} className="h-dvh gap-0 select-none">
       <Header>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button variant="ghost" onClick={() => void closeWallpaper()}>
@@ -86,6 +88,7 @@ function Editor() {
         <TabsList>
           <TabsTrigger value="add">{t("tabs.add")}</TabsTrigger>
           <TabsTrigger value="characters">{t("tabs.characters")}</TabsTrigger>
+          <TabsTrigger value="motion">{t("tabs.motion")}</TabsTrigger>
           <TabsTrigger value="photo">{t("tabs.photo")}</TabsTrigger>
         </TabsList>
       </Header>
@@ -95,7 +98,7 @@ function Editor() {
       <main className="min-h-0 flex-1">
         {/* All stay alive, so switching tabs does not lose unfinished work */}
         <TabsContent value="add" keepMounted className="h-full data-hidden:hidden">
-          <AddPicture onAdded={setSelected} />
+          <AddPicture onAdded={setSelected} onDropped={() => setTab("add")} />
         </TabsContent>
         <TabsContent value="characters" keepMounted className="h-full data-hidden:hidden">
           <Characters
@@ -104,6 +107,9 @@ function Editor() {
             saves={saves}
             onSaved={() => setSaves((n) => n + 1)}
           />
+        </TabsContent>
+        <TabsContent value="motion" keepMounted className="h-full data-hidden:hidden">
+          <Motion saves={saves} active={tab === "motion"} />
         </TabsContent>
         <TabsContent value="photo" keepMounted className="h-full data-hidden:hidden">
           <Photo saves={saves} />

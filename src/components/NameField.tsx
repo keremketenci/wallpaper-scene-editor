@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { ChevronDownIcon } from "lucide-react";
+import { LONGEST_NAME } from "@/lib/names";
 import { Input } from "@/shadcn/ui/input";
 import { Switch } from "@/shadcn/ui/switch";
 
@@ -24,7 +25,7 @@ export function NameField({ label, value, known, more, onChange }: NameFieldProp
       <label className="grid grid-cols-[5.5rem_1fr] items-center gap-2 text-sm">
         {label}
         <span className="relative">
-          <Autocomplete.Input render={<Input className="pr-8" />} />
+          <Autocomplete.Input render={<Input className="pr-8" maxLength={LONGEST_NAME} />} />
           <Autocomplete.Trigger
             aria-label={label}
             className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-muted-foreground"
