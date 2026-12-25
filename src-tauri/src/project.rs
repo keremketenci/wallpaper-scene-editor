@@ -14,6 +14,7 @@ use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::change;
 use crate::cutout;
 use crate::items::{self, Item};
 use crate::motion::{self, Alignment};
@@ -22,6 +23,8 @@ use crate::removed::PLACE;
 use crate::templates::{self, Start};
 
 const PROP: &str = "character";
+/// Value of the last entry in the "Character" list, which hides all of them. The scripts know it too.
+const NOBODY: &str = "none";
 /// Switch of a cigarette that is a layer of its own, followed by the number of the version.
 const OWN: &str = "cigaretteshow";
 const SMOKE_ID: u64 = 140;
@@ -814,6 +817,35 @@ impl Wallpaper {
         }
         prop["options"] = options.into();
     }
+
+    /// Adds "No character" at the end of the list, and hides the settings that would do nothing then.
+    fn nobody(&mut self) {
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        let Some(options) = properties[PROP]["options"].as_array_mut().filter(|o| !o.is_empty()) else { return };
+        if !options.iter().any(|o| o["value"] == NOBODY) {
+            options.push(json!({ "label": "No character", "value": NOBODY }));
+        }
+        let ours = |name: &str| {
+            let others = ["cigarette", "cigarettesmoke", "mousereaction", "mousereactionstrength", "mousereactionspeed"];
+            others.contains(&name) || motion::is_setting(name) || change::is_setting(name)
+        };
+        let someone = format!("{PROP}.value != '{NOBODY}'");
+        for (_, setting) in properties.iter_mut().filter(|(name, _)| ours(name)) {
+            let condition = match setting["condition"].as_str() {
+                Some(old) if old.contains(&someone) => continue,
+                Some(old) if either(old) => format!("{someone} && ({old})"),
+                Some(old) if !old.is_empty() => format!("{someone} && {old}"),
+                _ => someone.clone(),
+            };
+            setting["condition"] = condition.into();
+        }
+    }
+}
+
+/// Whether a condition has an "or" outside of its brackets.
+fn either(condition: &str) -> bool {
+    let outside = |before: &str| before.matches('(').count() == before.matches(')').count();
+    condition.match_indices("||").any(|(at, _)| outside(&condition[..at]))
 }
 
 fn small(v: &Version, place: Place) -> Result<RgbaImage> {
@@ -929,6 +961,7 @@ impl Project {
             self.put_motion_effect()?;
         }
         w.changes(&versions);
+        w.nobody();
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
         fs::create_dir_all(&folder).at(&folder)?;
@@ -1439,7 +1472,10 @@ mod tests {
         let shown = |w: &Wallpaper, layer: usize| w.objects()[layer]["visible"]["script"].as_str().unwrap().to_owned();
         assert!(shown(&w, 2).contains("SETTING = 'cigaretteshow1'") && shown(&w, 4).contains("SETTING = 'cigaretteshow2'"));
         assert!(setting(&w, "cigaretteshow1")["value"] == false && setting(&w, "cigaretteshow2")["value"] == false);
-        assert_eq!(setting(&w, "cigarette")["condition"], "character.value != '1' && character.value != '2'");
+        assert_eq!(
+            setting(&w, "cigarette")["condition"],
+            "character.value != 'none' && character.value != '1' && character.value != '2'",
+        );
         assert_eq!(setting(&w, "cigaretteposx1")["condition"], "character.value == '1' && cigaretteshow1.value");
         assert_eq!(setting(&w, "cigaretteposx2")["condition"], "character.value == '2' && cigaretteshow2.value");
 
@@ -1480,10 +1516,10 @@ mod tests {
         let w = p.load().unwrap();
         assert_eq!(layers(&w).len(), 4);
         assert!(setting(&w, "cigaretteshow1").is_null() && shown(&w, 3).contains("SETTING = 'cigaretteshow2'"));
-        assert_eq!(setting(&w, "cigarette")["condition"], "character.value != '2'");
+        assert_eq!(setting(&w, "cigarette")["condition"], "character.value != 'none' && character.value != '2'");
         assert_eq!(
             setting(&w, "cigarettesmoke")["condition"],
-            "(character.value == '2' && cigaretteshow2.value) || (character.value != '2' && cigarette.value)",
+            "character.value != 'none' && ((character.value == '2' && cigaretteshow2.value) || (character.value != '2' && cigarette.value))",
         );
         p.remove(&alice.key).unwrap();
         let mut w = p.load().unwrap();

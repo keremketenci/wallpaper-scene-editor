@@ -18,7 +18,9 @@ export interface Place {
 
 /** One selectable picture. */
 export interface Version {
+  /** The names of its folders. Changes with the name of the version, `id` does not. */
   key: string;
+  id: number;
   label: string;
   character: string;
   pose: string;
@@ -247,8 +249,9 @@ export const backend = {
   addVersion: (names: Names, tip: Point | null, items: Item[], strokes: Stroke[], place: Place) =>
     invoke<string>("add_version", { names, tip, items, strokes, place }),
   versionDetails: (key: string) => invoke<Details>("version_details", { key }),
-  changeVersion: (key: string, label: string | null, place: Place | null) =>
-    invoke<void>("change_version", { key, label, place }),
+  /** null stays as it is. Returns the key, which follows the name of the version. */
+  changeVersion: (key: string, version: string | null, label: string | null, place: Place | null) =>
+    invoke<string>("change_version", { key, version, label, place }),
   editVersion: (key: string) => invoke<Editing>("edit_version", { key }),
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>

@@ -270,8 +270,14 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   useEffect(() => {
     if (!active || shown.current === revision) return;
     shown.current = revision;
-    const item = versions.find((v) => v.key === wanted.current) ?? versions[0];
-    if (changed && selected && item?.key === selected.item.key) return;
+    // It may have another name since then, or its old name may belong to another one
+    const mine = selected?.item.key === wanted.current ? selected.item : null;
+    const item = versions.find((v) => (mine ? v.id === mine.id : v.key === wanted.current)) ?? versions[0];
+    if (changed && selected && item?.id === selected.item.id) {
+      wanted.current = latest.current.key = item.key;
+      setSelected({ ...selected, item });
+      return;
+    }
     if (item) void show(item, saving.current);
     else {
       opened(false);

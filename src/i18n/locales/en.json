@@ -167,6 +167,7 @@
     "failed": "Real-ESRGAN does not work on this PC, probably because of the graphics card. The picture was enlarged without it and is a bit softer.",
     "sizeHint": "Recognized from the picture. It only decides where the character starts on the screen, not how it is cut out. You can still move and resize it.",
     "otherPoses": "Show poses of other characters",
+    "otherVersions": "Show versions of other characters",
     "items": "Items (optional)",
     "continue": "Continue",
     "enlarging": "Enlarging, about 15 seconds…",
@@ -177,6 +178,8 @@
     "checkClear": "The picture was already transparent, nothing was cut out. Move the character to its place and add it."
   },
   "characters": {
+    "version": "Name of the version",
+    "versionHint": "The name in the list on the left. Give this one another name, for example \"White bikini\", and \"Original\" is free for a new picture of the same pose. The settings in Wallpaper Engine stay.",
     "name": "Name in Wallpaper Engine",
     "position": "Position and size",
     "cigarette": "Cigarette setting",

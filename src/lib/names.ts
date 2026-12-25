@@ -36,6 +36,23 @@ export function knownSpelling(names: Names, versions: Version[]): Names {
   };
 }
 
+/** The first spelling of each name. */
+const once = (names: string[]) => names.filter((name, i) => names.findIndex((n) => slug(n) === slug(name)) === i);
+
+/** Names of versions to choose from: those of this character, and those of all others. Without what this pose has. */
+export function versionNames({ character, pose }: Omit<Names, "version">, versions: Version[]): { known: string[]; others: string[] } {
+  const [own, foreign] = [true, false].map((own) =>
+    versions.filter((v) => (slug(v.character) === slug(character)) === own).map((v) => v.version),
+  );
+  const taken = versions.filter((v) => slug(v.character) === slug(character) && slug(v.pose) === slug(pose));
+  const free = (name: string) => !taken.some((v) => slug(v.version) === slug(name));
+  const known = once(["Original", ...own]);
+  return {
+    known: known.filter(free),
+    others: once([...known, ...foreign]).slice(known.length).filter(free),
+  };
+}
+
 /** Name in Wallpaper Engine's list, like `auto_label` in project.rs. */
 export function autoLabel({ character, pose, version }: Names): string {
   const extra = slug(version) === "original" ? "" : `, ${version[0].toLowerCase()}${version.slice(1)}`;

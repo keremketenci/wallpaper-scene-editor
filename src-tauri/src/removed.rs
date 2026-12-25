@@ -70,6 +70,18 @@ impl Project {
         Ok(found)
     }
 
+    /// After a version got another name: its earlier pictures still belong to it.
+    pub(crate) fn rename_edits(&self, old: &Version, key: &str) {
+        for (name, folder) in subfolders(&self.removed_folder()).unwrap_or_default() {
+            let Some((v, true, _)) = kept(&name, folder) else { continue };
+            let Some(end) = name.strip_prefix(&v.key.replace('/', "_")).filter(|_| same(&v, old)) else { continue };
+            let new = Version { key: key.to_owned(), ..v.clone() };
+            if fs::rename(v.picture(), new.picture()).is_ok() {
+                let _ = fs::rename(&v.folder, v.folder.with_file_name(format!("{}{end}", key.replace('/', "_"))));
+            }
+        }
+    }
+
     /// One of them, by the name of its folder.
     pub fn removed_version(&self, name: &str) -> Result<Version> {
         self.find(name).map(|(v, _)| v)

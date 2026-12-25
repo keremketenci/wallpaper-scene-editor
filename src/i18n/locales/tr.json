@@ -167,6 +167,7 @@
     "failed": "Real-ESRGAN bu bilgisayarda çalışmadı, nedeni büyük ihtimalle ekran kartı. Görsel onsuz büyütüldü ve biraz daha yumuşak.",
     "sizeHint": "Resimden otomatik anlaşılır. Yalnızca karakterin ekranda nereden başlayacağını belirler, kesim kalitesini etkilemez. Yerini ve boyutunu sonra değiştirebilirsin.",
     "otherPoses": "Diğer karakterlerin pozlarını göster",
+    "otherVersions": "Diğer karakterlerin versiyonlarını göster",
     "items": "Öğeler (isteğe bağlı)",
     "continue": "Devam",
     "enlarging": "Büyütülüyor, yaklaşık 15 saniye…",
@@ -177,6 +178,8 @@
     "checkClear": "Görsel zaten saydamdı, hiçbir şey kesilmedi. Karakteri yerine taşı ve ekle."
   },
   "characters": {
+    "version": "Versiyonun adı",
+    "versionHint": "Soldaki listede görünen ad. Buna örneğin \"White bikini\" adını verirsen \"Original\" aynı pozun yeni bir görseli için boşa çıkar. Wallpaper Engine'deki ayarları aynı kalır.",
     "name": "Wallpaper Engine'deki adı",
     "position": "Konum ve boyut",
     "cigarette": "\"Cigarette\" ayarı",

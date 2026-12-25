@@ -16,6 +16,11 @@ const TIMES: [(&str, &str); 7] = [
     ("Every 3 hours", "180"), ("Every day", "1440"), ("At every start", "start"),
 ];
 
+/// Every setting of the category, not the category itself.
+pub(crate) fn is_setting(name: &str) -> bool {
+    [CHANGE, RANDOM].contains(&name) || number_after(CHANGE, name).is_some()
+}
+
 /// Added to the condition of a setting that also matters for a character shown by itself.
 pub(crate) fn or_changing(condition: &str) -> String {
     format!("({condition} || {CHANGE}.value != 'off')")
@@ -40,7 +45,7 @@ impl Wallpaper {
         }
 
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
-        let ours = |name: &str| [GROUP, CHANGE, RANDOM].contains(&name) || number_after(CHANGE, name).is_some();
+        let ours = |name: &str| name == GROUP || is_setting(name);
         let mut old = Map::new();
         for name in properties.keys().filter(|name| ours(name)).cloned().collect::<Vec<_>>() {
             old.extend(properties.shift_remove(&name).map(|p| (name, p)));
@@ -139,6 +144,27 @@ mod tests {
         let settings = &w.project["general"]["properties"];
         assert_eq!((sorted(&w), &settings[CHANGE]["value"], &settings["characterchange1"]["value"]), (all, &json!("60"), &json!(false)));
         assert_eq!(settings["characterchange2"]["text"], "Robert");
+
+        // "No character" is the last one in the list, once, and no character of its own
+        let values = |w: &Wallpaper| -> Vec<Value> {
+            let options = w.project["general"]["properties"]["character"]["options"].as_array().unwrap();
+            options.iter().map(|o| o["value"].clone()).collect()
+        };
+        let mut w = p.load().unwrap();
+        assert_eq!(values(&w), ["1", "2", "none"]);
+        assert_eq!(w.project["general"]["properties"]["character"]["value"], "1");
+        assert_eq!(w.project["general"]["properties"][RANDOM]["condition"], "character.value != 'none' && characterchange.value != 'off'");
+        assert_eq!(w.project["general"]["properties"]["mousereaction"]["condition"], "character.value != 'none'");
+        // It can be what is shown at first
+        w.project["general"]["properties"]["character"]["value"] = "none".into();
+        p.save(&mut w).unwrap();
+        let carol = add("Carol");
+        let w = p.load().unwrap();
+        assert_eq!(values(&w), ["1", "2", "3", "none"]);
+        assert_eq!(w.project["general"]["properties"]["character"]["value"], "none");
+        assert_eq!(w.project["general"]["properties"]["mousereaction"]["condition"], "character.value != 'none'");
+        p.remove(&carol.key).unwrap();
+        assert_eq!(values(&p.load().unwrap()), ["1", "2", "none"]);
 
         p.remove(&bob.key).unwrap();
         let mut w = p.load().unwrap();

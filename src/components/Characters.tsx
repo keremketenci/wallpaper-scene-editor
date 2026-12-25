@@ -8,6 +8,7 @@ import { Info } from "@/components/Info";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { BackgroundTools, BrushTools, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
+import { NameField } from "@/components/NameField";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
 import { useItems } from "@/lib/items";
+import { autoLabel, slug, versionNames } from "@/lib/names";
 import { Retouched } from "@/lib/retouch";
 import { CHECK_COLOR } from "@/lib/screen";
 import { useBusy, useProject } from "@/project/ProjectContext";
@@ -63,6 +65,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const confirm = useConfirm();
   const { overview, revision, reload, guard } = useProject();
   const [selected, setSelected] = useState<Selected | null>(null);
+  const [version, setVersion] = useState("");
   const [label, setLabel] = useState("");
   const [place, setPlace] = useState<Place | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -84,10 +87,17 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const old = selected?.details?.place;
   const moved = place !== null && !!old && (place.x !== old.x || place.y !== old.y || place.scale !== old.scale);
   const renamed = selected !== null && label.trim() !== selected.item.label;
+  const versionRenamed = selected !== null && version.trim() !== selected.item.version;
+  /** Another version of this pose has this name. */
+  const taken =
+    versionRenamed &&
+    versions.some(
+      (v) => v.id !== selected.item.id && v.key === `${selected.item.key.replace(/[^/]*$/, "")}${slug(version)}`,
+    );
   const itemsChanged =
     edit !== null && JSON.stringify([items.tip, items.items]) !== JSON.stringify([edit.cut.tip, edit.cut.items]);
   const edited = edit !== null && (edit.recut || brush.strokes.length > 0 || itemsChanged);
-  const changed = moved || renamed || edited;
+  const changed = moved || renamed || versionRenamed || edited;
   guard.current.editing = changed;
 
   const fail = useCallback(
@@ -120,6 +130,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
         }
         if (wanted.current !== item.key) return; // another one was clicked meanwhile
         setSelected({ item, details, image });
+        setVersion(item.version);
         setLabel(item.label);
         setPlace(details?.place ?? null);
       } catch (e) {
@@ -221,12 +232,29 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
         await backend.saveEdit(key, brush.strokes, items.tip, items.items);
         onSaved();
       }
-      if (moved || renamed) await backend.changeVersion(key, renamed ? label.trim() : null, moved ? place : null);
+      const now =
+        moved || renamed || versionRenamed
+          ? await backend.changeVersion(
+              key,
+              versionRenamed ? version.trim() : null,
+              renamed ? label.trim() : null,
+              moved ? place : null,
+            )
+          : key;
+      if (now !== key) onSaved();
       stopEditing();
-      const next = (await reload())?.versions.find((v) => v.key === key);
+      const next = (await reload())?.versions.find((v) => v.key === now);
+      onSelect(now);
       if (next) await show(next);
       setMessage({ kind: "done", text: t("characters.saved") });
     });
+
+  /** The name in Wallpaper Engine follows as long as nobody typed another one. */
+  const nameVersion = (next: string) => {
+    const automatic = (name: string) => selected && autoLabel({ ...selected.item, version: name.trim() || "Original" });
+    if (label.trim() === automatic(version)) setLabel(automatic(next) ?? label);
+    setVersion(next);
+  };
 
   const remove = async () => {
     if (!selected) return;
@@ -268,6 +296,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     });
 
   const details = selected?.details;
+  const names = selected && versionNames(selected.item, versions);
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const before = useOriginal(edit?.retouched);
   const image = edit?.retouched.canvas ?? selected?.image ?? null;
@@ -337,6 +366,23 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       <aside className="flex w-80 shrink-0 flex-col gap-5 overflow-y-auto border-l p-4">
         {selected && (
           <>
+            <section className="space-y-2">
+              <h2 className="flex items-center gap-1 text-sm font-medium">
+                {t("characters.version")}
+                <Info text={t("characters.versionHint")} />
+              </h2>
+              <NameField
+                label={t("add.version")}
+                value={version}
+                known={names?.known ?? []}
+                more={{ label: t("add.otherVersions"), names: names?.others ?? [], on: true }}
+                disabled={busy}
+                onChange={nameVersion}
+              />
+              {taken && (
+                <p className="text-xs text-destructive">{t("problems.versionExists", { detail: version.trim() })}</p>
+              )}
+            </section>
             <label className="space-y-2 text-sm font-medium">
               {t("characters.name")}
               <Input className="mt-2 font-normal" value={label} disabled={busy} onChange={(e) => setLabel(e.target.value)} />
@@ -406,7 +452,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 </p>
               </section>
             )}
-            <Button size="lg" disabled={busy || !changed || !label.trim()} onClick={() => void save()}>
+            <Button size="lg" disabled={busy || !changed || !label.trim() || !slug(version) || taken} onClick={() => void save()}>
               {t("characters.save")}
             </Button>
           </>

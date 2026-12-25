@@ -23,7 +23,7 @@ import {
   type Place,
   type Size,
 } from "@/lib/backend";
-import { autoLabel, knownSpelling, slug } from "@/lib/names";
+import { autoLabel, knownSpelling, slug, versionNames } from "@/lib/names";
 import { useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { cssColor } from "@/lib/color";
@@ -259,6 +259,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const poses = unique(similar.map((v) => v.pose));
   const known = new Set(poses.map(slug));
   const otherPoses = unique(versions.map((v) => v.pose)).filter((pose) => !known.has(slug(pose)));
+  const versionsKnown = versionNames(names, versions);
 
   return (
     <div ref={page} className="flex h-full">
@@ -377,7 +378,8 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               <NameField
                 label={t("add.version")}
                 value={names.version}
-                known={["Original"]}
+                known={versionsKnown.known}
+                more={{ label: t("add.otherVersions"), names: versionsKnown.others, on: true }}
                 onChange={(version) => setNames((n) => ({ ...n, version }))}
               />
             </div>

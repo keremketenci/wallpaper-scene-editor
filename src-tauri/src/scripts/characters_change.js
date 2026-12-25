@@ -73,7 +73,8 @@ function show(id) {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const on = settings.characterchange !== undefined && settings.characterchange !== 'off';
+	// "No character" hides them all, whatever the category says
+	const on = settings.character !== 'none' && settings.characterchange !== undefined && settings.characterchange !== 'off';
 	if (!on && shown === null) return value;
 	const id = on ? wanted(settings) : String(settings.character);
 	const before = light;

@@ -29,8 +29,8 @@ export function update(value) {
 		value.x += shift.x;
 		value.y += shift.y;
 	}
-	// no cigarette, no smoke: move it far below the screen. Also while the character fades out and in
-	const on = p && p[8] ? settings['cigaretteshow' + id] : settings.cigarette !== false;
+	// No character or no cigarette, no smoke: move it far below the screen. Also while the character fades out and in
+	const on = id !== 'none' && (p && p[8] ? settings['cigaretteshow' + id] : settings.cigarette !== false);
 	if (!on || shared.characterFading) value.y = -5000;
 	// The smoke is one long ribbon: after a jump it would reach across the screen, so start again
 	// The layer above moves with the character

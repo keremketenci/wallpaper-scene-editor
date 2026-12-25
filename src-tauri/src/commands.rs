@@ -254,6 +254,8 @@ pub async fn install_finder(progress: Channel<f64>) -> Result<()> {
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     key: String,
+    /// Stays the same when the version gets another name.
+    id: u64,
     label: String,
     character: String,
     pose: String,
@@ -280,6 +282,7 @@ pub struct Overview {
 pub fn overview(session: State<Session>) -> Result<Overview> {
     let p = session.project()?;
     let versions = p.versions()?.into_iter().map(|v| Item {
+        id: v.info.id,
         motion: v.was_set_up(),
         key: v.key,
         label: v.info.label,
@@ -536,9 +539,21 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
     })
 }
 
+/// Another name, name in Wallpaper Engine or position. Returns the key, which follows the name.
 #[tauri::command(async)]
-pub fn change_version(key: String, label: Option<String>, place: Option<Place>, session: State<Session>) -> Result<()> {
-    session.project()?.change(&key, label.as_deref(), place)
+pub fn change_version(
+    key: String, version: Option<String>, label: Option<String>, place: Option<Place>, session: State<Session>,
+) -> Result<String> {
+    let p = session.project()?;
+    let Some(version) = version else {
+        p.change(&key, label.as_deref(), place)?;
+        return Ok(key);
+    };
+    if place.is_some() {
+        p.change(&key, None, place)?;
+    }
+    *lock(&session.edit) = None;
+    p.rename(&key, &version, label.as_deref())
 }
 
 #[derive(Serialize)]

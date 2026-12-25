@@ -817,6 +817,11 @@ impl Wallpaper {
     }
 }
 
+/// Every setting of the category "Character Motion", not the category itself.
+pub(crate) fn is_setting(name: &str) -> bool {
+    SETTINGS.iter().any(|s| s.0 == name)
+}
+
 /// Everything from this place on moves down by one.
 pub(crate) fn make_room(properties: &mut Map<String, Value>, at: i64) {
     for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
@@ -826,13 +831,13 @@ pub(crate) fn make_room(properties: &mut Map<String, Value>, at: i64) {
 
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::project::{NewVersion, Place};
     use crate::templates::Start;
     use image::{Luma, Rgba};
 
-    fn motion() -> Motion {
+    pub(crate) fn motion() -> Motion {
         // The corners are given from right to left
         let eye = Eye { corners: [[60.0, 30.0], [40.0, 30.0]], top: [50.0, 26.0], bottom: [50.0, 34.0], lashes: None };
         Motion {
@@ -957,10 +962,13 @@ mod tests {
         let names: Vec<_> = [GROUP].into_iter().chain(SETTINGS.map(|s| s.0)).collect();
         assert_eq!(settings(&w), names);
         let condition = |w: &Wallpaper, name: &str| w.project["general"]["properties"][name]["condition"].clone();
-        assert_eq!(condition(&w, SWITCH), "(character.value == '1' || characterchange.value != 'off')");
+        assert_eq!(
+            condition(&w, SWITCH),
+            "character.value != 'none' && (character.value == '1' || characterchange.value != 'off')",
+        );
         assert_eq!(
             condition(&w, "motionhairstrength"),
-            "(character.value == '1' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
+            "character.value != 'none' && (character.value == '1' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
         );
         // A wallpaper from before there was a rhythm: it gets its place in between
         let orders = |w: &Wallpaper| -> Vec<i64> {
@@ -1009,7 +1017,7 @@ mod tests {
         let w = p.load().unwrap();
         assert_eq!(
             condition(&w, SWITCH),
-            "(character.value == '1' || character.value == '3' || characterchange.value != 'off')",
+            "character.value != 'none' && (character.value == '1' || character.value == '3' || characterchange.value != 'off')",
         );
         assert!(add("Lying", "Original", &plain(100, 200, 30), [0, 0, 100, 200]).motion().unwrap().is_none());
 

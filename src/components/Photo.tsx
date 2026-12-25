@@ -119,7 +119,9 @@ export function Photo({ saves }: { saves: number }) {
 
   // The pictures and places may have changed on the other pages
   useEffect(() => {
-    const same = versions.find((v) => v.key === wanted.current);
+    // It may have another name since then, or its old name may belong to another one
+    const mine = selected?.item.key === wanted.current ? selected.item : null;
+    const same = versions.find((v) => (mine ? v.id === mine.id : v.key === wanted.current));
     const item = same ?? versions[0];
     if (item) void show(item, same && (moved || photo) ? place : null);
     else setSelected(null);

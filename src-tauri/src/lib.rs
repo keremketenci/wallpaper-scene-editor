@@ -18,6 +18,7 @@ mod portable_update;
 pub mod problem;
 pub mod project;
 mod removed;
+mod rename;
 pub mod templates;
 mod update;
 

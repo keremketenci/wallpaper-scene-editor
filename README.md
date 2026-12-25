@@ -23,7 +23,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Add a cigarette, with smoke at its tip
 - Make characters move: breathing, a slight sway, hair in the wind and blinking
 - Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
-- Let Wallpaper Engine show another character every hour, every day or at every start
+- Let Wallpaper Engine show another character every hour, every day or at every start, or none at all
 - Arrange the clock, the media display and the heart with the mouse, and set the look of everything on the screen
 - Rename and remove characters, and bring back removed ones and pictures from before an edit
 - Save photos of a character on any background color, for the Windows desktop, and change them later
@@ -86,7 +86,7 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
    | Version | What is different from other pictures of the same pose | `Original`, `Red dress` |
 
    A new version with the same proportions is placed on exactly the same spot, so the character does not jump when you switch.
-   The list of poses only has those of this character. The switch at its end adds the poses of all others.
+   The list of poses only has those of this character. The switch at its end adds the poses of all others. The list of versions has the names used for other characters too, so that you can pick `White bikini` again instead of typing it.
 3. Check the size. It is recognized from the picture and only decides where the character starts on the screen: with the whole body visible, with the legs running out at the bottom, or as wide as the screen. The character is cut out equally well with each.
 4. Press **Cut out** (about 15 seconds). For a picture that is already transparent the button is called **Continue**: nothing is cut out, it is only enlarged with AI if it is small. That can be switched off. You see the wallpaper the way it will look.
 5. Check and adjust:
@@ -107,7 +107,7 @@ Smoke needs a wallpaper with a smoke layer. Existing characters get items on the
 ## Changing existing characters
 On the page **Characters**, click a character on the left to see its poses:
 - **Move or resize**: drag the character or use the mouse wheel. The arrow keys move it by one pixel of the screen, with Shift by ten, so it can go to the side without changing its height. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
-- **Rename**: change **Name in Wallpaper Engine**. Folder names stay the same.
+- **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. The old name is free for another picture of the same pose then. **Name in Wallpaper Engine** follows too, unless you typed your own.
 - **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
 - **Items**: add, move or remove a cigarette.
 - **Remove**: takes the character out of the wallpaper. The last 30 removed ones are kept.
@@ -124,13 +124,15 @@ Positions go from -100 to 100. At the ends, only an edge of the character is lef
 
 What is set in the program is the default: position 0 and size 1. Wallpaper Engine remembers its own changes for every picture. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
 
+**No character** at the end of the list hides the character with its cigarette and smoke. The background, the clock and everything else stay. The settings of the character come back when you pick one again.
+
 ### Another character by itself
 With two or more characters there is the category **Change Automatically** in Wallpaper Engine. It is off at first.
 - **Another character**: every 10 or 30 minutes, every hour, every 3 hours, every day, or at every start. The old one fades out and the new one fades in.
 - **Random order**: everyone has a turn before somebody comes again. Off: in the order of the list.
 - Below that, every character can be left out.
 
-To see a certain one in between, or to change its position, pick it under **Character**. It stays until the next change. All of its own settings are used whenever it is shown.
+To see a certain one in between, or to change its position, pick it under **Character**. It stays until the next change. **No character** stays until you pick somebody again. All of its own settings are used whenever a character is shown.
 
 ## Characters that move
 On the page **Motion** a still picture learns to breathe, sway a little, blink and move its hair. The program finds the body, the eyes and the hair by itself, in every pose, and you only correct what does not fit. Nothing changes until you press **Save changes**.

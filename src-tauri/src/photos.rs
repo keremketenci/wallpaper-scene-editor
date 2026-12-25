@@ -137,11 +137,24 @@ impl Project {
     }
     /// All photos, the newest first.
     pub fn photos(&self) -> Result<Vec<Photo>> {
+        let versions = self.versions()?;
+        let mut found = self.all_photos()?;
+        for photo in &mut found {
+            photo.key.take_if(|key| !versions.iter().any(|v| v.key == *key));
+        }
+        Ok(found)
+    }
+    fn photos_of(&self, key: &str) -> Result<Vec<Photo>> {
+        let mut found = self.all_photos()?;
+        found.retain(|p| p.key.as_deref() == Some(key));
+        Ok(found)
+    }
+    /// Also with versions that are gone.
+    fn all_photos(&self) -> Result<Vec<Photo>> {
         let folder = self.photo_folder();
         if !folder.is_dir() {
             return Ok(Vec::new());
         }
-        let versions = self.versions()?;
         let mut found = Vec::new();
         for entry in fs::read_dir(&folder).at(&folder)? {
             let entry = entry.at(&folder)?;
@@ -151,13 +164,31 @@ impl Project {
             }
             let written = read(&path).ok().and_then(|(_, shot)| Some(shot?.key));
             let key = written.or_else(|| Name::parse(&name).map(|n| n.key));
-            let key = key.filter(|key| versions.iter().any(|v| v.key == *key));
             let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
             found.push(Photo { name, key, modified });
         }
         found.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
         Ok(found)
     }
+    /// After a version got another name: its photos still belong to it. Names that somebody chose stay.
+    pub(crate) fn rename_photos(&self, old: &str, new: &str) {
+        for photo in self.photos_of(old).unwrap_or_default() {
+            let path = self.photo_folder().join(&photo.name);
+            if let (Ok((_, Some(shot))), Ok(picture)) = (read(&path), image::open(&path)) {
+                let done = write(&path, &picture.into_rgb8(), &Shot { key: new.to_owned(), ..shot });
+                if done.is_ok() {
+                    // The newest ones are first in the list
+                    let _ = File::options().write(true).open(&path).and_then(|f| f.set_modified(photo.modified));
+                }
+            }
+            let end = Name::parse(&photo.name).and_then(|_| photo.name.strip_prefix(&old.replace('/', "_")));
+            let to = end.map(|end| self.photo_folder().join(new.replace('/', "_") + end));
+            if let Some(to) = to.filter(|to| !to.exists()) {
+                let _ = fs::rename(&path, to);
+            }
+        }
+    }
+
     /// What a photo shows, and its width.
     pub fn photo(&self, name: &str) -> Result<(Shot, u32)> {
         let (width, shot) = read(&self.photo_file(name)?)?;

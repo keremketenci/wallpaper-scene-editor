@@ -10,18 +10,19 @@ interface NameFieldProps {
   value: string;
   /** Names already in use; anything else can be typed too. */
   known: string[];
-  /** More names, listed only after turning on a switch below the others. */
-  more?: { label: string; names: string[] };
+  /** More names, listed while a switch below the others is on. `on`: it is at first. */
+  more?: { label: string; names: string[]; on?: boolean };
+  disabled?: boolean;
   onChange: (value: string) => void;
 }
 
 /** Text field with a list of the names already in use. */
-export function NameField({ label, value, known, more, onChange }: NameFieldProps) {
-  const [all, setAll] = useState(false);
+export function NameField({ label, value, known, more, disabled, onChange }: NameFieldProps) {
+  const [all, setAll] = useState(more?.on ?? false);
   const extra = more?.names ?? [];
   const names = all ? [...known, ...extra] : known;
   return (
-    <Autocomplete.Root items={names} mode="none" value={value} onValueChange={onChange} openOnInputClick>
+    <Autocomplete.Root items={names} mode="none" value={value} onValueChange={onChange} disabled={disabled} openOnInputClick>
       <label className="grid grid-cols-[5.5rem_1fr] items-center gap-2 text-sm">
         {label}
         <span className="relative">
