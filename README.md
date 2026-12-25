@@ -286,3 +286,6 @@ The updater would run the setup, so the portable program replaces its exe itself
 1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and build once so the lock files follow.
 2. Commit, then push a tag such as `v1.0.0`. `.github/workflows/release.yml` builds the installer and the portable zip into a draft release.
 3. When every job is done, check the draft on GitHub and publish it. If a job fails, use "Re-run failed jobs".
+
+## License
+[MIT](LICENSE). Real-ESRGAN and the networks that find the body, the eyes and the hair are not part of this repository: the program downloads them, and they have the licenses of their authors.
