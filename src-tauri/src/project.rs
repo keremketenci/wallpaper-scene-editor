@@ -68,6 +68,9 @@ pub struct Info {
     /// Things added to the picture.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<Item>,
+    /// There is no cigarette, also none that can be switched on in Wallpaper Engine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_cigarette: bool,
     /// What can be taken off, see `accessories.rs`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accessories: Vec<Accessory>,
@@ -150,20 +153,29 @@ impl Version {
     pub fn smokes(&self) -> bool {
         self.info.items.iter().any(|i| i.kind == items::CIGARETTE)
     }
-    /// The cigarette of a picture that has none: near the face, switched off, but it can be switched
-    /// on and moved in Wallpaper Engine.
+    /// The cigarette of a picture without one from an older version of this program: near the face,
+    /// switched off, but it can be switched on and moved in Wallpaper Engine.
     fn spare(&self) -> Option<Item> {
-        let has_one = self.smokes() || self.info.tip.is_some() || self.folder.join("cigarette.json").exists();
+        let has_one = self.smokes() || self.part_of_picture();
         let [w, h] = self.info.size.map(f64::from);
-        (!has_one).then(|| Item {
+        (!has_one && !self.info.no_cigarette).then(|| Item {
             kind: items::CIGARETTE.into(), x: w / 2.0, y: h * 0.17, length: h * 0.025, angle: 30.0, thickness: 1.0,
+            on: false,
         })
+    }
+    /// The picture was drawn with a cigarette.
+    fn part_of_picture(&self) -> bool {
+        self.info.tip.is_some() || self.folder.join("cigarette.json").exists()
+    }
+    /// After the start of the smoke or the items changed: without both there is no cigarette at all.
+    fn note_cigarette(&mut self) {
+        self.info.no_cigarette = !self.smokes() && self.info.tip.is_none();
     }
     /// All items that are layers in the wallpaper.
     pub(crate) fn layers(&self) -> impl Iterator<Item = Item> {
         self.info.items.iter().cloned().chain(self.spare())
     }
-    /// Its cigarette is not part of the picture, so it has a switch of its own, which is off at first.
+    /// Its cigarette is not part of the picture, so it has a switch of its own.
     fn own_switch(&self) -> bool {
         self.layers().any(|i| i.kind == items::CIGARETTE) && !self.folder.join("cigarette.json").exists()
     }
@@ -607,6 +619,14 @@ impl Wallpaper {
         Ok(())
     }
 
+    /// Sets what is shown at first. A new switch gets it when it is made.
+    fn switch_items(&mut self, v: &Version) {
+        let on = v.info.items.iter().any(|i| i.kind == items::CIGARETTE && i.on);
+        if v.own_switch() && let Some(switch) = self.project["general"]["properties"].get_mut(v.switch()) {
+            switch["value"] = on.into();
+        }
+    }
+
     /// Makes the layers of the items again, right in front of the picture. `at` tells where a point
     /// of the picture is on the screen.
     fn place_items(&mut self, v: &Version, scale: f64, at: impl Fn(f64, f64) -> (f64, f64)) {
@@ -691,6 +711,11 @@ impl Wallpaper {
         let own: Vec<String> = places.iter().filter(|(v, _)| v.own_switch()).map(|(v, _)| v.value()).collect();
         let smoking: Vec<String> =
             places.iter().filter(|(v, _)| v.smokes() || v.spare().is_some()).map(|(v, _)| v.value()).collect();
+        // The shared switch is only for those that were drawn with a cigarette
+        let not_shared: Vec<&str> = places.iter()
+            .filter(|(v, _)| v.own_switch() || !v.part_of_picture())
+            .filter_map(|(v, _)| all.iter().find(|id| **id == v.value()).map(String::as_str))
+            .collect();
         let after = Self::last_choice(properties);
         put_sliders(properties, &CHARACTER_SLIDERS, after, &all, versions, |_| None);
         if !smoking.is_empty() && !properties.contains_key("cigarette") {
@@ -703,10 +728,10 @@ impl Wallpaper {
         }
         // All at the same place, only the one of the chosen version is shown
         properties.retain(|name, _| number_after(OWN, name).is_none_or(|id| own.iter().any(|i| i == id)));
-        let others: Vec<String> = own.iter().map(|id| format!("!({})", when(versions, id))).collect();
+        let others: Vec<String> = not_shared.iter().map(|id| format!("!({})", when(versions, id))).collect();
         let others = others.join(" && ");
         if let Some(shared) = properties.get_mut("cigarette").and_then(Value::as_object_mut) {
-            if own.is_empty() {
+            if not_shared.is_empty() {
                 shared.shift_remove("condition");
             } else {
                 shared.insert("condition".into(), others.clone().into());
@@ -716,7 +741,7 @@ impl Wallpaper {
         if properties.contains_key("cigarette") && properties.contains_key("cigarettesmoke") {
             let mut on: Vec<String> =
                 own.iter().map(|id| format!("({} && {OWN}{id}.value)", when(versions, id))).collect();
-            on.push(if own.is_empty() { "cigarette.value".into() } else { format!("({others} && cigarette.value)") });
+            on.push(if not_shared.is_empty() { "cigarette.value".into() } else { format!("({others} && cigarette.value)") });
             properties["cigarettesmoke"]["condition"] = on.join(" || ").into();
         }
         let after = properties.get("cigarette").map_or(0, order);
@@ -724,12 +749,13 @@ impl Wallpaper {
             Some(if own.iter().any(|i| i == id) { format!("{OWN}{id}") } else { "cigarette".into() })
         });
         if let Some(at) = properties.get("cigarette").map(order) {
-            for id in &own {
-                let own = properties.entry(format!("{OWN}{id}")).or_insert_with(|| json!({
-                    "condition": "", "index": 0, "order": 0, "text": "Cigarette", "type": "bool", "value": false,
+            for (v, _) in places.iter().filter(|(v, _)| v.own_switch()) {
+                let own = properties.entry(v.switch()).or_insert_with(|| json!({
+                    "condition": "", "index": 0, "order": 0, "text": "Cigarette", "type": "bool",
+                    "value": v.info.items.iter().any(|i| i.kind == items::CIGARETTE && i.on),
                 }));
                 own["order"] = at.into();
-                own["condition"] = when(versions, id).into();
+                own["condition"] = when(versions, &v.value()).into();
             }
         }
     }
@@ -999,9 +1025,10 @@ impl Project {
     pub fn place_of(&self, v: &Version) -> Result<Place> {
         self.load()?.place_of(v)
     }
-    /// Whether its cigarette is shown until that is changed in Wallpaper Engine.
-    pub fn is_lit(&self, v: &Version) -> Result<bool> {
-        Ok(self.load()?.project["general"]["properties"][v.switch()]["value"] == true)
+    /// Its items as they are in the wallpaper. The switch may have been changed in its editor.
+    pub fn items_of(&self, v: &Version) -> Result<Vec<Item>> {
+        let lit = v.own_switch() && self.load()?.project["general"]["properties"][v.switch()]["value"] == true;
+        Ok(v.layers().map(|i| Item { on: if i.kind == items::CIGARETTE { lit } else { i.on }, ..i }).collect())
     }
 
     /// Picture, material, texture settings, built texture and model of an asset.
@@ -1127,6 +1154,7 @@ impl Project {
             size: [new.plain.width(), new.plain.height()],
             tip: new.tip,
             items: new.items.clone(),
+            no_cigarette: false,
             accessories: Vec::new(),
             source_size: Some(new.source_size),
             crop: Some(new.crop),
@@ -1134,7 +1162,8 @@ impl Project {
             transparent: Some(new.limit.is_none()),
             more: Map::new(),
         };
-        let v = Version { folder, key, info };
+        let mut v = Version { folder, key, info };
+        v.note_cigarette();
         let store = || -> Result<()> {
             fs::create_dir_all(v.step("")).at(&v.folder)?;
             v.save()?;
@@ -1196,11 +1225,33 @@ impl Project {
             }
             v.info.tip = tip;
             v.info.items = items;
+            v.note_cigarette();
             if limit.is_some() {
                 v.info.background_limit = limit;
             }
             Ok(new.is_some())
         })
+    }
+
+    /// Changes the start of the smoke and the items. Switching something on or off is not worth
+    /// keeping the state before.
+    pub fn set_items(&self, key: &str, tip: Option<[i64; 2]>, items: Vec<Item>) -> Result<()> {
+        let mut v = self.version(key)?;
+        let shown = |all: &[Item]| all.iter().map(|i| Item { on: true, ..i.clone() }).collect::<Vec<_>>();
+        if tip != v.info.tip || shown(&items) != shown(&self.items_of(&v)?) {
+            return self.edit(key, None, tip, items, None);
+        }
+        let old = std::mem::replace(&mut v.info.items, items);
+        v.save()?;
+        let done = self.load().and_then(|mut w| {
+            w.switch_items(&v);
+            self.save(&mut w)
+        });
+        if done.is_err() {
+            v.info.items = old;
+            let _ = v.save();
+        }
+        done
     }
 
     /// `change` writes the pictures and changes the info of a version, and tells whether there is a
@@ -1230,6 +1281,7 @@ impl Project {
             self.put_items(&v)?;
             let mut w = if new { self.put_pictures(&v)?.0 } else { self.load()? };
             w.place(&v, place)?;
+            w.switch_items(&v);
             self.save(&mut w)
         };
         let done = store();
@@ -1394,7 +1446,7 @@ mod tests {
         let (plain, alpha) = (RgbImage::new(100, 200), GrayImage::from_pixel(100, 200, image::Luma([255])));
         let place = Place { x: 900.0, y: 500.0, scale: 2.0 };
         let cigarette = Item {
-            kind: items::CIGARETTE.into(), x: 50.0, y: 40.0, length: 30.0, angle: 90.0, thickness: 1.0,
+            kind: items::CIGARETTE.into(), x: 50.0, y: 40.0, length: 30.0, angle: 90.0, thickness: 1.0, on: true,
         };
         let add = |character: &str, items: Vec<Item>| {
             p.add(&NewVersion {
@@ -1409,6 +1461,21 @@ mod tests {
         let layers = |w: &Wallpaper| -> Vec<String> {
             w.objects().iter().map(|o| o["name"].as_str().unwrap().to_owned()).collect()
         };
+        // Bob has none, so there is nothing to switch on. Those of older versions of this program have one
+        let w = p.load().unwrap();
+        assert_eq!(layers(&w), ["Characters", "alice/standing_original", "alice/standing_original_cigarette", "bob/standing_original"]);
+        assert!(w.project["general"]["properties"]["cigaretteshow2"].is_null());
+        assert_eq!(
+            w.project["general"]["properties"]["cigarette"]["condition"],
+            "!removecharacter.value && !(charactername.value == 'alice') && !(charactername.value == 'bob')",
+        );
+        let from_older = |key: &str| {
+            let mut v = p.version(key).unwrap();
+            v.info.no_cigarette = false;
+            v.save().unwrap();
+            p.change(key, Some(&v.info.label), None).unwrap();
+        };
+        from_older(&bob.key);
         let w = p.load().unwrap();
         assert_eq!(layers(&w), ["Characters", "alice/standing_original", "alice/standing_original_cigarette", "bob/standing_original", "bob/standing_original_cigarette"]);
         let group = &w.objects()[0];
@@ -1425,11 +1492,11 @@ mod tests {
         assert!(script.contains("WAY = [100.00, 100.00, 320.00, 80.00]"), "{script}");
         assert!(p.wallpaper().join("materials/items/cigarette.png").exists());
 
-        // Bob has none, but one can be switched on for him too. Both are off at first
+        // Alice's is on at first, the one of Bob is off
         let setting = |w: &Wallpaper, name: &str| w.project["general"]["properties"][name].clone();
         let shown = |w: &Wallpaper, layer: usize| w.objects()[layer]["visible"]["script"].as_str().unwrap().to_owned();
         assert!(shown(&w, 2).contains("SETTING = 'cigaretteshow1'") && shown(&w, 4).contains("SETTING = 'cigaretteshow2'"));
-        assert!(setting(&w, "cigaretteshow1")["value"] == false && setting(&w, "cigaretteshow2")["value"] == false);
+        assert!(setting(&w, "cigaretteshow1")["value"] == true && setting(&w, "cigaretteshow2")["value"] == false);
         assert_eq!(
             setting(&w, "cigarette")["condition"],
             "!removecharacter.value && !(charactername.value == 'alice') && !(charactername.value == 'bob')",
@@ -1463,9 +1530,28 @@ mod tests {
 
         // The picture on the screen has the cigarette, the picture in the folder does not
         assert_ne!(alice_pixel(&p, &alice.key), alice_pixel(&p, &bob.key));
-        p.edit(&alice.key, None, None, Vec::new(), None).unwrap();
+        // Off at first: still there, nothing else changes, and no older state is kept for that
+        let kept = || subfolders(&p.characters().join("_removed")).unwrap_or_default().len();
+        let before = kept();
+        p.set_items(&alice.key, None, vec![Item { on: false, ..cigarette.clone() }]).unwrap();
         let w = p.load().unwrap();
-        assert!(shown(&w, 2).contains("SETTING = 'cigaretteshow1'"));
+        assert_eq!((setting(&w, "cigaretteshow1")["value"].clone(), sorted(&w), kept()), (json!(false), both.map(String::from).to_vec(), before));
+        assert_eq!(alice_pixel(&p, &alice.key), alice_pixel(&p, &bob.key));
+        // Bob's spare one becomes one like the others, and what the editor of Wallpaper Engine changed counts
+        let mut spare = p.items_of(&p.version(&bob.key).unwrap()).unwrap();
+        assert!(spare.len() == 1 && !spare[0].on);
+        spare[0].on = true;
+        p.set_items(&bob.key, None, spare.clone()).unwrap();
+        assert!(kept() == before && p.items_of(&p.version(&bob.key).unwrap()).unwrap() == spare);
+        let mut w = p.load().unwrap();
+        w.project["general"]["properties"]["cigaretteshow2"]["value"] = false.into();
+        write(&p.settings(), &w.project).unwrap();
+        assert!(!p.items_of(&p.version(&bob.key).unwrap()).unwrap()[0].on);
+        // None at all
+        p.set_items(&alice.key, None, Vec::new()).unwrap();
+        let w = p.load().unwrap();
+        assert!(kept() == before + 1 && layers(&w).len() == 4 && setting(&w, "cigaretteshow1").is_null());
+        assert!(setting(&w, "cigaretteposx1").is_null());
         // Alice's cigarette is part of the picture now: that has the shared switch, and no smoke without it
         p.edit(&alice.key, None, Some([50, 40]), Vec::new(), None).unwrap();
         let mut w = p.load().unwrap();
@@ -1488,6 +1574,8 @@ mod tests {
 
         // A wallpaper of an older version gets the cigarette with the next change
         p.edit(&bob.key, None, None, Vec::new(), None).unwrap();
+        assert_eq!(layers(&p.load().unwrap()).len(), 2);
+        from_older(&bob.key);
         w = p.load().unwrap();
         w.objects_mut().retain(|o| !Wallpaper::is_item(o, &bob));
         write(&p.scene(), &w.scene).unwrap();

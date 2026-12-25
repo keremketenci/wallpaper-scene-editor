@@ -13,7 +13,7 @@ use tauri::ipc::Channel;
 use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
-use crate::accessories::{Accessory, Compared, Cut as Taken, How, Made, Painted, Source};
+use crate::accessories::{Accessory, Compared, Cut as Taken, Made, Painted, Source};
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::display::{Changes, Display};
 use crate::enlarger;
@@ -75,7 +75,6 @@ struct Edit {
 /// Something that was cut out, and what it was made of.
 struct Tried {
     cut: Taken,
-    how: How,
     chosen: GrayImage,
 }
 
@@ -542,17 +541,16 @@ pub fn add_version(
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Details {
     width: u32,
     height: u32,
     center: f64,
     place: Place,
-    /// Has a cigarette, so also smoke.
-    smoke: bool,
-    /// The cigarette itself can be switched off, not only its smoke.
-    switchable: bool,
-    /// The cigarette is shown until that is changed in Wallpaper Engine.
-    lit: bool,
+    /// The picture was drawn with a cigarette, which was cut out of it.
+    cut_out: bool,
+    /// Where smoke starts if the cigarette is part of the picture. In pixels of the finished picture.
+    tip: Option<[i64; 2]>,
     items: Vec<Added>,
     accessories: Vec<Accessory>,
 }
@@ -567,10 +565,9 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
         height,
         center: cutout::mass_center(&cutout::alpha_of(&v.picture())?),
         place: p.place_of(&v)?,
-        smoke: v.info.tip.is_some() || v.smokes(),
-        switchable: v.cigarette()?.is_some() || v.smokes(),
-        lit: p.is_lit(&v)?,
-        items: v.info.items,
+        cut_out: v.cigarette()?.is_some(),
+        tip: v.info.tip,
+        items: p.items_of(&v)?,
         accessories: v.info.accessories,
     })
 }
@@ -598,9 +595,6 @@ pub struct Editing {
     cut: Cut,
     background: Kind,
     limit: u8,
-    /// In pixels of the finished picture.
-    tip: Option<[i64; 2]>,
-    items: Vec<Added>,
 }
 
 /// Opens the picture of a version for editing. Slow only if its enlarged picture is missing, which
@@ -646,8 +640,6 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
         cut: Cut { width, height, crop, factor: part.factor, center: cutout::mass_center(&cutout::alpha(&picture)), how: Enlarged::Sharp },
         background: background.kind,
         limit: v.info.background_limit.unwrap_or(background.default_limit()),
-        tip: v.info.tip,
-        items: v.info.items,
     };
     *edit = Some(Edit { key, picture, source, background, part, most, recut: None });
     Ok(editing)
@@ -686,11 +678,16 @@ pub fn save_edit(
     Ok(())
 }
 
-/// The second picture: a version of the same pose, or a file. There may be none.
+/// The start of the smoke and the items of a version, without a new picture.
+#[tauri::command(async)]
+pub fn save_items(key: String, tip: Option<[f64; 2]>, items: Vec<Added>, session: State<Session>) -> Result<()> {
+    session.project()?.set_items(&key, tip.map(pixel), items)
+}
+
+/// The second picture: a version of the same pose, or a file.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Second {
-    None,
     Version(String),
     File(PathBuf),
 }
@@ -711,7 +708,6 @@ pub fn compare_pictures(key: String, second: Second, session: State<Session>) ->
     *comparison = None;
     let p = session.project()?;
     let (compared, sharp, second) = match second {
-        Second::None => (Compared::alone(cutout::open(&p.version(&key)?.picture())?), true, Source::Nothing),
         Second::Version(other) => (p.compare_versions(&key, &other)?, true, Source::Version(p.version(&other)?.info.id)),
         Second::File(path) => {
             let (compared, sharp) = p.compare_file(&key, &path)?;
@@ -728,11 +724,10 @@ pub fn compare_pictures(key: String, second: Second, session: State<Session>) ->
 pub struct Reopened {
     width: u32,
     height: u32,
-    how: How,
-    /// The second picture is not known anymore, so there is nothing to compare with yet.
+    /// The version itself has it, not the second picture.
+    drawn: bool,
+    /// The second picture is not known anymore, so it only shows what was cut out.
     missing: bool,
-    /// Only the picture of the version itself is needed.
-    alone: bool,
 }
 
 /// To change what belongs to an accessory. Like `compare_pictures`; what was painted is the picture `painted-before`.
@@ -743,47 +738,36 @@ pub fn reopen_accessory(key: String, id: u32, session: State<Session>) -> Result
     let old = session.project()?.reopen_accessory(&key, id)?;
     let (width, height) = old.chosen.dimensions();
     *lock(&session.painted) = Some(old.chosen);
-    let alone = matches!(&old.compared, Some((_, Source::Nothing)));
-    *comparison = old.compared.map(|(compared, second)| Comparison { key, compared, second, taken: None });
-    Ok(Reopened { width, height, how: old.how, missing: comparison.is_none(), alone })
+    *comparison = Some(Comparison { key, compared: old.compared, second: old.second, taken: None });
+    Ok(Reopened { width, height, drawn: old.drawn, missing: old.missing })
 }
 
 #[derive(Deserialize)]
 struct Chosen {
     /// Left, top, width and height of the part of the picture that the pixels are for.
     area: [u32; 4],
-    how: How,
-    /// To look at it in this color, if it can have another one.
-    color: [u8; 3],
+    /// The version itself has it, not the second picture.
+    drawn: bool,
 }
 
 /// Cuts out what was chosen. Gets one byte per pixel, 255 where it is. Returns the area that looks different
-/// then and its raw pixels: without it if the picture was drawn with it, or else with it. If both can be
-/// seen, with it in the other color follows.
+/// then and its raw pixels: without it if the picture was drawn with it, or else with it.
 #[tauri::command(async)]
 pub fn try_accessory(request: tauri::ipc::Request, session: State<Session>) -> Result<tauri::ipc::Response> {
     let wrong = || Problem::from(std::io::Error::from(std::io::ErrorKind::InvalidData));
     let tauri::ipc::InvokeBody::Raw(pixels) = request.body() else { return Err(wrong()) };
     let chosen = request.headers().get("chosen").and_then(|c| serde_json::from_slice::<Chosen>(c.as_bytes()).ok());
-    let Chosen { area: [left, top, w, h], how, color } = chosen.ok_or_else(wrong)?;
+    let Chosen { area: [left, top, w, h], drawn } = chosen.ok_or_else(wrong)?;
     let part = GrayImage::from_raw(w, h, pixels.clone()).ok_or_else(wrong)?;
     let mut comparison = lock(&session.comparison);
     let c = comparison.as_mut().ok_or_else(no_picture)?;
     let mut chosen = GrayImage::new(c.compared.picture.width(), c.compared.picture.height());
     image::imageops::replace(&mut chosen, &part, left.into(), top.into());
-    let off = how.drawn && how.removable;
-    let both = !off || how.colored;
-    let problem = if how.colored && how.gold { "noGold" } else { "nothingChosen" };
-    c.taken = c.compared.cut(&chosen, &how).map(|cut| Tried { cut, how, chosen });
-    let taken = &c.taken.as_ref().ok_or_else(|| Problem::new(problem, ""))?.cut;
-    let [with, without] = taken.shown(&c.compared.picture, Some(color));
+    c.taken = c.compared.cut(&chosen, drawn).map(|cut| Tried { cut, chosen });
+    let taken = &c.taken.as_ref().ok_or_else(|| Problem::new("nothingChosen", ""))?.cut;
+    let [with, without] = taken.shown(&c.compared.picture);
     let mut bytes: Vec<u8> = taken.area.iter().flat_map(|n| n.to_le_bytes()).collect();
-    if off {
-        bytes.extend_from_slice(&without);
-    }
-    if both {
-        bytes.extend_from_slice(&with);
-    }
+    bytes.extend_from_slice(if drawn { &without } else { &with });
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -793,7 +777,7 @@ pub fn add_accessory(name: String, on: bool, id: Option<u32>, session: State<Ses
     let mut comparison = lock(&session.comparison);
     let c = comparison.as_ref().ok_or_else(no_picture)?;
     let taken = c.taken.as_ref().ok_or_else(|| Problem::new("nothingChosen", ""))?;
-    let made = Made { how: taken.how.clone(), second: c.second.clone() };
+    let made = Made { second: c.second.clone() };
     let painted = Painted { cut: &taken.cut, compared: &c.compared, chosen: &taken.chosen, made };
     let p = session.project()?;
     match id {

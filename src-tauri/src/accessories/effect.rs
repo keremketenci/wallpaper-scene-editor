@@ -5,7 +5,7 @@ use std::fs;
 use image::DynamicImage;
 use serde_json::{Map, Value, json};
 
-use super::{Accessory, Cut, Paint, Painted};
+use super::{Accessory, Cut, Painted};
 use crate::motion::{VERTEX, make_room, put_effect_files};
 use crate::choose::when;
 use crate::problem::{At, Problem, Result};
@@ -137,7 +137,7 @@ impl Project {
             let mut all = v.info.accessories.clone();
             all.push(Accessory {
                 id, name: name.to_owned(), on, area: cut.area, moved: [0.0; 2], scale: 1.0, drawn: cut.without.is_some(),
-                fixed: cut.fixed, paint: cut.own.map(Paint::plain), made: painted.map(|p| p.made.clone()),
+                fixed: false, paint: None, made: painted.map(|p| p.made.clone()),
             });
             self.set_accessories(key, all)
         };

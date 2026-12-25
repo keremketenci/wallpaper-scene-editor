@@ -23,7 +23,6 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use wallpaper_scene_editor_lib::accessories::How;
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
 use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
@@ -110,7 +109,7 @@ fn main() -> Any<()> {
         ["cigarette", key, numbers @ ..] if numbers.len() == 4 => {
             let n = numbers.iter().map(|n| n.parse()).collect::<Result<Vec<f64>, _>>()?;
             let kind = CIGARETTE.to_owned();
-            let item = Item { kind, x: n[0], y: n[1], length: n[2], angle: n[3], thickness: 1.0 };
+            let item = Item { kind, x: n[0], y: n[1], length: n[2], angle: n[3], thickness: 1.0, on: true };
             p.edit(key, None, p.version(key)?.info.tip, vec![item], None)?;
             println!("placed the cigarette of {key}");
         }
@@ -168,7 +167,7 @@ fn main() -> Any<()> {
                 };
                 image::Luma([if parts.iter().any(inside) { 255 } else { 0 }])
             });
-            let cut = compared.cut(&chosen, &How::removable(*drawn == "own")).ok_or("nothing chosen")?;
+            let cut = compared.cut(&chosen, *drawn == "own").ok_or("nothing chosen")?;
             println!("{name} is number {}", p.add_accessory(key, name, *on == "on", &cut)?);
         }
         ["motion", key, motion, hair] => {

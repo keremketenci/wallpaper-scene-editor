@@ -98,14 +98,15 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
    - Many leftovers: move **Remove background** to the right. Holes in the character: to the left.
    - **Remove shadows on the floor** clears the dark shadow under the character. Untick it if it takes away black clothes or hair.
    - A few small leftovers or holes: **Clean up by hand**, with **Erase** and **Bring back**. The size of the brush changes with the keys **[** and **]** or with Ctrl and the mouse wheel, **E** erases, **B** brings back, Ctrl+Z takes back the last change. The ring around the pointer is red with a minus while it erases, and has a plus while it paints; zoomed in, the smallest brush changes a single pixel. **Original** shows the picture as it was, beside the result or pale behind it, so you can see what belongs to the character.
-6. If you like, add something under **Items**, see below.
+6. If you like, add a cigarette, see below.
 7. Press **Add to the wallpaper**. In Wallpaper Engine, click another wallpaper and then this one again.
 
-### Items
-- **Cigarette**: click the mouth to put it there. Drag it to move it, drag the burning tip to turn and resize it, or use the sliders. Zoom with the mouse wheel, the right mouse button moves the view. The smoke starts at the tip.
+### Cigarette
+**Add a cigarette…** is below the new picture, and among the **Accessories** of existing characters on the page **Characters**:
+- **Cigarette**: click the mouth to put it there. Drag it to move it, drag the burning tip to turn and resize it, or use the sliders. Zoom with the mouse wheel, the right mouse button moves the view. The smoke starts at the tip. **Move** opens this again later.
 - **Only smoke**: for pictures that already have a cigarette. Click its burning tip.
 
-Smoke needs a wallpaper with a smoke layer. Existing characters get items on the page **Characters**.
+The switch sets whether the cigarette is on by default; in Wallpaper Engine it can still be switched on and off. The trash can takes it out, then Wallpaper Engine has no settings for it either. Smoke needs a wallpaper with a smoke layer.
 
 ## Changing existing characters
 On the page **Characters**, click a character on the left to see its poses. Nothing changes in the wallpaper until you save; **Undo** or Ctrl+Z takes back one change after the other. It is the same on **Add a picture**, **Motion**, **Display** and **Photo**.
@@ -113,26 +114,19 @@ On the page **Characters**, click a character on the left to see its poses. Noth
 - **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. The old name is free for another picture of the same pose then. **Name in "Change automatically"** follows too, unless you typed your own.
 - **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
 - **Accessories**: what can be taken off, see below.
-- **Items**: add, move or remove a cigarette.
+- **Cigarette**: among the accessories. Add, move or remove it, or have it off by default, see above.
 - **Remove**: takes the character out of the wallpaper. The last 30 removed ones are kept.
 - **Bring something back**: the list of both. A removed character returns to its place with its cigarette, its motion and the settings Wallpaper Engine remembers for it. An edited one gets its earlier picture and cigarette again, and the picture of now moves into the list, so you can switch back. All of it is in the folder `characters/_removed`. To keep something forever, copy its folder somewhere else.
 
 ### Accessories
 A blindfold, a headband or a mole can get a switch of its own. One picture does not show what is behind a blindfold, so the program compares two:
-1. Have the AI remove just that one thing. **Copy a text for the AI** has a text for it: replace "blindfold" with what you want gone, and give it to the AI together with the picture of the character.
+1. Have the AI remove just that one thing. Give it the picture of the character and say that nothing else may change: same face, same hair, same pose, same colors, same size of the image and the same background.
 2. On the page **Characters**, click the character and then **Add an accessory**. Choose the picture from the AI, or another version of the same pose that does not have it, or that has it.
 3. What differs is yellow. The part below the pointer lights up; click the parts that belong to the accessory, they become green. If it consists of several, such as a string and a pendant, click each one or drag over them. If the program missed something, paint by hand: with **Only what differs** it is enough to paint roughly, without it exactly what you paint is taken.
 4. **Result** changes while you paint, and is exactly what would be saved: this version with the accessory, or without it if this picture has it. **Original**, **Painting** and **Result** can each be shown or hidden, they zoom and move together, and you can paint on all of them.
 5. Give it a name and save it.
 
-For small things such as a mole, **Only this picture** is enough: paint over it, and what is behind it gets the colors around it.
-
-**Only another color (glasses…)** is for things like glasses or bracelets, without a second picture:
-1. Paint roughly over it. With **only the gold** the program finds the metal below the paint by itself, and leaves the skin, the hair and the lenses alone. For other materials switch that off and paint exactly.
-2. Without **come off** only the color can be changed, for example for glasses that a hand is holding. With it the program also paints what is behind, which works for bands around an arm: the colors are continued along the arm. If they come out wrong, draw a line along the arm with **Arm**.
-3. **Color to try** shows the result in any color before you save. The round button in the list sets the color it has at first.
-
-The switch in the list sets whether an accessory is worn at first. **Move** lets you drag it on the picture and change its size. **Edit area** opens what you painted again: paint more or erase some of it, or choose another second picture. The accessory keeps its place, its size, its color and its settings in Wallpaper Engine. This also works for accessories that an older version of the program added, as long as the second picture is a version of the same pose; otherwise the program asks for it. Something that lies under the hair was cut along the strands, so it only looks right near its place. Accessories move together with the character, and while something covers the eyes they do not blink. An accessory in front of another one, such as sunglasses on a headband, stays as it is on the two pictures.
+The switch in the list sets whether an accessory is on by default. **Move** lets you drag it on the picture and change its size. **Edit area** opens what you painted again: paint more or erase some of it, or choose another second picture. The accessory keeps its place, its size and its settings in Wallpaper Engine. If its second picture is not there anymore, you can still erase some of it; to add more, choose a second picture again. Something that lies under the hair was cut along the strands, so it only looks right near its place. Accessories move together with the character, and while something covers the eyes they do not blink. An accessory in front of another one, such as sunglasses on a headband, stays as it is on the two pictures.
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
@@ -141,7 +135,7 @@ Every picture has its own settings there, shown while it is chosen. **Character*
 - **Position X**, **Position Y** and **Size**. When the size changes, the top of the picture stays where it is, so a smaller character shows its feet.
 - **Accessories**, all below one line with this name:
   - A switch for each one the character has, and a color for those that can have another one.
-  - **Cigarette**: on or off (off at first), **position X**, **Y**, **size** and **angle**. A higher angle points further up. Pictures without a cigarette have one too, it starts near the face. If the cigarette is part of the picture, there is only the switch, and it is on at first.
+  - **Cigarette**, if the character has one: on or off, **position X**, **Y**, **size** and **angle**. A higher angle points further up. If the cigarette is part of the picture, there is only the switch, and it is on at first.
 
 Positions go from -100 to 100. At the ends, only an edge of the character is left on the screen; at 100, **Position Y** shows the feet, whatever the size. A cigarette reaches every edge of the picture. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
 
@@ -267,7 +261,6 @@ cargo clippy --all-targets
 | `src-tauri/src/change.rs` | "Change automatically" in Wallpaper Engine |
 | `src-tauri/src/accessories/things.rs` | Splits what differs between two pictures into things: a necklace, a strap, a top |
 | `src-tauri/src/accessories/redo.rs` | Opens an accessory again to paint more or less of it, and puts the new one in its place |
-| `src-tauri/src/accessories/gold.rs` | Finds gold below rough paint, and continues the arm below a bracelet |
 | `src-tauri/src/display.rs` | Clock, media display, heart, audio bars and mouse trail: their settings and places |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
@@ -283,7 +276,7 @@ cargo clippy --all-targets
 | `src/components/SavedPhotos.tsx` | The list of saved photos |
 | `src/components/BringBack.tsx` | The list of what can be brought back |
 | `src/components/PictureTools.tsx` | Brush, zoom and background controls, shared by both pages |
-| `src/components/ItemsPanel.tsx`, `src/lib/items.ts` | Adding items, and moving them with the mouse |
+| `src/components/CigaretteCard.tsx`, `src/lib/items.ts` | Adding a cigarette, and moving it with the mouse |
 | `src/components/PictureView.tsx`, `ScreenPreview.tsx` | Picture with zoom and brush, small copy of the screen |
 | `src/components/DisplayPreview.tsx`, `src/lib/display.ts` | The whole screen with the clock and so on, drawn like the scripts and shaders of the wallpaper do |
 | `src/lib/motion.ts` | First guess for the points, painted hair and the moving preview |
@@ -301,14 +294,14 @@ cargo clippy --all-targets
 - Every photo carries its character, place and color as JSON in a text of the PNG file (`Shot` in `photos.rs`). Photos from before 1.7.0 have only their file name, which is read instead and is rounded to a pixel.
 - `templates/character-stage` is a Scene project without characters, preview and Workshop data. A new file in it also has to be added to `FILES` in `templates.rs`, a test checks that.
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
-- A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
+- Cigarettes that are layers have their own switch `cigaretteshow<number>`. Its value in `project.json` is what is shown at first; `on` of the item in `info.json` follows it for photos and small pictures. Older versions of the program gave every version without a cigarette a layer for one, switched off. Those stay (`spare` in `project.rs`) until `no_cigarette` in `info.json` says that there is none. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So the accessories and the cigarette follow the settings of the character in the category **Character**, below a property of the type `text`. `gather` in `accessories/effect.rs` puts them there once, also those of older versions that had categories of their own; what is moved in the editor afterwards stays.
 - The lists are made by `choose.rs`: `charactername`, one `pose_<character>` for each character and one `version_<character>__<pose>` for each pose. The value of the last one is the number of the version, which all other settings end with. `when` gives the condition for the settings of one version.
 - `characters_change.js` puts the lists together, shows and hides the layers and writes the number of the shown version to `shared.character`, or `none`. Every script that needs it reads it from there: the character may also have changed by itself, and scripts cannot change a setting.
 - What differs between two pictures is often one large part, because clothes touch each other. `things.rs` splits it by color; a line around something belongs to the thing that is reached with fewer changes of the color. What was chosen is cut out a little larger, but not into another thing (`within` in `accessories.rs`). The window makes no result of its own while something is painted: it asks for the real one again and again, so `Compared::cut` only looks at what is around the chosen part.
-- `accessories/<n>_chosen.png` is what was painted for an accessory, `<n>_second.png` its second picture if that was a file; `made` in `info.json` has the rest. For accessories without them, `redo.rs` reads what was painted from the finished patch and takes the version of the pose that gives the same patch again.
+- `accessories/<n>_chosen.png` is what was painted for an accessory, `<n>_second.png` its second picture if that was a file; `made` in `info.json` has the rest. For accessories without them, `redo.rs` reads what was painted from the finished patch and takes the version of the pose that gives the same patch again. If there is none, it makes a second picture from the finished patch.
 - Every page that keeps changes until they are saved has one history for all of them (`useHistory` in `history.ts`). What happens while a mouse button is held down is one step, and so are quick turns of the wheel.
-- Accessories with another color keep their shades: `recolor` in `accessory.frag` and `Paint::over` in `accessories.rs` do the same and have to stay alike. `gold.rs` learns the limits for gold from the colors around the paint, and continues the arm below a band.
+- Accessories with another color keep their shades: `recolor` in `accessory.frag` and `Paint::over` in `accessories.rs` do the same and have to stay alike. Only versions 1.15 and 1.16 of the program could add those; they keep working, but cannot be painted again.
 - Motion is one effect for all characters, `motion/character_motion.frag`. Where the body, the eyes and the hair are comes from `motion.json` and `motion-hair.png` in the folder of the version. The preview runs the same shader and the same `motion_state.js` as the wallpaper, so it cannot look different; the few things around them exist twice and have to stay alike: `constants` and `mask` in `motion.rs`, `setUp`, `mask` and `outline` in `motion.ts`. The face behind closed eyes is only made in `lids.rs`; the preview gets it from there. All numbers of the movement itself are in the shader and in `motion_state.js`.
 - The effect bends the picture, there are no separate parts. In the wallpaper a moving picture gets an empty edge, so that an elbow or the hair can move out of it. Where the picture cuts through the character, it stands still.
 - `align.rs` finds the parts of a pose on a picture that was drawn again. It compares shades of gray, from coarse to fine, first the head, then each eye and the points of the body around it.

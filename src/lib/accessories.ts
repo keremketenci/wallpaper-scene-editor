@@ -286,13 +286,8 @@ export class Result {
   }
 }
 
-/** Reads what `tryAccessory` returns: where it is, and one or two pictures of that part. */
-export function readParts(bytes: ArrayBuffer): { area: Area; parts: ImageData[] } {
+/** Reads what `tryAccessory` returns: where it is, and the picture of that part. */
+export function readPart(bytes: ArrayBuffer): { area: Area; part: ImageData } {
   const area = [...new Uint32Array(bytes, 0, 4)] as Area;
-  const [, , w, h] = area;
-  const parts = [];
-  for (let at = 16; at < bytes.byteLength; at += 4 * w * h) {
-    parts.push(new ImageData(new Uint8ClampedArray(bytes, at, 4 * w * h), w, h));
-  }
-  return { area, parts };
+  return { area, part: new ImageData(new Uint8ClampedArray(bytes, 16), area[2], area[3]) };
 }

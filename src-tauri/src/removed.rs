@@ -116,6 +116,7 @@ impl Project {
             }
             v.info.tip = old.info.tip;
             v.info.items.clone_from(&old.info.items);
+            v.info.no_cigarette = old.info.no_cigarette;
             v.info.background_limit = old.info.background_limit;
             Ok(true)
         })?;
@@ -225,7 +226,7 @@ mod tests {
         RgbaImage::from_pixel(100, 200, Rgba([200, 100, 50, 255])).save(&source).unwrap();
         let (plain, alpha) = (RgbImage::new(100, 200), GrayImage::from_pixel(100, 200, image::Luma([255])));
         let place = Place { x: 900.0, y: 500.0, scale: 2.0 };
-        let item = Item { kind: items::CIGARETTE.into(), x: 50.0, y: 40.0, length: 30.0, angle: 90.0, thickness: 1.0 };
+        let item = Item { kind: items::CIGARETTE.into(), x: 50.0, y: 40.0, length: 30.0, angle: 90.0, thickness: 1.0, on: true };
         let add = |character: &str| {
             p.add(&NewVersion {
                 character, pose: "Standing", version: "Original", label: character, source: &source,

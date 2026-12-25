@@ -80,6 +80,7 @@ pub fn run() {
             commands::edit_version,
             commands::recut,
             commands::save_edit,
+            commands::save_items,
             commands::compare_pictures,
             commands::try_accessory,
             commands::add_accessory,

@@ -23,6 +23,9 @@ pub struct Item {
     pub angle: f64,
     /// 1 = as drawn. Things that point to the viewer look shorter, but not thinner.
     pub thickness: f64,
+    /// Shown, until that is changed in Wallpaper Engine. In older versions of this program they never were.
+    #[serde(default)]
+    pub on: bool,
 }
 
 /// The picture of an item, lying from left to right.
@@ -72,10 +75,10 @@ impl Item {
     }
 }
 
-/// The picture with its items. If they reach over the edge, it gets the same border on all sides, so
+/// The picture with the items that are shown at first. If they reach over the edge, it gets the same border on all sides, so
 /// its middle stays the middle.
 pub fn draw(picture: RgbaImage, items: &[Item]) -> Result<RgbaImage> {
-    let items: Vec<_> = items.iter().filter_map(|i| Some((i, sprite(&i.kind)?))).collect();
+    let items: Vec<_> = items.iter().filter(|i| i.on).filter_map(|i| Some((i, sprite(&i.kind)?))).collect();
     let (w, h) = (f64::from(picture.width()), f64::from(picture.height()));
     let over = items.iter().flat_map(|(i, s)| i.corners(s)).flat_map(|[x, y]| [-x, -y, x - w, y - h]);
     // Not endlessly, whatever is written in the file
@@ -147,7 +150,7 @@ mod tests {
     #[test]
     fn items_are_drawn_where_they_are() {
         let empty = RgbaImage::new(300, 200);
-        let mut item = Item { kind: CIGARETTE.into(), x: 50.0, y: 100.0, length: 120.0, angle: 90.0, thickness: 2.0 };
+        let mut item = Item { kind: CIGARETTE.into(), x: 50.0, y: 100.0, length: 120.0, angle: 90.0, thickness: 2.0, on: true };
         let s = sprite(CIGARETTE).unwrap();
         let picture = image::load_from_memory(s.png).unwrap();
         assert_eq!([f64::from(picture.width()), f64::from(picture.height())], s.size);
@@ -168,6 +171,9 @@ mod tests {
         // White paper in the middle, as in the picture
         assert!(drawn.get_pixel(110, 97).0[..3].iter().all(|c| *c > 225));
 
+        item.on = false;
+        assert_eq!(draw(empty.clone(), std::slice::from_ref(&item)).unwrap(), empty);
+        item.on = true;
         item.kind = "from a newer program".into();
         assert_eq!(draw(empty.clone(), &[item]).unwrap(), empty);
     }

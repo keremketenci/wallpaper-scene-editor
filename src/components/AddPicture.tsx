@@ -3,9 +3,9 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { CigaretteCard } from "@/components/CigaretteCard";
 import { enlarger } from "@/components/Enlarger";
 import { Info } from "@/components/Info";
-import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { NameField } from "@/components/NameField";
 import { BackgroundTools, BrushTools, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
@@ -27,7 +27,7 @@ import {
 } from "@/lib/backend";
 import { autoLabel, knownSpelling, slug, versionNames } from "@/lib/names";
 import { useHistory, useUndoKey } from "@/lib/history";
-import { following, useItems } from "@/lib/items";
+import { closeUp, following, useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { cssColor } from "@/lib/color";
 import { CHECK_COLOR } from "@/lib/screen";
@@ -76,7 +76,8 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const [sharpen, setSharpen] = useState(true);
   const [result, setResult] = useState<Result | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
-  const [mode, setMode] = useState<"place" | "clean" | "items">("place");
+  const [chosenMode, setMode] = useState<"place" | "clean" | "items">("place");
+  const mode = chosenMode === "items" && !items.there ? "place" : chosenMode;
   const [checkColor, setCheckColor] = useState(false);
   const [busy, setBusy] = useBusy("add");
   const [message, setMessage] = useState<MessageContent | null>(null);
@@ -322,7 +323,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
             >
               <ToggleGroupItem value="place">{t("tools.place")}</ToggleGroupItem>
               <ToggleGroupItem value="clean">{t("tools.clean")}</ToggleGroupItem>
-              {(items.items.length > 0 || items.inPicture) && (
+              {items.there && (
                 <ToggleGroupItem value="items">{t("tools.items")}</ToggleGroupItem>
               )}
             </ToggleGroup>
@@ -498,14 +499,19 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
           {result && (
             <section className="space-y-2">
               <h2 className="text-sm text-muted-foreground">{t("add.items")}</h2>
-              <ItemsPanel
+              <CigaretteCard
                 items={items}
-                cut={result.cut}
+                picture={result.cut}
                 smoke={overview?.smoke ?? false}
+                moving={adding}
                 disabled={busy}
-                onAdded={() => {
-                  setMode("items");
+                onMove={(moving) => {
+                  setMode(moving ? "items" : adding ? "place" : mode);
+                  if (!moving) return;
                   setCheckColor(false);
+                  const area = closeUp(items.items[0], result.cut);
+                  // After the picture is there
+                  requestAnimationFrame(() => requestAnimationFrame(() => view.current?.show(...area)));
                 }}
               />
             </section>

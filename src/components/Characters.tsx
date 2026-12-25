@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Cigarette, FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AccessoryList } from "@/components/AccessoryList";
 import { AddAccessory } from "@/components/AddAccessory";
 import { BringBack } from "@/components/BringBack";
+import { CigaretteCard } from "@/components/CigaretteCard";
 import { useConfirm } from "@/components/Confirm";
 import { enlarger } from "@/components/Enlarger";
 import { Info } from "@/components/Info";
-import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
 import { BackgroundTools, BrushTools, NO_STROKES, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
 import { NameField } from "@/components/NameField";
@@ -32,7 +32,7 @@ import {
 import { dressed, loadWardrobe, placeOf, type Wardrobe } from "@/lib/accessories";
 import { cssColor } from "@/lib/color";
 import { useHistory, useUndoKey } from "@/lib/history";
-import { NO_ITEMS, useItems } from "@/lib/items";
+import { closeUp, NO_ITEMS, useItems } from "@/lib/items";
 import { autoLabel, slug, versionNames } from "@/lib/names";
 import { Retouched } from "@/lib/retouch";
 import { CHECK_COLOR } from "@/lib/screen";
@@ -58,7 +58,7 @@ interface Edit {
   recut: boolean;
 }
 
-type Mode = "place" | "clean" | "items";
+type Mode = "place" | "clean";
 
 interface CharactersProps {
   /** Version to show, changed when a new one was added. */
@@ -81,8 +81,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const [mode, setMode] = useState<Mode>("place");
   const items = useItems();
   const [accessories, setAccessories] = useState<Accessory[]>([]);
-  /** The accessory that is moved with the mouse. */
-  const [moving, setMoving] = useState<number | null>(null);
+  /** The accessory that is moved with the mouse, or the cigarette. */
+  const [moving, setMoving] = useState<number | "cigarette" | null>(null);
   /** Looking for another accessory on two pictures. "chosen": there is something to lose. */
   const [adding, setAdding] = useState<"no" | "open" | "chosen">("no");
   /** Not another one: the one that is painted again. */
@@ -131,11 +131,12 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       (v) => v.id !== selected.item.id && v.key === `${selected.item.key.replace(/[^/]*$/, "")}${slug(version)}`,
     );
   const itemsChanged =
-    edit !== null && JSON.stringify([items.tip, items.items]) !== JSON.stringify([edit.cut.tip, edit.cut.items]);
-  const edited = edit !== null && (edit.recut || brush.strokes.length > 0 || itemsChanged);
+    !!selected?.details &&
+    JSON.stringify([items.tip, items.items]) !== JSON.stringify([selected.details.tip, selected.details.items]);
+  const edited = edit !== null && (edit.recut || brush.strokes.length > 0);
   const accessoriesChanged =
     selected !== null && JSON.stringify(accessories) !== JSON.stringify(selected.details?.accessories ?? []);
-  const changed = moved || renamed || versionRenamed || edited || accessoriesChanged || adding === "chosen";
+  const changed = moved || renamed || versionRenamed || edited || itemsChanged || accessoriesChanged || adding === "chosen";
   guard.current.editing = changed;
 
   const fail = useCallback(
@@ -147,12 +148,11 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   );
 
   const stopEditing = () => {
-    history.rewrite((old) => ({ ...old, items: NO_ITEMS, tip: null, inPicture: false, strokes: NO_STROKES }));
+    history.rewrite((old) => ({ ...old, strokes: NO_STROKES }));
     setEdit(null);
     setMode("place");
     setCheckColor(false);
     brush.clear();
-    items.clear();
     setAdding("no");
   };
 
@@ -175,6 +175,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
         history.opened(false);
         setSelected({ item, details, image, wardrobe });
         setAccessories(details?.accessories ?? []);
+        items.load(details?.items ?? NO_ITEMS, details?.tip ?? null);
         setMoving(null);
         setAdding("no");
         setVersion(item.version);
@@ -239,18 +240,17 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     setEdit({ cut, retouched, recut });
   };
 
-  const startEditing = (first: Mode) =>
+  const startEditing = () =>
     work(async () => {
       if (!selected) return;
       setMessage({ kind: "busy", text: t("characters.opening") });
       const cut = await backend.editVersion(selected.item.key);
       await draw(cut, false);
-      history.rewrite((old) => ({ ...old, items: cut.items, tip: cut.tip, inPicture: cut.tip !== null }));
-      items.load(cut.items, cut.tip);
+      setMoving(null);
       setLimit(cut.limit);
       setShadow(true);
-      setMode(first);
-      setCheckColor(first === "clean");
+      setMode("clean");
+      setCheckColor(true);
       setMessage({ kind: "info", text: t("characters.editing") });
     });
 
@@ -278,6 +278,9 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       setMessage({ kind: "busy", text: t("characters.saving") });
       if (edited) {
         await backend.saveEdit(key, brush.strokes, items.tip, items.items);
+        onSaved();
+      } else if (itemsChanged) {
+        await backend.saveItems(key, items.tip, items.items);
         onSaved();
       }
       if (accessoriesChanged) {
@@ -365,6 +368,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const wardrobe = selected?.wardrobe;
   const worn = useMemo(() => wardrobe && dressed(wardrobe, accessories), [wardrobe, accessories]);
   const image = edit?.retouched.canvas ?? worn ?? selected?.image ?? null;
+  const smoking = moving === "cigarette" && items.there && !edit;
   const held = moving === null ? undefined : accessories.find((a) => a.id === moving);
   if (selected && adding !== "no") {
     const pose = selected.item.key.replace(/[^/]*$/, "");
@@ -422,13 +426,12 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               }}
             >
               <ToggleGroupItem value="clean">{t("tools.clean")}</ToggleGroupItem>
-              <ToggleGroupItem value="items">{t("tools.items")}</ToggleGroupItem>
               <ToggleGroupItem value="place">{t("tools.place")}</ToggleGroupItem>
             </ToggleGroup>
           )}
           <UndoButton disabled={busy || !history.canUndo} onUndo={undo} />
           {edit && mode === "clean" && <BrushTools brush={brush} />}
-          {(edit ? mode !== "place" : held) && <ZoomTools view={view} hint={!edit || mode === "items"} />}
+          {(edit ? mode !== "place" : held || smoking) && <ZoomTools view={view} hint={!edit} />}
         </div>
         <div className="relative min-h-0 flex-1 bg-neutral-800">
           {versions.length === 0 && (
@@ -441,9 +444,18 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               width={edit.cut.width}
               height={edit.cut.height}
               background={color}
-              {...(mode === "clean"
-                ? { ...brush.drawing, items: items.items, before }
-                : items.drawing(edit.cut.width, edit.cut.height, busy))}
+              {...brush.drawing}
+              items={items.items}
+              before={before}
+            />
+          ) : smoking && details ? (
+            <PictureView
+              ref={view}
+              image={image}
+              width={details.width}
+              height={details.height}
+              background={color}
+              {...items.drawing(details.width, details.height, busy)}
             />
           ) : held && details ? (
             <PictureView
@@ -476,7 +488,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               height={details?.height ?? 0}
               center={edit?.cut.center ?? details?.center ?? 0}
               place={place}
-              items={edit ? items.items : details?.items}
+              items={items.items}
               background={color}
               onPlace={(p) => !busy && setPlace(p)}
             />
@@ -533,7 +545,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
             {details && !edit && (
               <AccessoryList
                 accessories={accessories}
-                moving={moving}
+                moving={smoking ? null : (moving as number | null)}
                 disabled={busy}
                 onChange={setAccessories}
                 onMove={(id) => {
@@ -549,7 +561,23 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 }}
                 onPaint={(id) => void paintAccessory(id)}
                 onAdd={() => void paintAccessory()}
-              />
+              >
+                <CigaretteCard
+                  items={items}
+                  picture={details}
+                  smoke={overview?.smoke ?? false}
+                  cutOut={details.cutOut}
+                  moving={smoking}
+                  disabled={busy}
+                  onMove={(start) => {
+                    setMoving(start ? "cigarette" : smoking ? null : moving);
+                    if (!start) return;
+                    const area = closeUp(items.items[0], details);
+                    // After the picture is there
+                    requestAnimationFrame(() => requestAnimationFrame(() => view.current?.show(...area)));
+                  }}
+                />
+              </AccessoryList>
             )}
             {details && (
               <section className="space-y-2">
@@ -559,16 +587,6 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 </h2>
                 {edit ? (
                   <>
-                    <ItemsPanel
-                      items={items}
-                      cut={edit.cut}
-                      smoke={overview?.smoke ?? false}
-                      disabled={busy}
-                      onAdded={() => {
-                        setMode("items");
-                        setCheckColor(false);
-                      }}
-                    />
                     <BackgroundTools
                       background={edit.cut.background}
                       checkColor={checkColor}
@@ -584,23 +602,10 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                     </Button>
                   </>
                 ) : (
-                  <>
-                    <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing("clean")}>
-                      <Pencil /> {t("characters.edit")}
-                    </Button>
-                    <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing("items")}>
-                      <Cigarette /> {t("characters.items")}
-                    </Button>
-                  </>
+                  <Button variant="outline" className="w-full" disabled={busy} onClick={() => void startEditing()}>
+                    <Pencil /> {t("characters.edit")}
+                  </Button>
                 )}
-              </section>
-            )}
-            {details?.smoke && !edit && (
-              <section className="space-y-1 text-sm">
-                <h2 className="font-medium">{t("characters.cigarette")}</h2>
-                <p className="text-xs text-muted-foreground">
-                  {t(details.switchable ? "characters.switchable" : "characters.smokeOnly")}
-                </p>
               </section>
             )}
             <Button size="lg" disabled={busy || !changed || !label.trim() || !slug(version) || taken || accessories.some((a) => !a.name.trim())} onClick={() => void save()}>

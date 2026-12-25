@@ -82,11 +82,11 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
   const show = async (item: Version) => {
     wanted.current = item.key;
     try {
-      const [{ place, lit, items }, image] = await Promise.all([
+      const [{ place, items }, image] = await Promise.all([
         backend.versionDetails(item.key),
         loadImage(pictureUrl(`worn/${item.key}`, nextRevision())),
       ]);
-      if (wanted.current === item.key) setCharacter({ key: item.key, image, place, items: lit ? items : [] });
+      if (wanted.current === item.key) setCharacter({ key: item.key, image, place, items });
     } catch (e) {
       if (wanted.current === item.key) fail(e);
     }

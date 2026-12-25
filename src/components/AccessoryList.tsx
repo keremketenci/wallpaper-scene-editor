@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Move, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ColorField } from "@/components/ColorField";
@@ -21,10 +21,13 @@ interface AccessoryListProps {
   /** To change what belongs to it. */
   onPaint: (id: number) => void;
   onAdd: () => void;
+  /** The cigarette, which looks the same but works in another way. */
+  children?: ReactNode;
 }
 
 /** What a version wears: whether at first, its name, its color, and where it is. */
-export function AccessoryList({ accessories, moving, disabled, onChange, onMove, onPaint, onAdd }: AccessoryListProps) {
+export function AccessoryList(props: AccessoryListProps) {
+  const { accessories, moving, disabled, onChange, onMove, onPaint, onAdd, children } = props;
   const { t } = useTranslation();
   /** The one whose color is shown. */
   const [coloring, setColoring] = useState<number | null>(null);
@@ -82,16 +85,19 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
             </Button>
           </div>
           <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              title={t("accessories.repaintHint")}
-              disabled={disabled}
-              onClick={() => onPaint(a.id)}
-            >
-              <Paintbrush /> {t("accessories.repaint")}
-            </Button>
+            {/* Older versions of this program could add those with another color, it cannot be made again */}
+            {!a.paint && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                title={t("accessories.repaintHint")}
+                disabled={disabled}
+                onClick={() => onPaint(a.id)}
+              >
+                <Paintbrush /> {t("accessories.repaint")}
+              </Button>
+            )}
             {!a.fixed && (
               <Button
                 variant={moving === a.id ? "default" : "outline"}
@@ -151,6 +157,7 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
           )}
         </div>
       ))}
+      {children}
       <Button variant="outline" className="w-full" disabled={disabled} onClick={onAdd}>
         <Plus /> {t("accessories.add")}
       </Button>

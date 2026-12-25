@@ -40,11 +40,11 @@ export function tipOf({ x, y, length, angle }: Item): Point {
   return [x + length * Math.cos(radians(angle)), y + length * Math.sin(radians(angle))];
 }
 
-/** Draws items in pixels of the character's picture, like `draw` in items.rs. */
+/** Draws the items that are shown, in pixels of the character's picture, like `draw` in items.rs. */
 export function drawItems(context: CanvasRenderingContext2D, items: Item[]) {
-  for (const { kind, x, y, length, angle, thickness } of items) {
+  for (const { kind, x, y, length, angle, thickness, on } of items) {
     const [sprite, image] = [SPRITES[kind], loaded.get(kind)];
-    if (!sprite || !image) continue;
+    if (!on || !sprite || !image) continue;
     const scale = length / (sprite.end[0] - sprite.start[0]);
     context.save();
     context.imageSmoothingEnabled = true;
@@ -66,6 +66,14 @@ function distance(item: Item, [px, py]: Point): number {
   const along = Math.min(item.length, Math.max(0, dx * cos + dy * sin));
   const half = (sprite.height / 2) * (item.length / (sprite.end[0] - sprite.start[0])) * item.thickness;
   return Math.hypot(dx - along * cos, dy - along * sin) - half;
+}
+
+/** The part of the picture around the cigarette, or where the face is on most pictures: it is small there. */
+export function closeUp(item: Item | undefined, picture: { width: number; height: number; center: number }) {
+  const size = picture.height * 0.2;
+  const [x, y] = item ? [item.x, item.y] : [picture.center, picture.height * 0.17];
+  const left = Math.min(picture.width - size, Math.max(0, x - size / 2));
+  return [left, Math.max(0, y - size / 2), size, size] as const;
 }
 
 type Grab = { what: "tip" } | { what: "turn" } | { what: "move"; dx: number; dy: number };
@@ -111,6 +119,8 @@ export function useItems() {
     items,
     tip,
     inPicture,
+    /** There is something to move. */
+    there: inPicture || items.some((i) => i.on && SPRITES[i.kind]),
     load,
     clear: () => load(NO_ITEMS, null),
     restore: (old: { items: Item[]; tip: Point | null; inPicture: boolean }) => {
@@ -119,8 +129,8 @@ export function useItems() {
     },
     change,
     /** Starts near the face of a standing character. */
-    add: (kind: string, cut: Cut) =>
-      load([{ kind, x: cut.center, y: cut.height * 0.17, length: cut.height * 0.025, angle: 30, thickness: 1 }], null),
+    add: (kind: string, { center, height }: { center: number; height: number }) =>
+      load([{ kind, x: center, y: height * 0.17, length: height * 0.025, angle: 30, thickness: 1, on: true }], null),
     addSmoke: () => {
       load([], null);
       setInPicture(true);

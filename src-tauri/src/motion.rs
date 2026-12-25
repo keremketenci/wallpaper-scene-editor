@@ -887,9 +887,13 @@ pub(crate) mod tests {
         let place = Place { x: 900.0, y: 500.0, scale: 0.5 };
         let add = |pose: &str, version: &str, plain: &RgbImage, crop: [i64; 4]| {
             let alpha = GrayImage::from_pixel(plain.width(), plain.height(), Luma([255]));
+            let [x, y] = [f64::from(plain.width()) * 0.5, f64::from(plain.height()) * 0.17];
+            let cigarette = items::Item {
+                kind: items::CIGARETTE.into(), x, y, length: 5.0, angle: 30.0, thickness: 1.0, on: false,
+            };
             p.add(&NewVersion {
                 character: "Alice", pose, version, label: version, source: &source, source_size: [100, 200],
-                enlarged: Some(&source), plain, alpha: &alpha, crop, tip: None, items: Vec::new(), limit: None, place,
+                enlarged: Some(&source), plain, alpha: &alpha, crop, tip: None, items: vec![cigarette], limit: None, place,
             })
             .unwrap()
         };

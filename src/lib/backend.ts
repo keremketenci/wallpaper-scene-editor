@@ -39,6 +39,8 @@ export interface Item {
   /** Degrees, clockwise; 0 points to the right. */
   angle: number;
   thickness: number;
+  /** Shown until that is changed in Wallpaper Engine. */
+  on: boolean;
 }
 
 /** Something a version wears that can be taken off, see accessories.rs. */
@@ -53,11 +55,14 @@ export interface Accessory {
   scale: number;
   /** The picture of the version was drawn with it. */
   drawn: boolean;
-  /** Cannot be taken off, only its color can be changed. */
+  /** Cannot be taken off, only its color can be changed. Only from an older version of this program. */
   fixed?: boolean;
-  /** Set if it can have another color: the one it was drawn in, and the one it has at first. */
+  /**
+   * Set if it can have another color: the one it was drawn in, and the one it has at first. Only from an
+   * older version of this program.
+   */
   paint?: { own: Color; color: Color };
-  /** How it was cut out. Only the backend reads it. */
+  /** What it was cut out of. Only the backend reads it. */
   made?: unknown;
 }
 
@@ -65,30 +70,17 @@ export interface Accessory {
 export interface Reopened {
   width: number;
   height: number;
-  how: How;
-  /** The second picture is not known anymore and has to be chosen again. */
+  /** The version itself has it, not the second picture. */
+  drawn: boolean;
+  /** The second picture is not known anymore, so it only shows what was cut out. */
   missing: boolean;
-  /** There was no second picture. */
-  alone: boolean;
 }
 
 /** Left, top, width and height. */
 export type Area = [number, number, number, number];
 
-/** What to do with what was chosen on a picture, see `How` in accessories.rs. */
-export interface How {
-  /** The version itself has it, not the second picture. */
-  drawn: boolean;
-  removable: boolean;
-  colored: boolean;
-  /** Only the gold there is meant. */
-  gold: boolean;
-  /** Lines along the arms. */
-  ways: [Point, Point][];
-}
-
 /** What a version is compared with. */
-export type Second = "none" | { version: string } | { file: string };
+export type Second = { version: string } | { file: string };
 
 /** A wallpaper in the list. */
 export interface Wallpaper {
@@ -165,10 +157,10 @@ export interface Details {
   height: number;
   center: number;
   place: Place;
-  smoke: boolean;
-  switchable: boolean;
-  /** The cigarette is shown until that is changed in Wallpaper Engine. */
-  lit: boolean;
+  /** The picture was drawn with a cigarette that is a layer of its own in the wallpaper. */
+  cutOut: boolean;
+  /** Where smoke starts if the cigarette is part of the picture. In pixels of the finished picture. */
+  tip: Point | null;
   items: Item[];
   accessories: Accessory[];
 }
@@ -177,9 +169,6 @@ export interface Details {
 export interface Editing extends Cut {
   background: Background;
   limit: number;
-  /** In pixels of the finished picture. */
-  tip: Point | null;
-  items: Item[];
 }
 
 /** A brush line, in pixels of the original picture. */
@@ -319,12 +308,13 @@ export const backend = {
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
     invoke<void>("save_edit", { key, strokes, tip, items }),
+  saveItems: (key: string, tip: Point | null, items: Item[]) => invoke<void>("save_items", { key, tip, items }),
   /** The results are the pictures `compare/picture` and `compare/other`, with `compare/things` and `compare/other-things`. */
   comparePictures: (key: string, second: Second) =>
     inOrder(() => invoke<{ width: number; height: number; sharp: boolean }>("compare_pictures", { key, second })),
   /** `chosen` has a byte for every pixel of the area, 255 where it is. Returns four numbers and raw pixels, see commands.rs. */
-  tryAccessory: (chosen: Uint8Array, area: Area, how: How, color: Color) =>
-    invoke<ArrayBuffer>("try_accessory", chosen, { headers: { chosen: JSON.stringify({ area, how, color }) } }),
+  tryAccessory: (chosen: Uint8Array, area: Area, drawn: boolean) =>
+    invoke<ArrayBuffer>("try_accessory", chosen, { headers: { chosen: JSON.stringify({ area, drawn }) } }),
   /** Adds what was tried last. */
   /** What was painted is the picture `painted-before` then; the rest is like after `comparePictures`. */
   reopenAccessory: (key: string, id: number) => inOrder(() => invoke<Reopened>("reopen_accessory", { key, id })),
