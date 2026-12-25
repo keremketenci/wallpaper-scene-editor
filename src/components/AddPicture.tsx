@@ -380,6 +380,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
                 value={names.version}
                 known={versionsKnown.known}
                 more={{ label: t("add.otherVersions"), names: versionsKnown.others, on: true }}
+                taken={versionsKnown.taken}
                 onChange={(version) => setNames((n) => ({ ...n, version }))}
               />
             </div>

@@ -167,6 +167,7 @@
     "failed": "Real-ESRGAN bu bilgisayarda çalışmadı, nedeni büyük ihtimalle ekran kartı. Görsel onsuz büyütüldü ve biraz daha yumuşak.",
     "sizeHint": "Resimden otomatik anlaşılır. Yalnızca karakterin ekranda nereden başlayacağını belirler, kesim kalitesini etkilemez. Yerini ve boyutunu sonra değiştirebilirsin.",
     "otherPoses": "Diğer karakterlerin pozlarını göster",
+    "taken": "zaten var",
     "otherVersions": "Diğer karakterlerin versiyonlarını göster",
     "items": "Öğeler (isteğe bağlı)",
     "continue": "Devam",

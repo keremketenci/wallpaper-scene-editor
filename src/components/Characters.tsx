@@ -296,7 +296,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     });
 
   const details = selected?.details;
-  const names = selected && versionNames(selected.item, versions);
+  const names = selected && versionNames(selected.item, versions.filter((v) => v.id !== selected.item.id));
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const before = useOriginal(edit?.retouched);
   const image = edit?.retouched.canvas ?? selected?.image ?? null;
@@ -376,6 +376,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 value={version}
                 known={names?.known ?? []}
                 more={{ label: t("add.otherVersions"), names: names?.others ?? [], on: true }}
+                taken={names?.taken}
                 disabled={busy}
                 onChange={nameVersion}
               />

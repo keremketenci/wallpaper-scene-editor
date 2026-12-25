@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { ChevronDownIcon } from "lucide-react";
-import { LONGEST_NAME } from "@/lib/names";
+import { useTranslation } from "react-i18next";
+import { LONGEST_NAME, slug } from "@/lib/names";
 import { Input } from "@/shadcn/ui/input";
 import { Switch } from "@/shadcn/ui/switch";
 
@@ -12,12 +13,15 @@ interface NameFieldProps {
   known: string[];
   /** More names, listed while a switch below the others is on. `on`: it is at first. */
   more?: { label: string; names: string[]; on?: boolean };
+  /** Folder names (`slug`) that are listed but cannot be chosen: they exist already. */
+  taken?: string[];
   disabled?: boolean;
   onChange: (value: string) => void;
 }
 
 /** Text field with a list of the names already in use. */
-export function NameField({ label, value, known, more, disabled, onChange }: NameFieldProps) {
+export function NameField({ label, value, known, more, taken, disabled, onChange }: NameFieldProps) {
+  const { t } = useTranslation();
   const [all, setAll] = useState(more?.on ?? false);
   const extra = more?.names ?? [];
   const names = all ? [...known, ...extra] : known;
@@ -45,9 +49,11 @@ export function NameField({ label, value, known, more, disabled, onChange }: Nam
                 <Autocomplete.Item
                   key={name}
                   value={name}
-                  className="cursor-default rounded-md px-1.5 py-1 outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                  disabled={taken?.includes(slug(name))}
+                  className="flex cursor-default items-center justify-between gap-2 rounded-md px-1.5 py-1 outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:text-muted-foreground/60 data-disabled:data-highlighted:bg-transparent"
                 >
                   {name}
+                  {taken?.includes(slug(name)) && <span className="shrink-0 text-xs">{t("add.taken")}</span>}
                 </Autocomplete.Item>
               )}
             </Autocomplete.List>
