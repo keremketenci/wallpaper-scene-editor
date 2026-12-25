@@ -53,6 +53,22 @@ export interface Accessory {
   scale: number;
   /** The picture of the version was drawn with it. */
   drawn: boolean;
+  /** Cannot be taken off, only its color can be changed. */
+  fixed?: boolean;
+  /** Set if it can have another color: the one it was drawn in, and the one it has at first. */
+  paint?: { own: Color; color: Color };
+}
+
+/** What to do with what was chosen on a picture, see `How` in accessories.rs. */
+export interface How {
+  /** The version itself has it, not the second picture. */
+  drawn: boolean;
+  removable: boolean;
+  colored: boolean;
+  /** Only the gold there is meant. */
+  gold: boolean;
+  /** Lines along the arms. */
+  ways: [Point, Point][];
 }
 
 /** What a version is compared with. */
@@ -260,6 +276,8 @@ export const backend = {
   overview: () => invoke<Overview>("overview"),
   importPicture: (path: string) => invoke<string>("import_picture", { path }),
   openPicture: (name: string) => invoke<Picture>("open_picture", { name }),
+  /** Whether the open picture has no background, if the program got that wrong. */
+  setTransparent: (clear: boolean) => invoke<Picture>("set_transparent", { clear }),
   cut: (size: Size, limit: number, shadow: boolean, sharpen: boolean) =>
     invoke<Cut>("cut", { size, limit, shadow, sharpen }),
   suggestPlace: (character: string, pose: string, size: Size) =>
@@ -277,8 +295,8 @@ export const backend = {
   /** The results are the pictures `compare/picture`, `compare/other` and `compare/parts`. */
   comparePictures: (key: string, second: Second) =>
     invoke<{ width: number; height: number; sharp: boolean }>("compare_pictures", { key, second }),
-  /** `chosen` is a PNG, white where it is. `drawn`: the version itself has it. See `compare/with` and `compare/without`. */
-  tryAccessory: (chosen: number[], drawn: boolean) => invoke<void>("try_accessory", { chosen, drawn }),
+  /** `chosen` is a PNG, white where it is. See `compare/with`, in this color if it can have one, and `compare/without`. */
+  tryAccessory: (chosen: number[], how: How, color: Color) => invoke<void>("try_accessory", { chosen, how, color }),
   /** Adds what was tried last. */
   addAccessory: (name: string, on: boolean) => invoke<void>("add_accessory", { name, on }),
   closeComparison: () => invoke<void>("close_comparison"),
@@ -318,7 +336,7 @@ export const backend = {
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
  * worn/<key> (with what it wears at first), bare/<key> (without all of that), free/<key> (worn, but nothing hides
- * the eyes), accessory/<id>/<key>, compare/<picture, other, parts, with or without>,
+ * the eyes), accessory/<id>/<key>, painted/<id>/<key> (where its color can change), compare/<picture, other, parts, with or without>,
  * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>, font/<file>.
  */
 export function pictureUrl(path: string, revision?: number): string {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, NaiveDateTime, TimeZone};
 use serde::Serialize;
 
-use crate::cutout;
+use crate::cutout::{self, Background, Kind};
 use crate::problem::{At, Problem, Result};
 use crate::project::{BEFORE_EDIT, Place, Project, REMOVED_TIME, Version, Wallpaper, read, slug, subfolders, tidy, write};
 
@@ -125,7 +125,6 @@ impl Project {
     }
 
     fn put_back(&self, mut v: Version) -> Result<String> {
-        let w = self.load()?;
         let versions = self.versions()?;
         let place = self.old_place(&v)?;
         let (from, old_info, old_picture) = (v.folder.clone(), v.info.clone(), v.picture());
@@ -146,8 +145,8 @@ impl Project {
             n += 1;
             v.info.label = format!("{label} ({n})");
         }
-        if w.numbers().chain(versions.iter().map(|v| v.info.id)).any(|id| id == v.info.id) {
-            v.info.id = self.new_number(&w)?;
+        if versions.iter().map(|v| v.info.id).any(|id| id == v.info.id) {
+            v.info.id = self.new_number()?;
         }
 
         v.folder = folder_of(&v.key);
@@ -165,7 +164,6 @@ impl Project {
             v.save()?;
             let (mut w, _) = self.put_pictures(&v)?;
             w.place(&v, place)?;
-            w.list(&self.versions()?);
             self.save(&mut w)
         };
         if let Err(problem) = store() {
@@ -190,7 +188,9 @@ impl Project {
         }
         for (_, folder) in subfolders(&self.root.join("backups")).unwrap_or_default().iter().rev() {
             let w = Wallpaper::read(&folder.join("scene.json"), &folder.join("project.json"));
-            if let Ok(place) = w.and_then(|w| w.place_of(v)) {
+            let Ok(w) = w else { continue };
+            // Another one may have had the same names meanwhile
+            if let (true, Ok(place)) = (w.lists(v), w.place_of(v)) {
                 return Ok(place);
             }
         }
@@ -201,7 +201,7 @@ impl Project {
             }
         }
         let picture = cutout::open(&v.picture())?;
-        let size = cutout::guess_size(&picture, &cutout::background(&picture));
+        let size = cutout::guess_size(&picture, &Background { kind: Kind::Clear, color: [0; 3] });
         Ok(cutout::auto_place(&cutout::alpha(&picture), size))
     }
 }
@@ -267,7 +267,7 @@ mod tests {
         // While she was gone, Bob became the one that is shown at first
         let settings = |t: &[String; 2]| {
             let mut project: serde_json::Value = serde_json::from_str(&t[1]).unwrap();
-            project["general"]["properties"]["character"]["value"].take();
+            project["general"]["properties"]["charactername"]["value"].take();
             project
         };
         assert_eq!(settings(&texts()), settings(&before));

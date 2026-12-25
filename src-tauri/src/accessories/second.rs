@@ -5,7 +5,7 @@ use std::path::Path;
 use image::{DynamicImage, RgbaImage};
 
 use super::{Compared, compare};
-use crate::cutout::{self, Kind};
+use crate::cutout::{self, Background, Kind};
 use crate::enlarger;
 use crate::motion::Alignment;
 use crate::problem::{Problem, Result};
@@ -33,8 +33,8 @@ impl Project {
     pub fn compare_file(&self, key: &str, path: &Path) -> Result<(Compared, bool)> {
         let v = self.version(key)?;
         let picture = cutout::open(&v.picture())?;
-        let source = cutout::open(path)?;
-        let Finished { picture: second, crop, factor, sharp, dark } = finished(&source)?;
+        let (source, background) = cutout::behind(cutout::open(path)?, None);
+        let Finished { picture: second, crop, factor, sharp, dark } = finished(&source, background)?;
         let size = [source.width(), source.height()];
         let mut ways: Vec<_> = Alignment::new(&v.info, size, crop, factor).into_iter().collect();
         ways.extend(Alignment::of_shapes(&picture, &second));
@@ -58,8 +58,7 @@ struct Finished {
 }
 
 /// Cut out like a new version, with the usual settings.
-fn finished(source: &RgbaImage) -> Result<Finished> {
-    let background = cutout::background(source);
+fn finished(source: &RgbaImage, background: Background) -> Result<Finished> {
     let limit = background.default_limit();
     let size = cutout::guess_size(source, &background);
     let whole = [0, 0, i64::from(source.width()), i64::from(source.height())];

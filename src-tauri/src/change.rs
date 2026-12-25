@@ -3,6 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::choose::WHO;
 use crate::project::{Version, Wallpaper, has_script, number_after, order};
 
 const CHANGE_JS: &str = include_str!("scripts/characters_change.js");
@@ -36,10 +37,15 @@ impl Wallpaper {
         let useful = layers.len() > 1;
         let table: Map<String, Value> = layers.iter().map(|(v, id)| (v.value(), id.clone())).collect();
         let Some(group) = self.group_mut() else { return };
-        if useful {
-            let script = CHANGE_JS.replace("\r\n", "\n").replace("%s", &Value::Object(table).to_string());
+        if !layers.is_empty() {
+            // Also shows the chosen one, see `choose`
+            let shown: Vec<Version> = layers.iter().map(|(v, _)| (*v).clone()).collect();
+            let script = CHANGE_JS
+                .replace("\r\n", "\n")
+                .replace("%choices", &Self::choice_table(&shown).to_string())
+                .replace("%s", &Value::Object(table).to_string());
             group["visible"] = json!({ "script": script, "value": true });
-        } else if group.get("visible").is_some_and(|v| v.is_null() || has_script(v, "characterchange")) {
+        } else if group.get("visible").is_some_and(|v| v.is_null() || has_script(v, CHANGE)) {
             // Version 1.8 and 1.9 left a null
             group["visible"] = true.into();
         }
@@ -54,7 +60,7 @@ impl Wallpaper {
             return;
         }
         // The last category that belongs to the characters
-        let before = ["groupcharactermotion", "groupcigarette", "character"].iter().find_map(|name| properties.get(*name));
+        let before = ["groupcharactermotion", "groupcigarette", WHO].iter().find_map(|name| properties.get(*name));
         let before = before.map_or(0, order);
         let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
         let at = properties.values().map(order).filter(|n| next.is_none_or(|next| *n < next)).max().unwrap_or(before) + 1;
@@ -123,7 +129,7 @@ mod tests {
         // One character alone cannot change
         add("Alice");
         let mut w = p.load().unwrap();
-        assert!(ours(&w).is_empty() && script(&mut w).is_none());
+        assert!(ours(&w).is_empty() && script(&mut w).is_some());
 
         let bob = add("Bob");
         let mut w = p.load().unwrap();
@@ -145,29 +151,13 @@ mod tests {
         assert_eq!((sorted(&w), &settings[CHANGE]["value"], &settings["characterchange1"]["value"]), (all, &json!("60"), &json!(false)));
         assert_eq!(settings["characterchange2"]["text"], "Robert");
 
-        // "No character" is the last one in the list, once, and no character of its own
-        let values = |w: &Wallpaper| -> Vec<Value> {
-            let options = w.project["general"]["properties"]["character"]["options"].as_array().unwrap();
-            options.iter().map(|o| o["value"].clone()).collect()
-        };
-        let mut w = p.load().unwrap();
-        assert_eq!(values(&w), ["1", "2", "none"]);
-        assert_eq!(w.project["general"]["properties"]["character"]["value"], "1");
-        assert_eq!(w.project["general"]["properties"][RANDOM]["condition"], "character.value != 'none' && characterchange.value != 'off'");
-        assert_eq!(w.project["general"]["properties"]["mousereaction"]["condition"], "character.value != 'none'");
-        // It can be what is shown at first
-        w.project["general"]["properties"]["character"]["value"] = "none".into();
-        p.save(&mut w).unwrap();
-        let carol = add("Carol");
-        let w = p.load().unwrap();
-        assert_eq!(values(&w), ["1", "2", "3", "none"]);
-        assert_eq!(w.project["general"]["properties"]["character"]["value"], "none");
-        assert_eq!(w.project["general"]["properties"]["mousereaction"]["condition"], "character.value != 'none'");
-        p.remove(&carol.key).unwrap();
-        assert_eq!(values(&p.load().unwrap()), ["1", "2", "none"]);
+        // The settings that do nothing without a character are not shown then
+        assert_eq!(settings[RANDOM]["condition"], "!removecharacter.value && characterchange.value != 'off'");
+        assert_eq!(settings["mousereaction"]["condition"], "!removecharacter.value");
 
+        // One alone has no category, but it can still be removed
         p.remove(&bob.key).unwrap();
         let mut w = p.load().unwrap();
-        assert!(ours(&w).is_empty() && script(&mut w).is_none());
+        assert!(ours(&w).is_empty() && script(&mut w).unwrap().contains("[\"version_alice__standing\",[\"1\"]]"));
     }
 }

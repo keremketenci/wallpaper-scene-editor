@@ -194,7 +194,7 @@ export function BackgroundTools(props: BackgroundToolsProps) {
         <Checkbox checked={checkColor} onCheckedChange={(checked) => onCheckColor(checked)} />
         {t("tools.checkColor")}
       </label>
-      {(background === "green" || background === "flat") && (
+      {background !== "clear" && (
         <div className="space-y-3 pt-1 text-sm">
           <div>{t("tools.strength")}</div>
           <Slider

@@ -480,10 +480,18 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 <p className="text-xs text-destructive">{t("problems.versionExists", { detail: version.trim() })}</p>
               )}
             </section>
-            <label className="space-y-2 text-sm font-medium">
-              {t("characters.name")}
-              <Input className="mt-2 font-normal" value={label} disabled={busy} onChange={(e) => setLabel(e.target.value)} />
-            </label>
+            <section className="space-y-2">
+              <h2 className="flex items-center gap-1 text-sm font-medium">
+                {t("characters.name")}
+                <Info text={t("characters.nameHint")} />
+              </h2>
+              <Input
+                aria-label={t("characters.name")}
+                value={label}
+                disabled={busy}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </section>
             <section className="space-y-2">
               <h2 className="flex items-center gap-1 text-sm font-medium">
                 {t("characters.position")}

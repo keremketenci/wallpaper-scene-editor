@@ -1,5 +1,5 @@
 'use strict';
-// "Cigarette position X", "Y", "size" and "angle" of one "Character" value. It turns around the end
+// "Cigarette position X", "Y", "size" and "angle" of one version. It turns around the end
 // in the mouth. Written by Wallpaper Scene Editor.
 const ID = '%id';
 // The end in the mouth, the way from there to the middle of the picture, and where it points to

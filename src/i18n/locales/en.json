@@ -133,10 +133,10 @@
     "fill": "Close-up that fills the screen (arms cut off)"
   },
   "background": {
-    "clear": "Background: already transparent, nothing has to be cut out.",
+    "clear": "Background: already transparent, nothing has to be cut out. If you see a background, choose \"not transparent\" below.",
     "green": "Background: dark green.",
     "flat": "Background: one plain color. Parts of the character in the same color may disappear, so check the result.",
-    "busy": "The background is not one plain color, so it cannot be removed. A painted gray checkerboard also ends up here."
+    "busy": "The background is not one plain color, so only some of it can be removed. Better ask the AI for a plain dark green background, RGB(22, 33, 29). Or cut it out anyway, move the slider and erase the rest with \"Clean up by hand\". A painted gray checkerboard also ends up here."
   },
   "add": {
     "empty": "The inbox is empty. Drop pictures here, or put them into the inbox folder.",
@@ -150,7 +150,6 @@
     "pose": "Pose",
     "version": "Version",
     "namesHint": "Leave the version at \"Original\". Only for the same pose with other clothes, for example: pick the existing pose and type a new version, such as \"Red dress\".",
-    "nameInList": "Name in Wallpaper Engine: {{name}}",
     "stepSize": "Size on the screen",
     "stepCheck": "Check and adjust",
     "opening": "Opening the picture…",
@@ -176,12 +175,17 @@
     "sharpen": "Enlarge with AI (Real-ESRGAN)",
     "sharpenSmall": "The picture is small, this makes it sharper on the screen. Off: it is added as it is, which is faster.",
     "sharpenLarge": "Not needed, the picture is large enough. It is added as it is.",
-    "checkClear": "The picture was already transparent, nothing was cut out. Move the character to its place and add it."
+    "checkClear": "The picture was already transparent, nothing was cut out. Move the character to its place and add it.",
+    "transparent": "This picture is",
+    "isTransparent": "transparent",
+    "notTransparent": "not transparent",
+    "transparentHint": "The program looks at the picture and chooses. If it is wrong, choose the other one, also after cutting out. \"Transparent\": nothing is behind the character, the picture is used as it is. \"Not transparent\": there is a background, and it is removed. What is left can be erased with \"Clean up by hand\" above the picture."
   },
   "characters": {
     "version": "Name of the version",
     "versionHint": "The name in the list on the left. Give this one another name, for example \"White bikini\", and \"Original\" is free for a new picture of the same pose. The settings in Wallpaper Engine stay.",
-    "name": "Name in Wallpaper Engine",
+    "name": "Name in \"Change Automatically\"",
+    "nameHint": "The lists in Wallpaper Engine show the character, the pose and the version. This longer name is in the category \"Change Automatically\", where every picture can be left out.",
     "position": "Position and size",
     "cigarette": "Cigarette setting",
     "switchable": "Hides the cigarette and the smoke.",
@@ -439,7 +443,6 @@
     "versionExists": "This pose already has the version \"{{detail}}\". Type another version name.",
     "noLayer": "\"{{detail}}\" has no layer in the wallpaper. It was probably removed in the Wallpaper Engine editor.",
     "lastPicture": "This is the only picture in the wallpaper, so it cannot be removed.",
-    "busyBackground": "The background is not one plain color, so it cannot be removed. Ask the AI for a plain dark green background, RGB(22, 33, 29).",
     "nothingLeft": "Only background was found, so nothing is left of the picture. If there is a slider \"Remove background\", move it to the left.",
     "esrganFailed": "Real-ESRGAN could not enlarge the picture. {{detail}}",
     "noOriginal": "The original picture of \"{{detail}}\" is missing in its folder (steps), so it cannot be edited.",
@@ -452,7 +455,8 @@
     "nothingFound": "No character was found on this picture.",
     "downloadFailed": "The download did not work. Check the internet connection and try again. {{detail}}",
     "downloadWrong": "The downloaded file is not the expected one, so it was not used. Try again later.",
-    "nothingChosen": "Choose or paint something on the picture first."
+    "nothingChosen": "Choose or paint something on the picture first.",
+    "noGold": "No gold was found where you painted. Paint over it completely, or turn off \"only the gold\" and paint exactly over it."
   },
   "tools": {
     "place": "Place on screen",
@@ -496,7 +500,7 @@
   },
   "accessories": {
     "title": "Accessories",
-    "hint": "Things that can be taken off, such as a blindfold, a headband or a mole. The switch sets whether it is worn at first. In Wallpaper Engine each one has its own switch in the category \"Accessories\", shown for this character only.",
+    "hint": "Things that can be taken off, such as a blindfold, a headband or a mole, and things that can get another color, such as glasses. The switch sets whether it is worn at first, the round button its color at first. In Wallpaper Engine each one has its own settings in the category \"Accessories\", shown for this character only.",
     "add": "Add an accessory",
     "added": "Added. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
     "wear": "Wear \"{{name}}\"",
@@ -537,6 +541,22 @@
       "result": "Result",
       "original": "Original"
     },
-    "baseHint": "Which picture you paint on. \"Original\" shows the same one without the paint."
+    "baseHint": "Which picture you paint on. \"Original\" shows the same one without the paint.",
+    "color": "Color at first",
+    "ownColor": "Its own color",
+    "paintOnly": "Only another color (glasses…)",
+    "paintOnlyHint": "For glasses, bracelets and other jewelry of gold. This picture is enough: paint roughly over it, the program finds the gold. Bracelets can also be made to come off, then the program draws the arm behind them.",
+    "paintGold": "Paint roughly over the glasses or the bracelets. The program finds the gold there. If something else gets the color too, erase the paint there.",
+    "arm": "Arm",
+    "armHint": "If the arm looks wrong without its bracelets: draw a line along the arm, across the bracelets. It shows the program which way the arm goes. Undo takes the last line back.",
+    "recolored": "Result: another color",
+    "can": "In Wallpaper Engine it can…",
+    "canHint": "What people who use your wallpaper can change. Leave out \"come off\" for something the character holds, such as glasses.",
+    "colored": "get another color",
+    "gold": "only the gold",
+    "goldHint": "On: paint roughly, only what is of gold gets the color. Off: exactly what you paint gets it, also things that are not of gold.",
+    "removable": "come off",
+    "test": "Color to try",
+    "testHint": "Only to look at the result here. It is saved in its own color. You can choose the color it has at first in the list afterwards."
   }
 }

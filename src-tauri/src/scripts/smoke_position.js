@@ -1,5 +1,5 @@
 'use strict';
-// Smoke position per "Character" value. Written by Wallpaper Scene Editor.
+// Smoke position per version. Written by Wallpaper Scene Editor.
 // For a cigarette that is a layer of its own also: the end in the mouth, how far its sliders move it
 // to the left, right, down and up, and 1 if it has its own switch. The smoke follows its settings.
 const SMOKE = %s;
@@ -12,7 +12,7 @@ function part(slider, down, up) {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const id = shared.character || settings.character;
+	const id = shared.character;
 	const p = SMOKE[id];
 	value.x = p ? p[0] : base.x;
 	value.y = p ? p[1] : base.y;

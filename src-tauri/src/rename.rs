@@ -49,8 +49,8 @@ impl Project {
             }
             v.save()?;
             let mut w = self.load()?;
-            if let Some(layer) = w.layer(&v).filter(|_| !same) {
-                let place = w.place_of(&v)?;
+            if let Some(layer) = w.layer(&old).filter(|_| !same) {
+                let place = w.place_of(&old)?;
                 let cigarette = w.cigarette_layer(&old);
                 self.put_motion(&v)?;
                 w.rename_layer(layer, &old.asset(), &v.asset());
@@ -61,7 +61,6 @@ impl Project {
                 }
                 w.place(&v, place)?;
             }
-            w.list(&self.versions()?);
             self.save(&mut w)
         };
         if let Err(problem) = store() {
@@ -167,7 +166,7 @@ mod tests {
             assert!(p.has_asset(&(v.asset() + part)), "{part}");
         }
         let properties = &w.project["general"]["properties"];
-        assert_eq!((&properties["charactersize1"]["value"], &properties["character"]["options"][0]["label"]), (&1.5.into(), &"Alice in white".into()));
+        assert_eq!((&properties["charactersize1"]["value"], &properties["version_alice__standing"]["options"][0]["label"]), (&1.5.into(), &"White bikini".into()));
         assert_eq!(p.photos().unwrap()[0].key.as_deref(), Some(key.as_str()));
         assert_eq!(p.photo(&p.photos().unwrap()[0].name).unwrap(), (shot(&key), 640));
 

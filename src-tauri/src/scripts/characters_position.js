@@ -1,5 +1,5 @@
 'use strict';
-// "Position X", "Position Y" and "Size" of each "Character" value. Written by Wallpaper Scene Editor.
+// "Position X", "Position Y" and "Size" of each version. Written by Wallpaper Scene Editor.
 // All characters are below this layer. The top middle of the picture stays where it is when the
 // size changes, so a smaller character shows its feet.
 // Top middle, width and height of each picture at size 1
@@ -38,7 +38,7 @@ function react(settings, left, bottom, width, height) {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const id = shared.character || settings.character; // see characters_change.js
+	const id = shared.character; // see characters_change.js
 	const place = TOP[id];
 	value.x = value.y = 0;
 	if (!place) return value;

@@ -4,6 +4,7 @@
 //! that puts it on again, before the character moves, so that it bends together with the hair and the face.
 
 mod effect;
+mod gold;
 mod second;
 
 use std::path::PathBuf;
@@ -40,33 +41,76 @@ pub struct Accessory {
     pub scale: f64,
     /// The picture of the version was drawn with it.
     pub drawn: bool,
+    /// It cannot be taken off, only its color can be changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    /// Set if it can have another color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<Paint>,
 }
 
 fn one() -> f64 {
     1.0
 }
 
-/// A part of a picture. The left half is what it looks like, the right half where it is, white on black.
-/// The effect uses the same picture.
+/// Another color for something that is drawn in shades of one color, such as gold.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Paint {
+    /// The color it was drawn in. With this one it looks as it was drawn.
+    pub own: [u8; 3],
+    /// The one it has, until that is changed in Wallpaper Engine.
+    pub color: [u8; 3],
+}
+
+/// How light a color is, from 0 to 255.
+fn light(c: [f64; 3]) -> f64 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+}
+
+impl Paint {
+    fn plain(own: [u8; 3]) -> Self {
+        Self { own, color: own }
+    }
+    /// What becomes of a color. Shadows stay shadows and what shines still shines. `accessory.frag` and
+    /// `recolor` in accessories.ts do the same.
+    fn over(&self, c: [f64; 3]) -> [f64; 3] {
+        let [own, color] = [self.own, self.color].map(|c| c.map(f64::from));
+        let far = (0..3).map(|i| (own[i] - color[i]).abs()).fold(0.0, f64::max);
+        let change = ((far - 2.0) / 14.0).clamp(0.0, 1.0);
+        let (now, middle) = (light(c), light(own).clamp(40.0, 215.0));
+        [0, 1, 2].map(|i| {
+            let new = if now < middle {
+                color[i] * now / middle
+            } else {
+                color[i] + (255.0 - color[i]) * (now - middle) / (255.0 - middle) * 0.8
+            };
+            c[i] + (new - c[i]) * change
+        })
+    }
+}
+
+/// A part of a picture. The left half is what it looks like. The right half says where it is, in red, and
+/// what can have another color, in green. The effect uses the same picture.
 #[derive(Clone)]
 pub struct Patch(pub RgbaImage);
 
 impl Patch {
-    fn new(picture: &RgbaImage, part: &GrayImage, [left, top, w, h]: [u32; 4]) -> Self {
+    fn new(picture: &RgbaImage, part: &GrayImage, paint: Option<&GrayImage>, [left, top, w, h]: [u32; 4]) -> Self {
         Self(RgbaImage::from_fn(2 * w, h, |x, y| {
             if x < w {
                 *picture.get_pixel(left + x, top + y)
             } else {
                 let Luma([v]) = *part.get_pixel(left + x - w, top + y);
-                Rgba([v, v, v, 255])
+                let colored = paint.map_or(0, |m| m.get_pixel(left + x - w, top + y)[0]);
+                Rgba([v, colored, 0, 255])
             }
         }))
     }
-    /// Color times strength, strength, and how much of it counts, between four pixels.
-    fn sample(&self, [x, y]: Point) -> ([f64; 4], f64) {
+    /// Color times strength, strength, how much of it counts, and how much is painted, between four pixels.
+    fn sample(&self, [x, y]: Point) -> ([f64; 4], f64, f64) {
         let (w, h) = (i64::from(self.0.width() / 2), i64::from(self.0.height()));
         let (left, top) = (x.floor(), y.floor());
-        let (mut color, mut part) = ([0.0; 4], 0.0);
+        let (mut color, mut part, mut painted) = ([0.0; 4], 0.0, 0.0);
         for (dx, wx) in [(0, 1.0 - (x - left)), (1, x - left)] {
             for (dy, wy) in [(0, 1.0 - (y - top)), (1, y - top)] {
                 let (px, py) = (left as i64 + dx, top as i64 + dy);
@@ -79,13 +123,15 @@ impl Patch {
                     color[i] += f64::from(c[i]) * a;
                 }
                 color[3] += a;
-                part += f64::from(self.0.get_pixel((px + w) as u32, py as u32)[0]) / 255.0 * wx * wy;
+                let there = self.0.get_pixel((px + w) as u32, py as u32);
+                part += f64::from(there[0]) / 255.0 * wx * wy;
+                painted += f64::from(there[1]) / 255.0 * wx * wy;
             }
         }
-        (color, part)
+        (color, part, painted)
     }
     /// Puts it on a picture; `place` is where it goes, like `area`.
-    fn put(&self, picture: &mut RgbaImage, place: [f64; 4]) {
+    fn put(&self, picture: &mut RgbaImage, place: [f64; 4], paint: Option<&Paint>) {
         let [left, top, w, h] = place;
         let (sx, sy) = (f64::from(self.0.width() / 2) / w, f64::from(self.0.height()) / h);
         let range = |from: f64, size: f64, end: u32| {
@@ -94,19 +140,30 @@ impl Patch {
         for y in range(top, h, picture.height()) {
             for x in range(left, w, picture.width()) {
                 let at = [(f64::from(x) + 0.5 - left) * sx - 0.5, (f64::from(y) + 0.5 - top) * sy - 0.5];
-                let (color, part) = self.sample(at);
-                if part <= 0.0 {
+                let (color, part, painted) = self.sample(at);
+                let paint = paint.filter(|_| painted > 0.0);
+                if part <= 0.0 && paint.is_none() {
                     continue;
                 }
                 let under = picture.get_pixel_mut(x, y);
                 let below = f64::from(under[3]) / 255.0 * (1.0 - part);
                 let a = below + color[3] * part;
+                let mut now = [0, 1, 2].map(|c| (f64::from(under[c]) * below + color[c] * part) / a.max(0.001));
+                if let Some(paint) = paint {
+                    let other = paint.over(now);
+                    now = [0, 1, 2].map(|c| now[c] + (other[c] - now[c]) * painted);
+                }
                 for c in 0..3 {
-                    under[c] = ((f64::from(under[c]) * below + color[c] * part) / a.max(0.001)).round() as u8;
+                    under[c] = now[c].round() as u8;
                 }
                 under[3] = (a * 255.0).round() as u8;
             }
         }
+    }
+    /// Where it can have another color, for the window.
+    pub fn painted(&self) -> RgbaImage {
+        let w = self.0.width() / 2;
+        RgbaImage::from_fn(w, self.0.height(), |x, y| Rgba([255, 255, 255, self.0.get_pixel(x + w, y)[1]]))
     }
     /// To draw it over the picture without it, for the window.
     pub fn alone(&self) -> RgbaImage {
@@ -131,6 +188,9 @@ impl Accessory {
         self.scale = if self.scale.is_finite() { self.scale.clamp(0.2, 5.0) } else { 1.0 };
         self.moved = self.moved.map(|n| if n.is_finite() { n.clamp(-5000.0, 5000.0) } else { 0.0 });
         self.name = self.name.trim().to_owned();
+        if self.fixed {
+            (self.on, self.moved, self.scale) = (true, [0.0; 2], 1.0);
+        }
         self
     }
 }
@@ -140,6 +200,33 @@ pub struct Cut {
     pub area: [u32; 4],
     pub with: Patch,
     pub without: Option<Patch>,
+    /// Only its color changes.
+    pub fixed: bool,
+    /// Its own color, if it can have another one.
+    pub own: Option<[u8; 3]>,
+}
+
+/// What to do with what was chosen.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct How {
+    /// The first picture shows it, not the other one.
+    pub drawn: bool,
+    /// It can be taken off.
+    pub removable: bool,
+    /// It can have another color.
+    pub colored: bool,
+    /// Only the gold there is meant, so it may be painted roughly.
+    pub gold: bool,
+    /// Lines along the arms, for bracelets with nothing behind them. Without one the program looks for it.
+    #[serde(default)]
+    pub ways: Vec<[Point; 2]>,
+}
+
+impl How {
+    /// Something that can only be put on and taken off.
+    pub fn removable(drawn: bool) -> Self {
+        Self { drawn, removable: true, ..Self::default() }
+    }
 }
 
 impl Version {
@@ -152,15 +239,21 @@ impl Version {
     /// Takes off everything that can be taken off.
     pub fn bare(&self, mut picture: RgbaImage) -> Result<RgbaImage> {
         for a in self.info.accessories.iter().filter(|a| a.drawn) {
-            Patch(cutout::open(&self.accessory_file(a.id, true))?).put(&mut picture, a.area.map(f64::from));
+            Patch(cutout::open(&self.accessory_file(a.id, true))?).put(&mut picture, a.area.map(f64::from), None);
         }
         Ok(picture)
+    }
+    /// In the order in which they are put on. What only changes a color comes last: it may be drawn on
+    /// something that is put on, too.
+    pub(crate) fn in_order(&self) -> impl Iterator<Item = &Accessory> {
+        let all = &self.info.accessories;
+        all.iter().filter(|a| !a.fixed).chain(all.iter().filter(|a| a.fixed))
     }
     /// With the accessories for which `wears` is true.
     pub fn wearing(&self, picture: RgbaImage, wears: impl Fn(&Accessory) -> bool) -> Result<RgbaImage> {
         let mut picture = self.bare(picture)?;
-        for a in self.info.accessories.iter().filter(|a| wears(a)) {
-            self.accessory(a.id)?.put(&mut picture, a.place());
+        for a in self.in_order().filter(|a| a.fixed || wears(a)) {
+            self.accessory(a.id)?.put(&mut picture, a.place(), a.paint.as_ref());
         }
         Ok(picture)
     }
@@ -186,7 +279,7 @@ impl Version {
                         let [upper, lower] = eye.lids(1.0).map(|lid| lid[(along * 20.0) as usize]);
                         let part = f64::from(j) / 6.0;
                         let p = [0, 1].map(|n| upper[n] + (lower[n] - upper[n]) * part);
-                        let (color, there) = patch.sample([(p[0] - left) * sx - 0.5, (p[1] - top) * sy - 0.5]);
+                        let (color, there, _) = patch.sample([(p[0] - left) * sx - 0.5, (p[1] - top) * sy - 0.5]);
                         sum += color[3] * there;
                     }
                 }
@@ -541,17 +634,73 @@ fn feathered(m: &GrayImage) -> GrayImage {
     mask::soften(&mask::soften(m, 0.8), 0.8)
 }
 
+/// Left, top, width and height of what is not black.
+fn area_of(m: &GrayImage) -> Option<[u32; 4]> {
+    let [x0, y0, x1, y1] = mask::bounds(m)?;
+    Some([x0, y0, x1 - x0, y1 - y0].map(|n| n as u32))
+}
+
+/// The color of something: the average of what is neither its shadows nor what shines.
+fn usual_color(picture: &RgbaImage, m: &GrayImage) -> Option<[u8; 3]> {
+    let mut all: Vec<(f64, [f64; 3])> = m
+        .iter()
+        .zip(picture.pixels())
+        .filter(|(m, p)| **m > 200 && p[3] > 200)
+        .map(|(_, p)| [p[0], p[1], p[2]].map(f64::from))
+        .map(|c| (light(c), c))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let middle = &all[all.len() * 6 / 10..(all.len() * 85 / 100 + 1).min(all.len())];
+    let sum = middle.iter().fold([0.0; 3], |sum, (_, c)| [0, 1, 2].map(|i| sum[i] + c[i]));
+    (!middle.is_empty()).then(|| sum.map(|n| (n / middle.len() as f64).round() as u8))
+}
+
 impl Compared {
-    /// Cuts one out. `chosen` is where it is, `drawn` whether the first picture shows it or the other one.
-    /// `None` if nothing was chosen.
-    pub fn cut(&self, chosen: &GrayImage, drawn: bool) -> Option<Cut> {
-        let chosen = without_holes(&mask::shrink(&mask::grow(&mask::above(chosen, 127), 13), 13));
+    /// Cuts one out. `chosen` is where it is. `None` if nothing was chosen, or no gold is there.
+    pub fn cut(&self, chosen: &GrayImage, how: &How) -> Option<Cut> {
+        let chosen = &mask::above(chosen, 127);
+        let shown = if how.drawn || !how.removable { &self.picture } else { &self.other };
+        let paint = match (how.colored, how.gold) {
+            (false, _) => None,
+            (_, true) => Some(gold::find(shown, chosen)),
+            _ => Some(feathered(chosen)),
+        };
+        let own = match &paint {
+            Some(paint) => Some(usual_color(shown, paint)?),
+            None => None,
+        };
+        match &paint {
+            Some(paint) if !how.removable => {
+                let area = area_of(paint)?;
+                let nowhere = GrayImage::new(paint.width(), paint.height());
+                let with = Patch::new(&self.picture, &nowhere, Some(paint), area);
+                Some(Cut { area, with, without: None, fixed: true, own })
+            }
+            Some(paint) if self.alone => {
+                let bare = gold::without(&self.picture, paint, chosen, &how.ways);
+                let changed = GrayImage::from_fn(bare.width(), bare.height(), |x, y| {
+                    Luma([if bare.get_pixel(x, y) == self.picture.get_pixel(x, y) { 0 } else { 255 }])
+                });
+                let part = mask::grow(&changed, 5);
+                let wide = feathered(&mask::grow(&part, 13));
+                let area = area_of(&wide)?;
+                let with = Patch::new(&self.picture, &wide, Some(paint), area);
+                let without = Some(Patch::new(&bare, &feathered(&part), None, area));
+                Some(Cut { area, with, without, fixed: false, own })
+            }
+            paint => self.cut_out(chosen, how.drawn, paint.as_ref(), own),
+        }
+    }
+
+    /// What is behind it is on the other picture, or it is small.
+    fn cut_out(&self, chosen: &GrayImage, drawn: bool, paint: Option<&GrayImage>, own: Option<[u8; 3]>) -> Option<Cut> {
+        let chosen = without_holes(&mask::shrink(&mask::grow(chosen, 13), 13));
         let hard = mask::grow(&chosen, 7);
         let part = feathered(&hard);
         // Where it is put on again it covers the soft edge as well: then the picture is exactly as it was
         let wide = feathered(&mask::grow(&hard, 13));
-        let [x0, y0, x1, y1] = mask::bounds(if drawn { &wide } else { &part })?;
-        let area = [x0, y0, x1 - x0, y1 - y0].map(|n| n as u32);
+        let area = area_of(if drawn { &wide } else { &part })?;
+        let [x0, y0, x1, y1] = [area[0], area[1], area[0] + area[2], area[1] + area[3]].map(i64::from);
 
         // The other picture may be a little lighter or have another tone. Around the part both show the same
         let room = 60;
@@ -577,12 +726,12 @@ impl Compared {
         let mut matched = self.other.clone();
         imageops::replace(&mut matched, &other, left.into(), top.into());
 
-        Some(if drawn {
-            let (with, without) = (Patch::new(&self.picture, &wide, area), Patch::new(&matched, &part, area));
-            Cut { area, with, without: Some(without) }
+        let (with, without) = if drawn {
+            (Patch::new(&self.picture, &wide, paint, area), Some(Patch::new(&matched, &part, None, area)))
         } else {
-            Cut { area, with: Patch::new(&matched, &part, area), without: None }
-        })
+            (Patch::new(&matched, &part, paint, area), None)
+        };
+        Some(Cut { area, with, without, fixed: false, own })
     }
 }
 
@@ -591,15 +740,16 @@ fn picture_end(c: &Compared, axis: usize) -> i64 {
 }
 
 impl Cut {
-    /// The first picture with and without it, to look at before it is saved.
-    pub fn shown(&self, picture: &RgbaImage) -> [RgbaImage; 2] {
+    /// The first picture with it, maybe in another color, and without it, to look at before it is saved.
+    pub fn shown(&self, picture: &RgbaImage, color: Option<[u8; 3]>) -> [RgbaImage; 2] {
+        let paint = self.own.zip(color).map(|(own, color)| Paint { own, color });
         let area = self.area.map(f64::from);
         let mut without = picture.clone();
         if let Some(patch) = &self.without {
-            patch.put(&mut without, area);
+            patch.put(&mut without, area, None);
         }
         let mut with = without.clone();
-        self.with.put(&mut with, area);
+        self.with.put(&mut with, area, paint.as_ref());
         [with, without]
     }
 }
@@ -641,7 +791,7 @@ mod tests {
 
     fn cut() -> Cut {
         let compared = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
-        compared.cut(&chosen(&compared.parts), true).unwrap()
+        compared.cut(&chosen(&compared.parts), &How::removable(true)).unwrap()
     }
 
     #[test]
@@ -652,10 +802,10 @@ mod tests {
             for (x, y, part) in compared.parts.enumerate_pixels() {
                 assert!(part[0] == 0 || inside(x, y, 8), "{x} {y}");
             }
-            let cut = compared.cut(&chosen(&compared.parts), drawn).unwrap();
-            let [with, without] = cut.shown(&compared.picture);
+            let cut = compared.cut(&chosen(&compared.parts), &How::removable(drawn)).unwrap();
+            let [with, without] = cut.shown(&compared.picture, None);
             assert!(far(&with, &figure(true)) < 40 && far(&without, &figure(false)) < 40, "{drawn}");
-            assert!(compared.cut(&GrayImage::new(SIZE[0], SIZE[1]), drawn).is_none());
+            assert!(compared.cut(&GrayImage::new(SIZE[0], SIZE[1]), &How::removable(drawn)).is_none());
         }
     }
 
@@ -668,9 +818,108 @@ mod tests {
             *pixel = image::Rgba([40, 20, (20 + x + y) as u8, 255]);
         }
         let painted = GrayImage::from_fn(100, 100, |x, y| Luma([if x.abs_diff(50).pow(2) + y.abs_diff(50).pow(2) < 49 { 255 } else { 0 }]));
-        let [with, without] = Compared::alone(picture.clone()).cut(&painted, true).unwrap().shown(&picture);
+        let [with, without] = Compared::alone(picture.clone()).cut(&painted, &How::removable(true)).unwrap().shown(&picture, None);
         assert!(far(&with, &picture) < 3);
         assert!(far(&without, &RgbaImage::from_pixel(100, 100, skin)) < 3);
+    }
+
+    const GOLD: [u8; 4] = [200, 150, 50, 255];
+
+    /// An arm in front of nothing, with a bracelet or without.
+    fn arm(bracelet: bool) -> RgbaImage {
+        RgbaImage::from_fn(200, 160, |x, y| {
+            image::Rgba(match (x, y) {
+                (95..105, 42..118) if bracelet => GOLD,
+                (_, 50..110) => [235, 195, 180, 255],
+                _ => [0; 4],
+            })
+        })
+    }
+    /// Roughly over the bracelet.
+    fn painted() -> GrayImage {
+        GrayImage::from_fn(200, 160, |x, y| Luma([if (88..112).contains(&x) && (35..125).contains(&y) { 255 } else { 0 }]))
+    }
+    fn bracelet() -> How {
+        How { drawn: true, removable: true, colored: true, gold: true, ..How::default() }
+    }
+
+    #[test]
+    fn a_bracelet_goes_and_gets_another_color() {
+        let picture = arm(true);
+        let compared = Compared::alone(picture.clone());
+        for ways in [Vec::new(), vec![[[60.0, 80.0], [140.0, 82.0]]]] {
+            let cut = compared.cut(&painted(), &How { ways, ..bracelet() }).unwrap();
+            assert_eq!((cut.own, cut.fixed), (Some([200, 150, 50]), false));
+            let [with, without] = cut.shown(&picture, None);
+            assert!(far(&with, &picture) < 3);
+            let off = without.pixels().zip(arm(false).pixels()).filter(|(a, b)| a[3].abs_diff(b[3]) > 60).count();
+            assert!(off < 60, "{off}");
+            assert!(without.pixels().all(|p| p[3] < 200 || p[2] > 150), "gold is left");
+            let [blue, _] = cut.shown(&picture, Some([40, 90, 200]));
+            assert!(far(&RgbaImage::from_pixel(1, 1, *blue.get_pixel(100, 80)), &RgbaImage::from_pixel(1, 1, Rgba([40, 90, 200, 255]))) < 3);
+            assert_eq!(blue.get_pixel(80, 80), picture.get_pixel(80, 80));
+        }
+        // Without gold there is nothing to find, but it can be painted exactly
+        let plain = Compared::alone(arm(false));
+        assert!(plain.cut(&painted(), &bracelet()).is_none());
+        let exact = How { gold: false, removable: false, ..bracelet() };
+        assert!(plain.cut(&painted(), &exact).is_some_and(|cut| cut.fixed && cut.without.is_none()));
+    }
+
+    #[test]
+    fn a_color_keeps_its_shades() {
+        let paint = Paint { own: [200, 150, 50], color: [40, 90, 200] };
+        let gray = |c: [f64; 3]| light(paint.over(c));
+        assert!(gray([20.0, 15.0, 5.0]) < 20.0 && gray([250.0, 240.0, 220.0]) > 200.0);
+        assert!(gray([100.0, 75.0, 25.0]) < gray([200.0, 150.0, 50.0]));
+        assert_eq!(Paint::plain([200, 150, 50]).over([12.0, 100.0, 7.0]), [12.0, 100.0, 7.0]);
+    }
+
+    #[test]
+    fn colors_are_settings_of_the_wallpaper() {
+        let top = tempfile::tempdir().unwrap();
+        let (p, key) = project(top.path());
+        let mut cut = cut();
+        cut.own = Some([255, 153, 51]);
+        p.add_accessory(&key, "Bracelets", true, &cut).unwrap();
+        (cut.fixed, cut.without) = (true, None);
+        p.add_accessory(&key, "Glasses", false, &cut).unwrap();
+        p.add_accessory(&key, "Headband", true, &self::cut()).unwrap();
+        let v = p.version(&key).unwrap();
+        let n = v.info.id;
+        let settings = || file(&p, "project.json")["general"]["properties"].clone();
+        let all = settings();
+        let mut found: Vec<_> = all.as_object().unwrap().iter().filter(|(name, _)| name.starts_with("accessory")).collect();
+        found.sort_by_key(|(_, s)| s["order"].as_i64());
+        let short: Vec<_> = found.iter().map(|(name, s)| (name.as_str(), s["text"].as_str().unwrap(), s["condition"].as_str().unwrap())).collect();
+        let (here, one) = ("!removecharacter.value && charactername.value == 'alice' && version_alice__standing.value == '1'".to_owned(), format!("accessory{n}_1"));
+        assert_eq!(short, [
+            (one.as_str(), "Bracelets", here.as_str()),
+            (&format!("{one}color"), "Bracelets color", &format!("{here} && {one}.value")),
+            (&format!("accessory{n}_2color"), "Glasses color", &here),
+            (&format!("accessory{n}_3"), "Headband", &here),
+        ]);
+        assert_eq!(found[1].1["value"], "1.00000 0.60000 0.20000");
+        // What only gets another color is always there, and comes last
+        let last = effects(&p).pop().unwrap();
+        assert_eq!((last["name"].as_str(), last["visible"].as_bool()), (Some("Glasses"), Some(true)));
+        assert_eq!(last["passes"][0]["constantshadervalues"]["color"]["user"], format!("accessory{n}_2color"));
+
+        // A color of the program is the default; one from Wallpaper Engine stays if only something else changes
+        let mut list = v.info.accessories;
+        assert!(list[1].on && list[1].fixed);
+        list[1].paint.as_mut().unwrap().color = [0, 0, 255];
+        (list[1].on, list[1].moved) = (false, [9.0, 9.0]);
+        let mut changed = file(&p, "project.json");
+        changed["general"]["properties"][&format!("{one}color")]["value"] = "0 1 0".into();
+        fs::write(p.wallpaper().join("project.json"), changed.to_string()).unwrap();
+        p.set_accessories(&key, list).unwrap();
+        assert_eq!(settings()[&format!("accessory{n}_2color")]["value"], "0.00000 0.00000 1.00000");
+        assert_eq!(settings()[&format!("{one}color")]["value"], "0 1 0");
+        let v = p.version(&key).unwrap();
+        assert!(v.info.accessories[1].on && v.info.accessories[1].moved == [0.0; 2]);
+        p.set_accessories(&key, Vec::new()).unwrap();
+        assert!(!settings().as_object().unwrap().keys().any(|name| name.contains("accessor")));
     }
 
     fn project(top: &std::path::Path) -> (Project, String) {
@@ -729,7 +978,7 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[1]["visible"], serde_json::json!({ "user": names[1], "value": false }));
         let properties = file(&p, "project.json")["general"]["properties"].clone();
-        assert_eq!(properties[&names[0]]["condition"], format!("character.value == '{number}'"));
+        assert_eq!(properties[&names[0]]["condition"], "!removecharacter.value && charactername.value == 'alice' && version_alice__standing.value == '1'");
         assert_eq!(double(&p), before);
 
         // What was set in Wallpaper Engine stays, unless the program changes just that

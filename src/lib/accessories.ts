@@ -1,18 +1,26 @@
-import { loadImage, pictureUrl, type Accessory, type Point } from "@/lib/backend";
+import { loadImage, pictureUrl, type Accessory, type Color, type Point } from "@/lib/backend";
 import { drawLine } from "@/lib/brush";
 
-/** The picture of a version without what can be taken off, and each of these alone. */
+/** The picture of a version without what can be taken off, each of these alone, and where their color can change. */
 export interface Wardrobe {
   bare: HTMLImageElement;
   pictures: Map<number, HTMLImageElement>;
+  painted: Map<number, HTMLImageElement>;
 }
 
 export async function loadWardrobe(key: string, accessories: Accessory[], revision: number): Promise<Wardrobe> {
-  const [bare, ...pictures] = await Promise.all([
-    loadImage(pictureUrl(`bare/${key}`, revision)),
-    ...accessories.map((a) => loadImage(pictureUrl(`accessory/${a.id}/${key}`, revision))),
+  const load = async (what: string, all: Accessory[]) =>
+    new Map(
+      await Promise.all(
+        all.map(async (a) => [a.id, await loadImage(pictureUrl(`${what}/${a.id}/${key}`, revision), true)] as const),
+      ),
+    );
+  const [bare, pictures, painted] = await Promise.all([
+    loadImage(pictureUrl(`bare/${key}`, revision), true),
+    load("accessory", accessories),
+    load("painted", accessories.filter((a) => a.paint)),
   ]);
-  return { bare, pictures: new Map(accessories.map((a, i) => [a.id, pictures[i]])) };
+  return { bare, pictures, painted };
 }
 
 /** Left, top, width and height, like `place` in accessories.rs. */
@@ -21,16 +29,64 @@ export function placeOf({ area: [left, top, w, h], moved, scale }: Accessory): [
   return [left + moved[0] - w * more, top + moved[1] - h * more, w * scale, h * scale];
 }
 
-/** The picture with what is worn. */
-export function dressed({ bare, pictures }: Wardrobe, accessories: Accessory[]): HTMLCanvasElement {
+const light = (c: ArrayLike<number>) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+
+/** Gives a part of a picture another color where `where` covers it, like `Paint::over` in accessories.rs. */
+function recolor(
+  context: CanvasRenderingContext2D,
+  where: HTMLImageElement,
+  { own, color }: { own: Color; color: Color },
+  [left, top]: [number, number],
+) {
+  const far = Math.max(...own.map((n, i) => Math.abs(n - color[i])));
+  const change = Math.min(1, Math.max(0, (far - 2) / 14));
+  if (!change) return;
+  const [w, h] = [where.naturalWidth, where.naturalHeight];
+  const mask = document.createElement("canvas");
+  [mask.width, mask.height] = [w, h];
+  mask.getContext("2d")!.drawImage(where, 0, 0);
+  const parts = mask.getContext("2d")!.getImageData(0, 0, w, h).data;
+  const pixels = context.getImageData(left, top, w, h);
+  const middle = Math.min(215, Math.max(40, light(own)));
+  for (let i = 0; i < parts.length; i += 4) {
+    const part = (parts[i + 3] / 255) * change;
+    if (!part) continue;
+    const now = light(pixels.data.subarray(i, i + 3));
+    for (let c = 0; c < 3; c++) {
+      const next =
+        now < middle ? (color[c] * now) / middle : color[c] + (((255 - color[c]) * (now - middle)) / (255 - middle)) * 0.8;
+      pixels.data[i + c] += (next - pixels.data[i + c]) * part;
+    }
+  }
+  context.putImageData(pixels, left, top);
+}
+
+/** The picture with what is worn, in the colors of now. */
+export function dressed({ bare, pictures, painted }: Wardrobe, accessories: Accessory[]): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [bare.naturalWidth, bare.naturalHeight];
   const context = canvas.getContext("2d")!;
   context.imageSmoothingQuality = "high";
   context.drawImage(bare, 0, 0);
-  for (const a of accessories) {
+  for (const a of accessories.filter((a) => a.on && !a.fixed)) {
     const picture = pictures.get(a.id);
-    if (a.on && picture) context.drawImage(picture, ...placeOf(a));
+    const where = painted.get(a.id);
+    if (!picture) continue;
+    if (!a.paint || !where) {
+      context.drawImage(picture, ...placeOf(a));
+      continue;
+    }
+    const own = document.createElement("canvas");
+    [own.width, own.height] = [picture.naturalWidth, picture.naturalHeight];
+    const drawn = own.getContext("2d")!;
+    drawn.drawImage(picture, 0, 0);
+    recolor(drawn, where, a.paint, [0, 0]);
+    context.drawImage(own, ...placeOf(a));
+  }
+  // They may be drawn on something that is put on, too
+  for (const a of accessories.filter((a) => a.fixed)) {
+    const where = painted.get(a.id);
+    if (a.paint && where) recolor(context, where, a.paint, [a.area[0], a.area[1]]);
   }
   return canvas;
 }

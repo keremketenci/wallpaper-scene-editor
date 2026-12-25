@@ -19,6 +19,7 @@ use crate::items;
 use crate::lids::{self, Lashes};
 use crate::problem::{At, Result};
 use crate::change::or_changing;
+use crate::choose::{WHO, when};
 use crate::project::{Info, Project, Version, Wallpaper, has_script, order, read, write};
 
 pub(crate) const EFFECT: &str = "effects/character_motion/effect.json";
@@ -680,7 +681,7 @@ impl Wallpaper {
             }
         }
         let count = versions.iter().filter(|v| self.layer(v).is_some()).count();
-        self.motion_settings(&moving, count);
+        self.motion_settings(&moving, count, versions);
         Ok(())
     }
 
@@ -737,10 +738,10 @@ impl Wallpaper {
     }
 
     /// The category in Wallpaper Engine. Shown for the characters that move.
-    fn motion_settings(&mut self, moving: &[String], all: usize) {
+    fn motion_settings(&mut self, moving: &[String], all: usize, versions: &[Version]) {
         let Some(at) = self.room_for_motion(!moving.is_empty()) else { return };
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
-        let chosen: Vec<String> = moving.iter().map(|id| format!("character.value == '{id}'")).collect();
+        let chosen: Vec<String> = moving.iter().map(|id| when(versions, id)).collect();
         let chosen = (moving.len() < all).then(|| or_changing(&chosen.join(" || ")));
         properties.entry(GROUP).or_insert_with(|| json!({
             "index": 0, "open": false, "order": at, "text": "Character Motion", "type": "group", "value": "",
@@ -811,7 +812,7 @@ impl Wallpaper {
         if let Some(group) = properties.get(GROUP) {
             return Some(order(group));
         }
-        let before = properties.get("groupcigarette").or(properties.get("character")).map(order)?;
+        let before = properties.get("groupcigarette").or(properties.get(WHO)).map(order)?;
         let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
         let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(before) + 1);
         make_room(properties, at);
@@ -990,11 +991,11 @@ pub(crate) mod tests {
         let condition = |w: &Wallpaper, name: &str| w.project["general"]["properties"][name]["condition"].clone();
         assert_eq!(
             condition(&w, SWITCH),
-            "character.value != 'none' && (character.value == '1' || characterchange.value != 'off')",
+            "!removecharacter.value && (charactername.value == 'alice' && pose_alice.value == 'standing' || characterchange.value != 'off')",
         );
         assert_eq!(
             condition(&w, "motionhairstrength"),
-            "character.value != 'none' && (character.value == '1' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
+            "!removecharacter.value && (charactername.value == 'alice' && pose_alice.value == 'standing' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
         );
         // A wallpaper from before there was a rhythm: it gets its place in between
         let orders = |w: &Wallpaper| -> Vec<i64> {
@@ -1043,7 +1044,7 @@ pub(crate) mod tests {
         let w = p.load().unwrap();
         assert_eq!(
             condition(&w, SWITCH),
-            "character.value != 'none' && (character.value == '1' || character.value == '3' || characterchange.value != 'off')",
+            "!removecharacter.value && (charactername.value == 'alice' && pose_alice.value == 'standing' && version_alice__standing.value == '1' || charactername.value == 'alice' && pose_alice.value == 'standing' && version_alice__standing.value == '3' || characterchange.value != 'off')",
         );
         assert!(add("Lying", "Original", &plain(100, 200, 30), [0, 0, 100, 200]).motion().unwrap().is_none());
 

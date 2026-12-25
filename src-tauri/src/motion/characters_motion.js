@@ -1,7 +1,7 @@
 'use strict';
 // Breathing, sway, hair and blinking of the chosen character. Written by Wallpaper Scene Editor.
 //#include motion_state.js
-// For each "Character" value: how fast it moves, and what its cigarette follows: the mouth and the points
+// For each version: how fast it moves, and what its cigarette follows: the mouth and the points
 // of the body in pixels of the picture, and the scale of the picture. How strong it moves is told to the
 // effect. The settings in Wallpaper Engine change these values: 1 leaves them as they are.
 const CHARACTERS = %s;
@@ -16,7 +16,7 @@ export function init() {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const { speeds = {}, mouth, steady, covered = [] } = CHARACTERS[shared.character || settings.character] || {};
+	const { speeds = {}, mouth, steady, covered = [] } = CHARACTERS[shared.character] || {};
 	const on = settings.charactermotion !== false;
 	const setting = (name) => { const n = Number(settings['motion' + name]); return n > 0 ? n : 1; };
 	const part = (name) => ({

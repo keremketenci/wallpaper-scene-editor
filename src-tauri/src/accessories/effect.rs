@@ -1,12 +1,13 @@
-//! The accessories in the wallpaper: an effect for each one, and its switch in Wallpaper Engine.
+//! The accessories in the wallpaper: an effect for each one, and its switch and color in Wallpaper Engine.
 
 use std::fs;
 
 use image::DynamicImage;
 use serde_json::{Value, json};
 
-use super::{Accessory, Compared, Cut};
+use super::{Accessory, Compared, Cut, Paint};
 use crate::motion::{VERTEX, make_room, put_effect_files};
+use crate::choose::{WHO, when};
 use crate::problem::{At, Problem, Result};
 use crate::project::{Project, Version, Wallpaper, order};
 
@@ -15,14 +16,25 @@ const FRAGMENT: &str = include_str!("accessory.frag");
 const GROUP: &str = "groupaccessories";
 /// Its picture, followed by its number.
 const ASSET: &str = "_accessory-";
+const COLOR: &str = "color";
 
 /// Its switch in Wallpaper Engine.
 pub(crate) fn setting(v: &Version, id: u32) -> String {
     format!("accessory{}_{id}", v.info.id)
 }
 
+/// The setting for its color.
+fn color_setting(v: &Version, id: u32) -> String {
+    setting(v, id) + COLOR
+}
+
+/// A color as Wallpaper Engine writes it.
+fn written(color: [u8; 3]) -> String {
+    color.map(|n| format!("{:.5}", f64::from(n) / 255.0)).join(" ")
+}
+
 fn is_setting(name: &str) -> bool {
-    let numbers = name.strip_prefix("accessory").and_then(|n| n.split_once('_'));
+    let numbers = name.strip_suffix(COLOR).unwrap_or(name).strip_prefix("accessory").and_then(|n| n.split_once('_'));
     let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
     numbers.is_some_and(|(version, id)| number(version) && number(id))
 }
@@ -75,6 +87,7 @@ impl Project {
             let mut all = v.info.accessories.clone();
             all.push(Accessory {
                 id, name: name.to_owned(), on, area: cut.area, moved: [0.0; 2], scale: 1.0, drawn: cut.without.is_some(),
+                fixed: cut.fixed, paint: cut.own.map(Paint::plain),
             });
             self.set_accessories(key, all)
         };
@@ -100,10 +113,19 @@ impl Project {
             self.refresh_motion(&v)?;
             let (mut w, _) = self.put_pictures(&v)?;
             w.place(&v, place)?;
-            for a in v.info.accessories.iter().filter(|a| old.iter().find(|o| o.id == a.id).is_none_or(|o| o.on != a.on)) {
+            let mut set = |name: String, value: Value| {
                 let properties = w.project["general"]["properties"].as_object_mut();
-                if let Some(switch) = properties.and_then(|p| p.get_mut(&setting(&v, a.id))) {
-                    switch["value"] = a.on.into();
+                if let Some(setting) = properties.and_then(|p| p.get_mut(&name)) {
+                    setting["value"] = value;
+                }
+            };
+            for a in &v.info.accessories {
+                let before = old.iter().find(|o| o.id == a.id);
+                if before.is_none_or(|o| o.on != a.on) {
+                    set(setting(&v, a.id), a.on.into());
+                }
+                if let Some(paint) = a.paint.filter(|p| before.is_none_or(|o| o.paint != Some(*p))) {
+                    set(color_setting(&v, a.id), written(paint.color).into());
                 }
             }
             self.save(&mut w)
@@ -127,23 +149,39 @@ impl Compared {
 }
 
 impl Wallpaper {
-    /// Gives every version the effects for what it wears, and shows the switches of the chosen one.
+    /// Gives every version the effects for what it wears, and shows the settings of the chosen one.
     pub(crate) fn accessories(&mut self, versions: &[Version]) -> Result<()> {
-        let mut switches = Vec::new();
+        let mut settings = Vec::new();
         for v in versions {
             let Some(layer) = self.layer(v) else { continue };
             self.put_accessory_effects(layer, v)?;
-            switches.extend(v.info.accessories.iter().map(|a| (setting(v, a.id), v, a)));
+            for a in &v.info.accessories {
+                let (switch, shown) = (setting(v, a.id), when(versions, &v.value()));
+                if let Some(paint) = a.paint {
+                    let shown = if a.fixed { shown.clone() } else { format!("{shown} && {switch}.value") };
+                    let color = json!({
+                        "condition": shown, "index": 0, "text": format!("{} color", a.name), "type": "color",
+                        "value": written(paint.color),
+                    });
+                    settings.push((color_setting(v, a.id), color));
+                }
+                if !a.fixed {
+                    let on = json!({ "condition": shown, "index": 0, "text": a.name, "type": "bool", "value": a.on });
+                    // Before its color
+                    let at = settings.len() - usize::from(a.paint.is_some());
+                    settings.insert(at, (switch, on));
+                }
+            }
         }
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return Ok(()) };
-        properties.retain(|name, _| !is_setting(name) || switches.iter().any(|(own, ..)| own == name));
-        if switches.is_empty() {
+        properties.retain(|name, _| !is_setting(name) || settings.iter().any(|(own, _)| own == name));
+        if settings.is_empty() {
             properties.shift_remove(GROUP);
             return Ok(());
         }
         if !properties.contains_key(GROUP) {
             // Before the next category after the one with the characters and the cigarette
-            let start = properties.get("groupcigarette").or(properties.get("character")).map_or(0, order);
+            let start = properties.get("groupcigarette").or(properties.get(WHO)).map_or(0, order);
             let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > start).min();
             let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(start) + 1);
             make_room(properties, at);
@@ -152,16 +190,18 @@ impl Wallpaper {
             }));
         }
         let mut before = order(&properties[GROUP]);
-        for (name, v, a) in switches {
-            if !properties.contains_key(&name) {
-                make_room(properties, before + 1);
-                properties.insert(name.clone(), json!({
-                    "condition": format!("character.value == '{}'", v.value()), "index": 0, "order": before + 1, "text": "",
-                    "type": "bool", "value": a.on,
-                }));
+        for (name, mut setting) in settings {
+            if let Some(old) = properties.get_mut(&name) {
+                // Its value stays as it was set
+                old["text"] = setting["text"].take();
+                old["condition"] = setting["condition"].take();
+                before = order(old);
+            } else {
+                before += 1;
+                make_room(properties, before);
+                setting["order"] = before.into();
+                properties.insert(name, setting);
             }
-            properties[&name]["text"] = a.name.clone().into();
-            before = order(&properties[&name]);
         }
         Ok(())
     }
@@ -184,18 +224,25 @@ impl Wallpaper {
             next += 1;
             if old.is_null() { next.into() } else { old.clone() }
         };
-        let effects: Vec<Value> = v.info.accessories.iter().map(|a| {
+        let effects: Vec<Value> = v.in_order().map(|a| {
             let texture = asset(v, a.id);
             let before = old.iter().find(|e| e["passes"][0]["textures"][1] == texture.as_str()).cloned().unwrap_or_default();
             let place = a.place().map(|n| format!("{n:.5}")).join(" ");
             let [w, h] = v.info.size.map(f64::from);
+            let mut values = json!({ "size": format!("{w:.5} {h:.5}"), "room": room, "place": place });
+            if let Some(paint) = a.paint {
+                values["painted"] = 1.into();
+                values["own"] = written(paint.own).into();
+                values["color"] = json!({ "user": color_setting(v, a.id), "value": written(paint.color) });
+            }
+            let visible = if a.fixed { true.into() } else { json!({ "user": setting(v, a.id), "value": a.on }) };
             json!({
                 "file": EFFECT, "id": id(&before["id"]), "name": a.name,
                 "passes": [{
-                    "constantshadervalues": { "size": format!("{w:.5} {h:.5}"), "room": room, "place": place },
+                    "constantshadervalues": values,
                     "id": id(&before["passes"][0]["id"]), "textures": [Value::Null, texture],
                 }],
-                "visible": { "user": setting(v, a.id), "value": a.on },
+                "visible": visible,
             })
         }).collect();
         match layer.get_mut("effects").and_then(Value::as_array_mut) {

@@ -1,13 +1,16 @@
 'use strict';
-// The category "Change Automatically": shows another character after some time or at every start.
-// Written by Wallpaper Scene Editor. The other scripts read from "shared" which one is shown.
-// The layer of each "Character" value
+// Shows the picture that is chosen with "Remove character", "Character", "Pose" and "Version", or with the
+// category "Change Automatically" another one after some time or at every start. Written by Wallpaper Scene
+// Editor. The other scripts read from "shared" which one is shown.
+// The layer of each version, by its number
 const LAYERS = %s;
+// The setting with the poses of each character; for each pose the setting with its versions, and their numbers
+const CHOICES = %choices;
 const FADE = 0.6;
 let layers = {}, children = [];
-let shown = null; // null: the setting "Character" decides, as if this script was not there
+let shown = null; // nothing yet
 let light = 1, wait = 0;
-let chosen, picked, started;
+let chosen, picked, started; // chosen: also while the character is removed
 // The number of the current period. It only depends on the clock, so all screens show the same one
 // and it is still the same after a restart.
 function period(change) {
@@ -45,40 +48,49 @@ function atStart(list, random) {
 	localStorage.set('character', started);
 	return started;
 }
+// What is remembered may be gone after a change in the program: then the first one
+function chosenBy(settings) {
+	if (settings.removecharacter === true) return 'none';
+	const [poseSetting, poses] = CHOICES[settings.charactername] || Object.values(CHOICES)[0];
+	const [versionSetting, versions] = poses[settings[poseSetting]] || Object.values(poses)[0];
+	const id = String(settings[versionSetting]);
+	return versions.includes(id) ? id : versions[0];
+}
 function wanted(settings) {
 	const list = Object.keys(LAYERS).filter((id) => settings['characterchange' + id] !== false);
 	const now = period(settings.characterchange);
 	// Picked by hand: stays until the next change
 	if (picked && picked.now === undefined) picked.now = now;
 	if (picked && picked.now === now) return picked.id;
-	if (!list.length) return String(settings.character);
+	if (!list.length) return chosen;
 	const random = settings.characterchangerandom !== false;
 	return now === 'start' ? atStart(list, random) : turn(list, now, random);
 }
 export function applyUserProperties(properties) {
 	if (properties.hasOwnProperty('characterchange')) picked = started = undefined;
-	if (properties.hasOwnProperty('character')) {
-		const id = String(properties.character);
-		if (chosen !== undefined && chosen !== id) picked = { id };
-		chosen = id;
-	}
 }
 export function init() {
 	for (const id in LAYERS) layers[id] = thisScene.getLayerByID(String(LAYERS[id]));
 	children = thisLayer.getChildren().filter((layer) => layer.alpha !== undefined).map((layer) => ({ layer, alpha: layer.alpha }));
+	shared.character = chosenBy(engine.userProperties || {});
 }
 function show(id) {
 	shown = id;
-	shared.character = id === null ? undefined : id;
+	shared.character = id;
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	// "No character" hides them all, whatever the category says
-	const on = settings.character !== 'none' && settings.characterchange !== undefined && settings.characterchange !== 'off';
-	if (!on && shown === null) return value;
-	const id = on ? wanted(settings) : String(settings.character);
+	const now = chosenBy(settings);
+	// "Remove character" hides them all, whatever the category says. Afterwards the one from before is back
+	const gone = now === 'none';
+	if (!gone) {
+		if (chosen !== undefined && chosen !== now) picked = { id: now };
+		chosen = now;
+	}
+	const on = !gone && settings.characterchange !== undefined && settings.characterchange !== 'off';
+	const id = on ? wanted(settings) : now;
 	const before = light;
-	if (!on || shown === null || (picked && picked.id === id)) {
+	if (!on || shown === null || shown === 'none' || (picked && picked.id === id)) {
 		if (id !== shown) show(id);
 		light = 1;
 	} else if (id !== shown) {
@@ -98,6 +110,5 @@ export function update(value) {
 	}
 	shared.characterFading = light < 1;
 	if (light !== before) for (const { layer, alpha } of children) layer.alpha = alpha * light * light * (3 - 2 * light);
-	if (!on) show(null);
 	return value;
 }

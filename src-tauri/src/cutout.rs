@@ -36,7 +36,7 @@ pub enum Kind {
     Clear,
     Green,
     Flat,
-    /// Not one plain color, cannot be removed.
+    /// Not one plain color. Only some of it can be removed, the rest by hand.
     Busy,
 }
 
@@ -144,26 +144,113 @@ pub fn follow(old: &RgbaImage, new: &RgbaImage, without: &mut RgbaImage, only: &
     }
 }
 
-pub fn background(im: &RgbaImage) -> Background {
-    if im.pixels().any(|p| p[3] < 10) {
-        return Background { kind: Kind::Clear, color: [0; 3] };
+/// The usual one of some colors, and how many of them are close to it, from 0 to 1.
+fn usual(px: &[Rgb<u8>], reach: u8) -> ([u8; 3], f64) {
+    let color = [0, 1, 2].map(|c| {
+        let mut v: Vec<u8> = px.iter().map(|p| p[c]).collect();
+        v.sort_unstable();
+        v.get(v.len() / 2).copied().unwrap_or(0)
+    });
+    let near = px.iter().filter(|p| close(p, color, reach)).count();
+    (color, near as f64 / px.len().max(1) as f64)
+}
+
+fn close(p: &Rgb<u8>, color: [u8; 3], reach: u8) -> bool {
+    (0..3).all(|c| p[c].abs_diff(color[c]) <= reach)
+}
+
+/// A picture with something plain behind the character that is not transparent, although other parts are:
+/// round corners, an empty edge, or single pixels. Tells the colors where the solid part starts. `None`: what
+/// is transparent is the background.
+fn framed(im: &RgbaImage, small: &RgbImage) -> Option<Vec<Rgb<u8>>> {
+    let (w, h) = small.dimensions();
+    let solid = mask::above(&mask::average_gray(&alpha(im), (w, h)), 245);
+    let (all, full) = (f64::from(w * h), mask::white(&solid) as f64);
+    if all - full < 0.005 * all {
+        return Some(Vec::new());
+    }
+    // A background fills its rectangle, a character never does
+    if let Some([x0, y0, x1, y1]) = mask::bounds(&solid) {
+        let (width, height) = (x1 - x0, y1 - y0);
+        let filled = full / (width * height).max(1) as f64;
+        if filled > 0.88 && width > 20 && height > 20 {
+            // A little inside, the edge itself may be soft or a line
+            let rows = (y0 + 3..y0 + 5).flat_map(|y| (x0 + 3..x1 - 3).map(move |x| (x, y)));
+            let columns = (y0 + 3..y0 + height / 2).flat_map(|y| [x0 + 3, x0 + 4, x1 - 5, x1 - 4].map(|x| (x, y)));
+            let at = rows.chain(columns).map(|(x, y)| (x as u32, y as u32));
+            let px: Vec<Rgb<u8>> =
+                at.filter(|(x, y)| solid.get_pixel(*x, *y)[0] > 0).map(|(x, y)| *small.get_pixel(x, y)).collect();
+            if usual(&px, 12).1 > 0.5 || filled > 0.97 {
+                return Some(px);
+            }
+        }
+    }
+    // Not the very edge, it may be soft or a line
+    let inner = mask::shrink(&solid, 5);
+    let deeper = mask::shrink(&inner, 5);
+    let start = GrayImage::from_fn(w, h, |x, y| {
+        let edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+        let on = inner.get_pixel(x, y)[0] > 0 && (edge || deeper.get_pixel(x, y)[0] == 0);
+        image::Luma([if on { 255 } else { 0 }])
+    });
+    let px: Vec<Rgb<u8>> = small.pixels().zip(start.pixels()).filter(|(_, s)| s[0] > 0).map(|(p, _)| *p).collect();
+    let (color, near) = usual(&px, 12);
+    if near < 0.8 {
+        return None;
+    }
+    // It has to fill a lot: the outline of a sticker does not
+    let plain = GrayImage::from_fn(w, h, |x, y| {
+        image::Luma([if solid.get_pixel(x, y)[0] > 0 && close(small.get_pixel(x, y), color, 12) { 255 } else { 0 }])
+    });
+    let around = mask::spread(&mask::both(&start, &plain), &plain);
+    (mask::white(&around) as f64 > 0.2 * f64::from(w * h)).then_some(px)
+}
+
+/// What is behind the character, and the picture to cut it out of. `clear`: somebody said whether it is
+/// transparent, else the picture tells. If it is not, it has no transparent parts anymore: they get the color of
+/// the background.
+pub fn behind(mut im: RgbaImage, clear: Option<bool>) -> (RgbaImage, Background) {
+    let background = background(&im, clear);
+    if background.kind != Kind::Clear {
+        for p in im.pixels_mut().filter(|p| p[3] < 255) {
+            let a = u32::from(p[3]);
+            for c in 0..3 {
+                p[c] = ((u32::from(p[c]) * a + u32::from(background.color[c]) * (255 - a) + 127) / 255) as u8;
+            }
+            p[3] = 255;
+        }
+    }
+    (im, background)
+}
+
+fn background(im: &RgbaImage, clear: Option<bool>) -> Background {
+    let nothing = Background { kind: Kind::Clear, color: [0; 3] };
+    if clear == Some(true) {
+        return nothing;
     }
     let k = (400.0 / im.width().max(im.height()) as f64).min(1.0);
     let side = |n: u32| ((n as f64 * k).round() as u32).max(1);
     let small = mask::average_rgb(&rgb(im), (side(im.width()), side(im.height())));
     let (w, h) = small.dimensions();
-    // Top edge and the upper part of both sides: legs and floors are usually at the bottom
-    let top = (0..w).flat_map(|x| [(x, 0), (x, 1)]);
-    let sides = (0..h / 2).flat_map(|y| [(0, y), (1, y), (w.saturating_sub(2), y), (w - 1, y)]);
-    let px: Vec<Rgb<u8>> = top.chain(sides).map(|(x, y)| *small.get_pixel(x.min(w - 1), y.min(h - 1))).collect();
-    let color = [0, 1, 2].map(|c| {
-        let mut v: Vec<u8> = px.iter().map(|p| p[c]).collect();
-        v.sort_unstable();
-        v[v.len() / 2]
-    });
-    let near = px.iter().filter(|p| (0..3).all(|c| p[c].abs_diff(color[c]) <= 20)).count();
+    let mut px = Vec::new();
+    if im.pixels().any(|p| p[3] < 10) {
+        match framed(im, &small) {
+            Some(edge) => px = edge,
+            None if clear.is_none() => return nothing,
+            None => {}
+        }
+    }
+    if px.is_empty() {
+        // Top edge and the upper part of both sides: legs and floors are usually at the bottom
+        let solid = mask::average_gray(&alpha(im), (w, h));
+        let top = (0..w).flat_map(|x| [(x, 0), (x, 1)]);
+        let sides = (0..h / 2).flat_map(|y| [(0, y), (1, y), (w.saturating_sub(2), y), (w - 1, y)]);
+        let all = top.chain(sides).map(|(x, y)| (x.min(w - 1), y.min(h - 1)));
+        px = all.filter(|(x, y)| solid.get_pixel(*x, *y)[0] > 245).map(|(x, y)| *small.get_pixel(x, y)).collect();
+    }
+    let (color, near) = usual(&px, 20);
     let [r, g, b] = color.map(i32::from);
-    let kind = if (near as f64) < 0.6 * px.len() as f64 {
+    let kind = if near < 0.6 {
         Kind::Busy
     } else if r.max(g).max(b) <= 60 && (4..=24).contains(&(g - r)) && (1..=24).contains(&(b - r)) {
         Kind::Green
@@ -347,7 +434,6 @@ pub fn photo(im: &RgbaImage, place: Place, color: [u8; 3], width: u32) -> RgbIma
 /// Transparency of the finished picture.
 pub fn cut(src: &RgbaImage, bg: &Background, part: &Cropped, limit: u8, shadow: bool) -> Result<GrayImage> {
     let out = match bg.kind {
-        Kind::Busy => return Err(Problem::new("busyBackground", "")),
         Kind::Clear => {
             let [x0, y0, x1, y1] = part.crop.map(|v| v as f64);
             mask::lanczos_gray(&alpha(src), [x0, y0, x1 - x0, y1 - y0], part.plain.dimensions())
@@ -487,6 +573,44 @@ mod tests {
         assert!(none.pixels().all(|p| *p == green));
     }
 
+    #[test]
+    fn a_background_is_told_from_nothing() {
+        let (skin, sky, none) = ([230, 180, 160, 255], [90, 140, 200, 255], [0; 4]);
+        let inside = |x: u32, y: u32, r: i32| {
+            let away = |n: u32, middle: f64, half: i32| ((f64::from(n) - middle) / f64::from(half + r)).powi(2);
+            away(x, 150.0, 60) + away(y, 210.0, 150) < 1.0
+        };
+        let of = |color: &dyn Fn(u32, u32) -> [u8; 4]| RgbaImage::from_fn(300, 400, |x, y| image::Rgba(color(x, y)));
+        // Shades, so that the figure is not one plain color
+        let figure = |x: u32, y: u32| [skin[0], (120 + y / 4) as u8, (60 + x / 2) as u8, 255];
+        let on = |x: u32, y: u32, back: [u8; 4]| if inside(x, y, 0) { figure(x, y) } else { back };
+        let kind = |im: RgbaImage, clear| behind(im, clear).1.kind;
+        assert_eq!(kind(of(&|x, y| on(x, y, none)), None), Kind::Clear);
+        assert_eq!(kind(of(&|x, y| on(x, y, sky)), None), Kind::Flat);
+        // A sticker has a white outline, with nothing around it
+        let sticker = of(&|x, y| if inside(x, y, 0) { figure(x, y) } else if inside(x, y, 8) { [255; 4] } else { none });
+        assert_eq!(kind(sticker, None), Kind::Clear);
+        // One empty pixel, round corners, an empty edge: there is still a background
+        let corner = |x: u32, y: u32| x.min(299 - x) + y.min(399 - y) < 40;
+        let edge = |x: u32, y: u32| x < 20 || y < 25 || x > 285 || y > 390;
+        let empty: [&dyn Fn(u32, u32) -> bool; 3] = [&|x, y| (x, y) == (0, 0), &corner, &edge];
+        for (n, empty) in empty.into_iter().enumerate() {
+            let im = of(&|x, y| if empty(x, y) { none } else { on(x, y, sky) });
+            assert_eq!(kind(im.clone(), Some(true)), Kind::Clear);
+            let (im, bg) = behind(im, None);
+            assert_eq!((bg.kind, bg.color), (Kind::Flat, [90, 140, 200]), "{n}");
+            assert!(im.pixels().all(|p| p[3] == 255));
+            let part = Cropped { plain: without_alpha(&im), crop: [0, 0, 300, 400], factor: 1.0 };
+            let alpha = cut(&im, &bg, &part, bg.default_limit(), true).unwrap();
+            for (x, y, a) in alpha.enumerate_pixels() {
+                assert!(inside(x, y, 4) || a[0] == 0, "{n}: {x} {y}");
+                assert!(!inside(x, y, -6) || a[0] == 255, "{n}: {x} {y}");
+            }
+        }
+        // Somebody said that it is not transparent, although it looks like it
+        assert_ne!(kind(of(&|x, y| on(x, y, none)), Some(false)), Kind::Clear);
+    }
+
     /// Every step for pictures nobody expects: they may be refused, but must not crash.
     #[test]
     fn odd_pictures_do_no_harm() {
@@ -507,7 +631,7 @@ mod tests {
             ];
             let dir = tempfile::tempdir().unwrap();
             for (n, im) in pictures.iter().enumerate() {
-                let bg = background(im);
+                let bg = background(im, None);
                 guess_size(im, &bg);
                 let path = dir.path().join("large.png");
                 enlarge_softly(im, &path).unwrap();

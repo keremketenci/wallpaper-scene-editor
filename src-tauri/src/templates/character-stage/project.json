@@ -101,7 +101,7 @@
 				"type" : "color",
 				"value" : "0 0 0"
 			},
-			"character" : {
+			"charactername" : {
 				"index" : 1,
 				"options" : [],
 				"order" : 101,

@@ -4,7 +4,7 @@
 //! belong to that version, so changes made in the Wallpaper Engine editor stay. Both files are
 //! copied to `backups/` before they are written.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,17 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::accessories::{self, Accessory};
-use crate::change;
 use crate::cutout;
+use crate::choose::{self, when};
 use crate::items::{self, Item};
 use crate::motion::{self, Alignment};
 use crate::problem::{At, Problem, Result};
 use crate::removed::PLACE;
 use crate::templates::{self, Start};
 
-const PROP: &str = "character";
-/// Value of the last entry in the "Character" list, which hides all of them. The scripts know it too.
-const NOBODY: &str = "none";
 /// Switch of a cigarette that is a layer of its own, followed by the number of the version.
 const OWN: &str = "cigaretteshow";
 const SMOKE_ID: u64 = 140;
@@ -80,6 +77,9 @@ pub struct Info {
     pub crop: Option<[i64; 4]>,
     #[serde(default)]
     pub background_limit: Option<u8>,
+    /// The picture from the AI was transparent already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transparent: Option<bool>,
     #[serde(flatten)]
     pub more: Map<String, Value>,
 }
@@ -404,7 +404,7 @@ fn put(layer: &mut Value, (x, y): (f64, f64), scale: f64) {
 
 /// The layer of a picture, its cigarette or its items.
 fn is_character(layer: &Value) -> bool {
-    layer["visible"]["user"]["name"] == PROP
+    layer["visible"]["user"]["name"] == choose::OLD
         || layer["image"].as_str().is_some_and(|i| i.starts_with("models/characters/") || i.starts_with("models/items/"))
 }
 
@@ -466,17 +466,17 @@ pub(crate) fn order(property: &Value) -> i64 {
     property["order"].as_i64().unwrap_or(0)
 }
 
-/// Puts the settings of these versions right after the property `after`, and takes out those of
+/// Puts the settings of these versions right after the place `after`, and takes out those of
 /// others. They are shown while the version is chosen and its `switch`, if there is one, is on.
 fn put_sliders(
-    properties: &mut Map<String, Value>, sliders: &[Slider], after: &str, ids: &[String],
+    properties: &mut Map<String, Value>, sliders: &[Slider], after: i64, ids: &[String], versions: &[Version],
     switch: impl Fn(&str) -> Option<String>,
 ) {
     properties.retain(|name, _| slider_of(sliders, name).is_none_or(|id| ids.iter().any(|i| i == id)));
     if ids.is_empty() {
         return;
     }
-    let first = order(&properties[after]) + 1;
+    let first = after + 1;
     let count = sliders.len() as i64;
     let other = |name: &str| slider_of(sliders, name).is_none();
     // The settings below move down if there is no room yet
@@ -496,13 +496,13 @@ fn put_sliders(
                 "step": number(*step), "text": text, "type": "slider",
                 "value": number(*value),
             }));
-            slider["condition"] = format!("{PROP}.value == '{id}'{more}").into();
+            slider["condition"] = format!("{}{more}", when(versions, id)).into();
             slider["order"] = order.into();
         }
     }
 }
 
-/// The smoke layer: its index, its positions per "Character" value and its own origin.
+/// The smoke layer: its index, its positions per version and its own origin.
 type Smoke = (usize, Map<String, Value>, (f64, f64));
 
 /// scene.json and project.json, loaded fresh for every change.
@@ -515,13 +515,9 @@ impl Wallpaper {
     pub(crate) fn read(scene: &Path, project: &Path) -> Result<Self> {
         let w = Self { scene: read(scene)?, project: read(project)? };
         let good = w.scene["objects"].is_array()
-            && w.project["general"]["properties"][PROP]["options"].is_array();
+            && w.has_characters();
         let folder = scene.parent().unwrap_or(scene);
         if good { Ok(w) } else { Err(Problem::new("notThisWallpaper", folder.display())) }
-    }
-    /// Numbers in the "Character" list.
-    pub(crate) fn numbers(&self) -> impl Iterator<Item = u64> {
-        self.options().iter().filter_map(|o| o["value"].as_str()?.parse().ok())
     }
     pub(crate) fn objects(&self) -> &Vec<Value> {
         self.scene["objects"].as_array().expect("checked when loading")
@@ -533,17 +529,15 @@ impl Wallpaper {
     pub(crate) fn group_mut(&mut self) -> Option<&mut Value> {
         self.objects_mut().iter_mut().find(|o| is_group(o))
     }
-    fn options(&self) -> &Vec<Value> {
-        self.project["general"]["properties"][PROP]["options"].as_array().expect("checked when loading")
-    }
 
-    /// The picture's layer, found through its "Character" value, so renaming it in the editor does
-    /// no harm.
+    /// The layer with the picture, so renaming it in the editor does no harm.
     pub(crate) fn layer(&self, v: &Version) -> Option<usize> {
         self.objects().iter().position(|o| {
+            // Up to version 1.14 the setting "Character" was bound to the layers
             let user = &o["visible"]["user"];
             let condition = &user["condition"];
-            user["name"] == PROP && (condition == &v.value() || condition.as_u64() == Some(v.info.id))
+            let old = user["name"] == choose::OLD && (condition == &v.value() || condition.as_u64() == Some(v.info.id));
+            old || choose::shows_picture(o, &v.asset())
         })
     }
     pub(crate) fn cigarette_layer(&self, v: &Version) -> Option<usize> {
@@ -697,11 +691,12 @@ impl Wallpaper {
         let own: Vec<String> = places.iter().filter(|(v, _)| v.own_switch()).map(|(v, _)| v.value()).collect();
         let smoking: Vec<String> =
             places.iter().filter(|(v, _)| v.smokes() || v.spare().is_some()).map(|(v, _)| v.value()).collect();
-        put_sliders(properties, &CHARACTER_SLIDERS, PROP, &all, |_| None);
+        let after = Self::last_choice(properties);
+        put_sliders(properties, &CHARACTER_SLIDERS, after, &all, versions, |_| None);
         if !smoking.is_empty() && !properties.contains_key("cigarette") {
             // A category reaches to the next one, and Wallpaper Engine has none inside of others: it
             // comes after everything that belongs to the character
-            let start = order(&properties[PROP]);
+            let start = after;
             let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > start).min();
             let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(start) + 1);
             for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
@@ -716,7 +711,7 @@ impl Wallpaper {
         }
         // All at the same place, only the one of the chosen version is shown
         properties.retain(|name, _| number_after(OWN, name).is_none_or(|id| own.iter().any(|i| i == id)));
-        let others: Vec<String> = own.iter().map(|id| format!("{PROP}.value != '{id}'")).collect();
+        let others: Vec<String> = own.iter().map(|id| format!("!({})", when(versions, id))).collect();
         let others = others.join(" && ");
         if let Some(shared) = properties.get_mut("cigarette").and_then(Value::as_object_mut) {
             if own.is_empty() {
@@ -728,19 +723,21 @@ impl Wallpaper {
         // No cigarette, no smoke
         if properties.contains_key("cigarette") && properties.contains_key("cigarettesmoke") {
             let mut on: Vec<String> =
-                own.iter().map(|id| format!("({PROP}.value == '{id}' && {OWN}{id}.value)")).collect();
+                own.iter().map(|id| format!("({} && {OWN}{id}.value)", when(versions, id))).collect();
             on.push(if own.is_empty() { "cigarette.value".into() } else { format!("({others} && cigarette.value)") });
             properties["cigarettesmoke"]["condition"] = on.join(" || ").into();
         }
-        put_sliders(properties, &CIGARETTE_SLIDERS, "cigarette", &smoking, |id| {
+        let after = properties.get("cigarette").map_or(0, order);
+        put_sliders(properties, &CIGARETTE_SLIDERS, after, &smoking, versions, |id| {
             Some(if own.iter().any(|i| i == id) { format!("{OWN}{id}") } else { "cigarette".into() })
         });
         if let Some(at) = properties.get("cigarette").map(order) {
             for id in &own {
-                properties.entry(format!("{OWN}{id}")).or_insert_with(|| json!({
-                    "condition": format!("{PROP}.value == '{id}'"), "index": 0, "order": 0, "text": "Cigarette",
-                    "type": "bool", "value": false,
-                }))["order"] = at.into();
+                let own = properties.entry(format!("{OWN}{id}")).or_insert_with(|| json!({
+                    "condition": "", "index": 0, "order": 0, "text": "Cigarette", "type": "bool", "value": false,
+                }));
+                own["order"] = at.into();
+                own["condition"] = when(versions, id).into();
             }
         }
     }
@@ -801,56 +798,13 @@ impl Wallpaper {
         }
         // No smoke while there is no character
         self.set_smoke("", Some(json!([0, HIDDEN])));
-        let prop = &mut self.project["general"]["properties"][PROP];
-        prop["options"] = json!([]);
-        prop["value"] = "".into();
+        self.choices(&[]);
         self.adjustable(&[]);
         let _ = self.motions(&[]);
         let _ = self.accessories(&[]);
+        self.changes(&[]);
+        self.nobody();
     }
-
-    /// Refreshes the "Character" list: names from info.json, sorted by character and pose.
-    /// Unknown entries stay at the end.
-    pub(crate) fn list(&mut self, versions: &[Version]) {
-        let mut options: Vec<Value> =
-            versions.iter().map(|v| json!({ "label": v.info.label, "value": v.value() })).collect();
-        let known: HashSet<String> = versions.iter().map(Version::value).collect();
-        options.extend(self.options().iter().filter(|o| !known.contains(o["value"].as_str().unwrap_or(""))).cloned());
-        let prop = &mut self.project["general"]["properties"][PROP];
-        if !options.iter().any(|o| o["value"] == prop["value"]) && !options.is_empty() {
-            prop["value"] = options[0]["value"].clone();
-        }
-        prop["options"] = options.into();
-    }
-
-    /// Adds "No character" at the end of the list, and hides the settings that would do nothing then.
-    fn nobody(&mut self) {
-        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
-        let Some(options) = properties[PROP]["options"].as_array_mut().filter(|o| !o.is_empty()) else { return };
-        if !options.iter().any(|o| o["value"] == NOBODY) {
-            options.push(json!({ "label": "No character", "value": NOBODY }));
-        }
-        let ours = |name: &str| {
-            let others = ["cigarette", "cigarettesmoke", "mousereaction", "mousereactionstrength", "mousereactionspeed"];
-            others.contains(&name) || motion::is_setting(name) || change::is_setting(name)
-        };
-        let someone = format!("{PROP}.value != '{NOBODY}'");
-        for (_, setting) in properties.iter_mut().filter(|(name, _)| ours(name)) {
-            let condition = match setting["condition"].as_str() {
-                Some(old) if old.contains(&someone) => continue,
-                Some(old) if either(old) => format!("{someone} && ({old})"),
-                Some(old) if !old.is_empty() => format!("{someone} && {old}"),
-                _ => someone.clone(),
-            };
-            setting["condition"] = condition.into();
-        }
-    }
-}
-
-/// Whether a condition has an "or" outside of its brackets.
-fn either(condition: &str) -> bool {
-    let outside = |before: &str| before.matches('(').count() == before.matches(')').count();
-    condition.match_indices("||").any(|(at, _)| outside(&condition[..at]))
 }
 
 fn small(v: &Version, place: Place) -> Result<RgbaImage> {
@@ -925,9 +879,7 @@ impl Project {
     pub fn small(&self) -> Result<RgbaImage> {
         let w = self.load()?;
         let versions = self.versions()?;
-        let chosen = &w.project["general"]["properties"][PROP]["value"];
-        let v = versions.iter().find(|v| *chosen == v.value()).or(versions.first());
-        let v = v.ok_or_else(|| Problem::new("noPicture", ""))?;
+        let v = w.chosen(&versions).ok_or_else(|| Problem::new("noPicture", ""))?;
         small(v, w.place_of(v)?)
     }
     pub fn inbox(&self) -> PathBuf {
@@ -959,6 +911,7 @@ impl Project {
                 w.place(v, place)?;
             }
         }
+        w.choices(&versions);
         w.adjustable(&versions);
         self.renew_motions(w, &versions)?;
         w.motions(&versions)?;
@@ -1132,8 +1085,7 @@ impl Project {
         self.put_items(v)?;
         self.put_motion(v)?;
         if place.is_none() {
-            let visible = json!({ "user": { "condition": v.value(), "name": PROP }, "value": false });
-            w.new_layer(&v.asset(), v.info.size.map(f64::from), visible, w.behind_new());
+            w.new_layer(&v.asset(), v.info.size.map(f64::from), false.into(), w.behind_new());
         }
         if let Some([_, _, n]) = cigarette {
             let asset = v.asset() + "_cigarette";
@@ -1149,10 +1101,10 @@ impl Project {
 
     /// A number that no character has or had: Wallpaper Engine remembers the settings of removed
     /// ones by it.
-    pub(crate) fn new_number(&self, w: &Wallpaper) -> Result<u64> {
+    pub(crate) fn new_number(&self) -> Result<u64> {
         let removed = subfolders(&self.characters().join("_removed")).unwrap_or_default();
         let removed = removed.iter().filter_map(|(_, f)| read(&f.join("info.json")).ok()?["id"].as_u64());
-        Ok(self.versions()?.iter().map(|v| v.info.id).chain(w.numbers()).chain(removed).max().unwrap_or(0) + 1)
+        Ok(self.versions()?.iter().map(|v| v.info.id).chain(removed).max().unwrap_or(0) + 1)
     }
 
     /// Stores a finished cutout as a new version and puts it in the wallpaper.
@@ -1166,7 +1118,7 @@ impl Project {
         if folder.exists() {
             return Err(Problem::new("versionExists", new.version));
         }
-        let id = self.new_number(&self.load()?)?;
+        let id = self.new_number()?;
         let info = Info {
             id,
             label: new.label.to_owned(),
@@ -1180,6 +1132,7 @@ impl Project {
             source_size: Some(new.source_size),
             crop: Some(new.crop),
             background_limit: new.limit,
+            transparent: Some(new.limit.is_none()),
             more: Map::new(),
         };
         let v = Version { folder, key, info };
@@ -1196,7 +1149,6 @@ impl Project {
             self.follow_pose(&v)?;
             let (mut w, _) = self.put_pictures(&v)?;
             w.place(&v, new.place)?;
-            w.list(&self.versions()?);
             if w.project["preview"].is_null() {
                 let [r, g, b] = self.background();
                 let mut preview = RgbaImage::from_pixel(SMALL.0, SMALL.1, image::Rgba([r, g, b, 255]));
@@ -1304,7 +1256,6 @@ impl Project {
         if old.is_some() {
             v.save()?;
         }
-        w.list(&self.versions()?);
         let done = self.save(&mut w);
         if let (true, Some(old)) = (done.is_err(), old) {
             v.info.label = old;
@@ -1328,15 +1279,10 @@ impl Project {
             w.objects_mut().remove(i);
         }
         w.set_smoke(&v.value(), None);
-        if let Some(options) = w.project["general"]["properties"][PROP]["options"].as_array_mut() {
-            options.retain(|o| o["value"] != v.value());
-        }
         let removed = self.characters().join("_removed");
         fs::create_dir_all(&removed).at(&removed)?;
         let to = free_folder(&removed, &v.key, "");
         fs::rename(&v.folder, &to).at(&v.folder)?;
-        let left = self.versions()?;
-        w.list(&left);
         if let Err(problem) = self.save(&mut w) {
             let _ = fs::rename(&to, &v.folder);
             return Err(problem);
@@ -1487,10 +1433,10 @@ mod tests {
         assert!(setting(&w, "cigaretteshow1")["value"] == false && setting(&w, "cigaretteshow2")["value"] == false);
         assert_eq!(
             setting(&w, "cigarette")["condition"],
-            "character.value != 'none' && character.value != '1' && character.value != '2'",
+            "!removecharacter.value && !(charactername.value == 'alice') && !(charactername.value == 'bob')",
         );
-        assert_eq!(setting(&w, "cigaretteposx1")["condition"], "character.value == '1' && cigaretteshow1.value");
-        assert_eq!(setting(&w, "cigaretteposx2")["condition"], "character.value == '2' && cigaretteshow2.value");
+        assert_eq!(setting(&w, "cigaretteposx1")["condition"], "!removecharacter.value && charactername.value == 'alice' && cigaretteshow1.value");
+        assert_eq!(setting(&w, "cigaretteposx2")["condition"], "!removecharacter.value && charactername.value == 'bob' && cigaretteshow2.value");
 
         // Every setting has a number of its own, right after "Character"
         let sorted = |w: &Wallpaper| -> Vec<String> {
@@ -1500,12 +1446,13 @@ mod tests {
             all.into_iter().map(|(n, name)| format!("{n} {name}")).collect()
         };
         let both = [
-            "98 character", "99 characterposx1", "99 characterposx2", "100 characterposy1", "100 characterposy2",
-            "101 charactersize1", "101 charactersize2", "102 backgroundcolor", "103 groupcigarette", "104 cigarette",
-            "104 cigaretteshow1", "104 cigaretteshow2", "105 cigaretteposx1", "105 cigaretteposx2",
-            "106 cigaretteposy1", "106 cigaretteposy2", "107 cigarettesize1", "107 cigarettesize2",
-            "108 cigaretteangle1", "108 cigaretteangle2", "109 groupcharacterchange", "110 characterchange",
-            "111 characterchangerandom", "112 characterchange1", "113 characterchange2",
+            "98 removecharacter", "99 charactername", "100 pose_alice", "100 pose_bob", "101 version_alice__standing",
+            "101 version_bob__standing", "102 characterposx1", "102 characterposx2", "103 characterposy1",
+            "103 characterposy2", "104 charactersize1", "104 charactersize2", "105 backgroundcolor", "106 groupcigarette",
+            "107 cigarette", "107 cigaretteshow1", "107 cigaretteshow2", "108 cigaretteposx1", "108 cigaretteposx2",
+            "109 cigaretteposy1", "109 cigaretteposy2", "110 cigarettesize1", "110 cigarettesize2",
+            "111 cigaretteangle1", "111 cigaretteangle2", "112 groupcharacterchange", "113 characterchange",
+            "114 characterchangerandom", "115 characterchange1", "116 characterchange2",
         ];
         assert_eq!(sorted(&w), both);
         let id = item["id"].clone();
@@ -1522,17 +1469,17 @@ mod tests {
         // Alice's cigarette is part of the picture now: that has the shared switch, and no smoke without it
         p.edit(&alice.key, None, Some([50, 40]), Vec::new(), None).unwrap();
         let mut w = p.load().unwrap();
-        let smoke = json!({ "index": 0, "order": 109, "text": "Cigarette smoke", "type": "bool", "value": true });
+        let smoke = json!({ "index": 0, "order": 112, "text": "Cigarette smoke", "type": "bool", "value": true });
         w.project["general"]["properties"]["cigarettesmoke"] = smoke;
         write(&p.settings(), &w.project).unwrap();
         p.edit(&bob.key, None, None, vec![cigarette.clone()], None).unwrap();
         let w = p.load().unwrap();
         assert_eq!(layers(&w).len(), 4);
         assert!(setting(&w, "cigaretteshow1").is_null() && shown(&w, 3).contains("SETTING = 'cigaretteshow2'"));
-        assert_eq!(setting(&w, "cigarette")["condition"], "character.value != 'none' && character.value != '2'");
+        assert_eq!(setting(&w, "cigarette")["condition"], "!removecharacter.value && !(charactername.value == 'bob')");
         assert_eq!(
             setting(&w, "cigarettesmoke")["condition"],
-            "character.value != 'none' && ((character.value == '2' && cigaretteshow2.value) || (character.value != '2' && cigarette.value))",
+            "!removecharacter.value && ((charactername.value == 'bob' && cigaretteshow2.value) || (!(charactername.value == 'bob') && cigarette.value))",
         );
         p.remove(&alice.key).unwrap();
         let mut w = p.load().unwrap();

@@ -45,7 +45,7 @@ my-wallpapers/            the folder to choose in the program
     ...
 ```
 - The scene is 1920x1080.
-- `project.json` has a combo property called `character`. Each of its values shows one image layer.
+- `project.json` has a combo property called `charactername`. The program fills it, and adds the ones for the poses and versions. Wallpapers of version 1.14 or older have a property `character` instead and are converted with the next change that is saved.
 - Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
 
 Wallpapers from the Workshop that are not set up like this cannot be opened yet. Video, web and application wallpapers do not work.
@@ -90,6 +90,8 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
    The list of poses only has those of this character. The switch at its end adds the poses of all others. The list of versions has the names used for other characters too, so that you can pick `White bikini` again instead of typing it.
 3. Check the size. It is recognized from the picture and only decides where the character starts on the screen: with the whole body visible, with the legs running out at the bottom, or as wide as the screen. The character is cut out equally well with each.
 4. Press **Cut out** (about 15 seconds). For a picture that is already transparent the button is called **Continue**: nothing is cut out, it is only enlarged with AI if it is small. That can be switched off. You see the wallpaper the way it will look.
+
+   The program recognizes whether a picture is transparent. If it is wrong, choose **transparent** or **not transparent** right above the button, before or after cutting out.
 5. Check and adjust:
    - Drag the character to move it, use the mouse wheel for the size.
    - **Yellow background** shows leftovers of the old background.
@@ -108,7 +110,7 @@ Smoke needs a wallpaper with a smoke layer. Existing characters get items on the
 ## Changing existing characters
 On the page **Characters**, click a character on the left to see its poses:
 - **Move or resize**: drag the character or use the mouse wheel. The arrow keys move it by one pixel of the screen, with Shift by ten, so it can go to the side without changing its height. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
-- **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. The old name is free for another picture of the same pose then. **Name in Wallpaper Engine** follows too, unless you typed your own.
+- **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. The old name is free for another picture of the same pose then. **Name in "Change Automatically"** follows too, unless you typed your own.
 - **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
 - **Accessories**: what can be taken off, see below.
 - **Items**: add, move or remove a cigarette.
@@ -125,21 +127,26 @@ A blindfold, a headband or a mole can get a switch of its own. One picture does 
 
 For small things such as a mole, **Only this picture** is enough: paint over it, and what is behind it gets the colors around it.
 
+**Only another color (glasses…)** is for things like glasses or bracelets, without a second picture:
+1. Paint roughly over it. With **only the gold** the program finds the metal below the paint by itself, and leaves the skin, the hair and the lenses alone. For other materials switch that off and paint exactly.
+2. Without **come off** only the color can be changed, for example for glasses that a hand is holding. With it the program also paints what is behind, which works for bands around an arm: the colors are continued along the arm. If they come out wrong, draw a line along the arm with **Arm**.
+3. **Color to try** shows the result in any color before you save. The round button in the list sets the color it has at first.
+
 The switch in the list sets whether an accessory is worn at first. The arrows let you drag it on the picture and change its size. Something that lies under the hair was cut along the strands, so it only looks right near its place. Accessories move together with the character, and while something covers the eyes they do not blink. An accessory in front of another one, such as sunglasses on a headband, stays as it is on the two pictures.
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
 ### In Wallpaper Engine
-Every picture has its own settings there, shown while it is chosen under **Character**:
+Every picture has its own settings there, shown while it is chosen. **Character**, **Pose** and **Version** are three lists: the second one has only the poses of the chosen character, the third one only the versions of that pose. Below them are:
 - **Position X**, **Position Y** and **Size**. When the size changes, the top of the picture stays where it is, so a smaller character shows its feet.
 - The category **Cigarette**: on or off (off at first), **position X**, **Y**, **size** and **angle**. A higher angle points further up. Pictures without a cigarette have one too, it starts near the face. If the cigarette is part of the picture, there is only the switch, and it is on at first.
-- The category **Accessories**: a switch for each one the character has.
+- The category **Accessories**: a switch for each one the character has, and a color for those that can have another one.
 
 Positions go from -100 to 100. At the ends, only an edge of the character is left on the screen; at 100, **Position Y** shows the feet, whatever the size. A cigarette reaches every edge of the picture. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
 
 What is set in the program is the default: position 0 and size 1. Wallpaper Engine remembers its own changes for every picture. Photos do not follow them. Wallpapers made with an older version get these settings with the next change that is saved in the program.
 
-**No character** at the end of the list hides the character with its cigarette and smoke. The background, the clock and everything else stay. The settings of the character come back when you pick one again.
+**Remove character** above the lists hides the character with its cigarette and smoke. The background, the clock and everything else stay. Switch it off again and the character from before is back, with all its settings.
 
 ### Another character by itself
 With two or more characters there is the category **Change Automatically** in Wallpaper Engine. It is off at first.
@@ -147,7 +154,7 @@ With two or more characters there is the category **Change Automatically** in Wa
 - **Random order**: everyone has a turn before somebody comes again. Off: in the order of the list.
 - Below that, every character can be left out.
 
-To see a certain one in between, or to change its position, pick it under **Character**. It stays until the next change. **No character** stays until you pick somebody again. All of its own settings are used whenever a character is shown.
+To see a certain one in between, or to change its position, pick it in the lists. It stays until the next change. With **Remove character** nobody comes until you switch it off. All of its own settings are used whenever a character is shown.
 
 ## Characters that move
 On the page **Motion** a still picture learns to breathe, sway a little, blink and move its hair. The program finds the body, the eyes and the hair by itself, in every pose, and you only correct what does not fit. Nothing changes until you press **Save changes**.
@@ -251,7 +258,9 @@ cargo clippy --all-targets
 | `src-tauri/src/motion.rs`, `motion/` | Moving characters: `motion.json`, the mask, the effect with its script and settings |
 | `src-tauri/src/find.rs` | Finds the body, the eyes and the hair on a picture |
 | `src-tauri/src/models.rs` | The neural networks for that: download, check, load |
+| `src-tauri/src/choose.rs` | "Remove character", "Character", "Pose" and "Version", and moving older wallpapers to them |
 | `src-tauri/src/change.rs` | The category "Change Automatically" |
+| `src-tauri/src/accessories/gold.rs` | Finds gold below rough paint, and continues the arm below a bracelet |
 | `src-tauri/src/display.rs` | Clock, media display, heart, audio bars and mouse trail: their settings and places |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |
@@ -286,7 +295,9 @@ cargo clippy --all-targets
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - A version without a cigarette still gets a layer for one (`spare` in `project.rs`). Cigarettes that are layers have their own switch `cigaretteshow<number>`, off at first. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So **Cigarette** comes after everything that belongs to **Character**.
-- Scripts cannot change a setting, so `characters_change.js` shows and hides the layers itself and writes the number of the shown character to `shared.character`. Every script that needs it reads `shared.character || settings.character`.
+- The lists are made by `choose.rs`: `charactername`, one `pose_<character>` for each character and one `version_<character>__<pose>` for each pose. The value of the last one is the number of the version, which all other settings end with. `when` gives the condition for the settings of one version.
+- `characters_change.js` puts the lists together, shows and hides the layers and writes the number of the shown version to `shared.character`, or `none`. Every script that needs it reads it from there: the character may also have changed by itself, and scripts cannot change a setting.
+- Accessories with another color keep their shades: `recolor` in `accessory.frag` and `Paint::over` in `accessories.rs` do the same and have to stay alike. `gold.rs` learns the limits for gold from the colors around the paint, and continues the arm below a band.
 - Motion is one effect for all characters, `motion/character_motion.frag`. Where the body, the eyes and the hair are comes from `motion.json` and `motion-hair.png` in the folder of the version. The preview runs the same shader and the same `motion_state.js` as the wallpaper, so it cannot look different; the few things around them exist twice and have to stay alike: `constants` and `mask` in `motion.rs`, `setUp`, `mask` and `outline` in `motion.ts`. The face behind closed eyes is only made in `lids.rs`; the preview gets it from there. All numbers of the movement itself are in the shader and in `motion_state.js`.
 - The effect bends the picture, there are no separate parts. In the wallpaper a moving picture gets an empty edge, so that an elbow or the hair can move out of it. Where the picture cuts through the character, it stands still.
 - `align.rs` finds the parts of a pose on a picture that was drawn again. It compares shades of gray, from coarse to fine, first the head, then each eye and the points of the body around it.

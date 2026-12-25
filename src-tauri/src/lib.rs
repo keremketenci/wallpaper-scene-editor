@@ -1,6 +1,7 @@
 pub mod accessories;
 mod align;
 mod change;
+mod choose;
 pub mod commands;
 pub mod cutout;
 pub mod display;
@@ -70,6 +71,7 @@ pub fn run() {
             commands::overview,
             commands::import_picture,
             commands::open_picture,
+            commands::set_transparent,
             commands::cut,
             commands::suggest_place,
             commands::add_version,

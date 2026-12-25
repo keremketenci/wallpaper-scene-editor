@@ -87,7 +87,6 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const spelled = knownSpelling(names, versions);
   const complete = [spelled.character, spelled.pose, spelled.version].every((n) => slug(n) !== "");
   const clear = source?.info.background === "clear";
-  const usable = source !== null && source.info.background !== "busy";
   guard.current.adding = result !== null;
 
   const fail = useCallback(
@@ -95,16 +94,19 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
     [t],
   );
 
-  /** Runs one slow step; everything else is locked meanwhile. */
+  /** Runs one slow step; everything else is locked meanwhile. Tells whether it worked. */
   const run = async (text: string, work: () => Promise<void>) => {
+    let done = true;
     setBusy(true);
     setMessage({ kind: "busy", text });
     try {
       await work();
     } catch (e) {
+      done = false;
       fail(e);
     }
     setBusy(false);
+    return done;
   };
 
   const drop = () => {
@@ -198,10 +200,11 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
     if (path) await importFiles([path]);
   };
 
-  const cut = async (change: { size?: Size; limit?: number; shadow?: boolean } = {}) => {
-    const next = { size, limit, shadow, ...change };
-    const text = clear ? (sharpen ? "add.enlarging" : "add.preparing") : result ? "add.cuttingAgain" : "add.cutting";
-    await run(t(text), async () => {
+  const cut = async (change: { size?: Size; limit?: number; shadow?: boolean; clear?: boolean } = {}) => {
+    const next = { size, limit, shadow, clear, ...change };
+    const { clear: whole } = next;
+    const text = whole ? (sharpen ? "add.enlarging" : "add.preparing") : result ? "add.cuttingAgain" : "add.cutting";
+    return run(t(text), async () => {
       const done = await backend.cut(next.size, next.limit, next.shadow, sharpen);
       const n = ++revision.current;
       const [cutout, plain] = await Promise.all([
@@ -209,7 +212,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
         loadImage(pictureUrl("plain", n)),
       ]);
       // Nothing exists behind a picture that was already transparent
-      const original = clear ? cutout : plain;
+      const original = whole ? cutout : plain;
       const retouched = new Retouched(done, cutout, original);
       retouched.redraw(brush.strokes);
       // Keep the place chosen by hand as long as the same part of the picture is used
@@ -220,8 +223,25 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
       if (result) items.follow(result.cut, done);
       setResult({ cut: done, size: next.size, retouched });
       const soft = done.how === "sharp" || done.how === "plain" ? "" : `\n\n${t(`add.${done.how}`)}`;
-      setMessage({ kind: "info", text: t(clear ? "add.checkClear" : "add.check") + soft });
+      setMessage({ kind: "info", text: t(whole ? "add.checkClear" : "add.check") + soft });
     });
+  };
+
+  /** The program may be wrong about it. Lines that were drawn by hand stay. */
+  const setClear = async (next: boolean) => {
+    if (!source || next === clear) return;
+    let cutAgain = {};
+    const known = await run(t("add.opening"), async () => {
+      const info = await backend.setTransparent(next);
+      cutAgain = { size: info.size, limit: info.limit, clear: next };
+      setSource({ ...source, info });
+      setSize(info.size);
+      setLimit(info.limit);
+      setSharpen(info.small);
+      setMessage({ kind: info.background === "busy" ? "problem" : "info", text: t(`background.${info.background}`) });
+    });
+    // Without a new cutout the old one must not be added
+    if (known && result && !(await cut(cutAgain))) drop();
   };
 
   const start = () => {
@@ -384,9 +404,6 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
                 onChange={(version) => setNames((n) => ({ ...n, version }))}
               />
             </div>
-            {complete && (
-              <p className="text-xs text-muted-foreground">{t("add.nameInList", { name: autoLabel(spelled) })}</p>
-            )}
           </Step>
 
           <Step number={3} title={t("add.stepSize")} info={t("add.sizeHint")}>
@@ -398,7 +415,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
                     name="size"
                     className="size-4 accent-primary"
                     checked={size === s}
-                    disabled={busy || !usable}
+                    disabled={busy || !source}
                     onChange={() => {
                       setSize(s);
                       if (result) void cut({ size: s });
@@ -474,6 +491,27 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
         <div className="space-y-3 border-t p-4">
           <Message message={message} />
           <enlarger.Hint />
+          {source && (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="flex items-center gap-1">
+                {t("add.transparent")}
+                <Info text={t("add.transparentHint")} />
+              </span>
+              <ToggleGroup
+                variant="outline"
+                size="sm"
+                spacing={0}
+                className="ml-auto"
+                aria-label={t("add.transparent")}
+                value={[clear ? "yes" : "no"]}
+                disabled={busy}
+                onValueChange={([next]) => next && void setClear(next === "yes")}
+              >
+                <ToggleGroupItem value="yes">{t("add.isTransparent")}</ToggleGroupItem>
+                <ToggleGroupItem value="no">{t("add.notTransparent")}</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          )}
           {result ? (
             <div className="flex gap-2">
               <Button
@@ -492,7 +530,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               </Button>
             </div>
           ) : (
-            <Button size="lg" className="w-full" disabled={busy || !usable} onClick={start}>
+            <Button size="lg" className="w-full" disabled={busy || !source} onClick={start}>
               {t(clear ? "add.continue" : "add.cut")}
             </Button>
           )}

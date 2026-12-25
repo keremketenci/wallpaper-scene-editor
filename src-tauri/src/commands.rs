@@ -13,7 +13,7 @@ use tauri::ipc::Channel;
 use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
-use crate::accessories::{Accessory, Compared, Cut as Taken};
+use crate::accessories::{Accessory, Compared, Cut as Taken, How};
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::display::{Changes, Display};
 use crate::enlarger;
@@ -78,6 +78,8 @@ struct Comparison {
     compared: Compared,
     /// What was chosen last.
     taken: Option<Taken>,
+    /// To look at it in another color.
+    color: Option<[u8; 3]>,
 }
 
 #[derive(Default)]
@@ -364,8 +366,24 @@ pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
         return Err(Problem::new("gone", name));
     }
     let path = p.inbox().join(&name);
-    let source = cutout::open(&path)?;
-    let background = cutout::background(&source);
+    let (new, picture) = opened(path, None)?;
+    *work = Some(new);
+    Ok(picture)
+}
+
+/// Whether the picture of the inbox is transparent already, if the program got that wrong. What was cut out has to
+/// be cut out again.
+#[tauri::command(async)]
+pub fn set_transparent(clear: bool, session: State<Session>) -> Result<Picture> {
+    let mut work = lock(&session.work);
+    let path = work.as_ref().ok_or_else(no_picture)?.path.clone();
+    let (new, picture) = opened(path, Some(clear))?;
+    *work = Some(new);
+    Ok(picture)
+}
+
+fn opened(path: PathBuf, clear: Option<bool>) -> Result<(Work, Picture)> {
+    let (source, background) = cutout::behind(cutout::open(&path)?, clear);
     let size = cutout::guess_size(&source, &background);
     let crop = cutout::find_crop(&source, &background, size, background.default_limit());
     let picture = Picture {
@@ -376,7 +394,7 @@ pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
         size,
         small: crop.map_or(true, |crop| cutout::factor(crop) > 1.5),
     };
-    *work = Some(Work {
+    let work = Work {
         path,
         source,
         background,
@@ -387,8 +405,8 @@ pub fn open_picture(name: String, session: State<Session>) -> Result<Picture> {
         part: None,
         cutout: None,
         limit: None,
-    });
-    Ok(picture)
+    };
+    Ok((work, picture))
 }
 
 #[derive(Serialize)]
@@ -409,9 +427,6 @@ pub struct Cut {
 pub fn cut(size: Size, limit: u8, shadow: bool, sharpen: bool, session: State<Session>) -> Result<Cut> {
     let mut work = lock(&session.work);
     let w = work.as_mut().ok_or_else(no_picture)?;
-    if w.background.kind == Kind::Busy {
-        return Err(Problem::new("busyBackground", ""));
-    }
     let crop = cutout::find_crop(&w.source, &w.background, size, limit)?;
     let large = cutout::large_enough(&w.source, crop);
     let sharpen = !large && (sharpen || w.background.kind != Kind::Clear);
@@ -589,7 +604,8 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
     let v = session.project()?.version(&key)?;
     let missing = || Problem::new("noOriginal", &v.info.label);
     let crop = v.info.crop.ok_or_else(missing)?;
-    let source = cutout::open(&v.original()?.ok_or_else(missing)?)?;
+    let clear = v.info.transparent.or(v.info.background_limit.map(|_| false));
+    let (source, background) = cutout::behind(cutout::open(&v.original()?.ok_or_else(missing)?)?, clear);
     let picture = cutout::open(&v.picture())?;
     let [width, height] = v.info.size;
     let rgb = |path: &Path| Ok::<_, Problem>(DynamicImage::from(cutout::open(path)?).into_rgb8());
@@ -614,7 +630,6 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
         return Err(missing());
     }
     let part = Cropped { plain, crop, factor: width as f64 / (crop[2] - crop[0]) as f64 };
-    let background = cutout::background(&source);
     let most = match background.kind {
         Kind::Clear => Some(cutout::cut(&source, &background, &part, 0, false)?),
         _ => None,
@@ -693,19 +708,21 @@ pub fn compare_pictures(key: String, second: Second, session: State<Session>) ->
         Second::File(path) => p.compare_file(&key, &path)?,
     };
     let (width, height) = compared.picture.dimensions();
-    *comparison = Some(Comparison { key, compared, taken: None });
+    *comparison = Some(Comparison { key, compared, taken: None, color: None });
     Ok(Differences { width, height, sharp })
 }
 
-/// Cuts out what was chosen: `chosen` is a PNG, white where it is. `drawn`: the version itself shows it, not
-/// the second picture. The results are the pictures `compare/with` and `compare/without`.
+/// Cuts out what was chosen: `chosen` is a PNG, white where it is. The results are the pictures
+/// `compare/with`, in `color` if it can have another one, and `compare/without`.
 #[tauri::command(async)]
-pub fn try_accessory(chosen: Vec<u8>, drawn: bool, session: State<Session>) -> Result<()> {
+pub fn try_accessory(chosen: Vec<u8>, how: How, color: [u8; 3], session: State<Session>) -> Result<()> {
     let mut comparison = lock(&session.comparison);
     let c = comparison.as_mut().ok_or_else(no_picture)?;
     let chosen = image::load_from_memory(&chosen)?.into_luma8();
-    c.taken = if c.compared.fits(&chosen) { c.compared.cut(&chosen, drawn) } else { None };
-    if c.taken.is_some() { Ok(()) } else { Err(Problem::new("nothingChosen", "")) }
+    c.taken = if c.compared.fits(&chosen) { c.compared.cut(&chosen, &how) } else { None };
+    c.color = Some(color);
+    let problem = if how.colored && how.gold { "noGold" } else { "nothingChosen" };
+    if c.taken.is_some() { Ok(()) } else { Err(Problem::new(problem, "")) }
 }
 
 /// Adds what was tried last to the version. `on`: it is worn at first.
@@ -923,10 +940,14 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
         let id = id.parse().map_err(|_| no_picture())?;
         return made(session.project()?.version(key)?.accessory(id)?.alone().into());
     }
+    if let Some((id, key)) = path.strip_prefix("painted/").and_then(|rest| rest.split_once('/')) {
+        let id = id.parse().map_err(|_| no_picture())?;
+        return made(session.project()?.version(key)?.accessory(id)?.painted().into());
+    }
     if let Some(what) = path.strip_prefix("compare/") {
         let comparison = lock(&session.comparison);
         let c = comparison.as_ref().ok_or_else(no_picture)?;
-        let shown = || c.taken.as_ref().map(|t| t.shown(&c.compared.picture)).ok_or_else(no_picture);
+        let shown = || c.taken.as_ref().map(|t| t.shown(&c.compared.picture, c.color)).ok_or_else(no_picture);
         return match what {
             "picture" => made(c.compared.picture.clone().into()),
             "other" => made(c.compared.other.clone().into()),

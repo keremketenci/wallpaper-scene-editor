@@ -11,6 +11,7 @@ use std::fs;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::choose::WHO;
 use crate::motion::make_room;
 use crate::problem::{At, Result};
 use crate::project::{Project, Wallpaper, order};
@@ -256,7 +257,7 @@ impl Wallpaper {
         if properties.contains_key("mousereaction") {
             return;
         }
-        let categories = ["groupcharacterchange", "groupcharactermotion", "groupcigarette", "character"];
+        let categories = ["groupcharacterchange", "groupcharactermotion", "groupcigarette", WHO];
         let Some(before) = categories.iter().find_map(|name| properties.get(*name)).map(order) else { return };
         let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
         let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(before) + 1);

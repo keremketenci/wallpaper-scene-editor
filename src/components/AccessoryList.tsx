@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { Move, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { ColorField } from "@/components/ColorField";
 import { Info } from "@/components/Info";
 import type { Accessory } from "@/lib/backend";
+import { cssColor } from "@/lib/color";
 import { LONGEST_NAME } from "@/lib/names";
 import { Button } from "@/shadcn/ui/button";
 import { Input } from "@/shadcn/ui/input";
@@ -18,9 +21,11 @@ interface AccessoryListProps {
   onAdd: () => void;
 }
 
-/** What a version wears: whether at first, its name, and where it is. */
+/** What a version wears: whether at first, its name, its color, and where it is. */
 export function AccessoryList({ accessories, moving, disabled, onChange, onMove, onAdd }: AccessoryListProps) {
   const { t } = useTranslation();
+  /** The one whose color is shown. */
+  const [coloring, setColoring] = useState<number | null>(null);
   const change = (id: number, part: Partial<Accessory>) =>
     onChange(accessories.map((a) => (a.id === id ? { ...a, ...part } : a)));
   return (
@@ -32,13 +37,15 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
       {accessories.map((a) => (
         <div key={a.id} className="space-y-2.5 rounded-lg border p-2">
           <div className="flex items-center gap-2">
-            <Switch
-              checked={a.on}
-              disabled={disabled}
-              aria-label={t("accessories.wear", { name: a.name })}
-              title={t("accessories.on")}
-              onCheckedChange={(on) => change(a.id, { on })}
-            />
+            {!a.fixed && (
+              <Switch
+                checked={a.on}
+                disabled={disabled}
+                aria-label={t("accessories.wear", { name: a.name })}
+                title={t("accessories.on")}
+                onCheckedChange={(on) => change(a.id, { on })}
+              />
+            )}
             <Input
               className="h-8 min-w-0 flex-1"
               value={a.name}
@@ -47,16 +54,30 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
               aria-label={t("accessories.name")}
               onChange={(e) => change(a.id, { name: e.target.value })}
             />
-            <Button
-              variant={moving === a.id ? "default" : "ghost"}
-              size="icon-sm"
-              title={t("accessories.move")}
-              aria-pressed={moving === a.id}
-              disabled={disabled}
-              onClick={() => onMove(moving === a.id ? null : a.id)}
-            >
-              <Move />
-            </Button>
+            {a.paint && (
+              <button
+                type="button"
+                className="size-6 shrink-0 rounded-full border-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+                style={{ background: cssColor(a.paint.color) }}
+                title={t("accessories.color")}
+                aria-label={t("accessories.color")}
+                aria-expanded={coloring === a.id}
+                disabled={disabled}
+                onClick={() => setColoring(coloring === a.id ? null : a.id)}
+              />
+            )}
+            {!a.fixed && (
+              <Button
+                variant={moving === a.id ? "default" : "ghost"}
+                size="icon-sm"
+                title={t("accessories.move")}
+                aria-pressed={moving === a.id}
+                disabled={disabled}
+                onClick={() => onMove(moving === a.id ? null : a.id)}
+              >
+                <Move />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -70,6 +91,24 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
               <Trash2 />
             </Button>
           </div>
+          {a.paint && coloring === a.id && (
+            <div className="space-y-2 px-1">
+              <ColorField
+                color={a.paint.color}
+                disabled={disabled}
+                onColor={(color) => change(a.id, { paint: { ...a.paint!, color } })}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={disabled || a.paint.color.every((n, i) => n === a.paint!.own[i])}
+                onClick={() => change(a.id, { paint: { ...a.paint!, color: a.paint!.own } })}
+              >
+                {t("accessories.ownColor")}
+              </Button>
+            </div>
+          )}
           {moving === a.id && (
             <div className="space-y-2 px-1 text-sm">
               <p className="text-xs text-muted-foreground">{t("accessories.moveHint")}</p>

@@ -133,10 +133,10 @@
     "fill": "Ekranı dolduran yakın çekim (kollar kesik)"
   },
   "background": {
-    "clear": "Arka plan: zaten saydam, kesilecek bir şey yok.",
+    "clear": "Arka plan: zaten saydam, kesilecek bir şey yok. Arka plan görüyorsan aşağıdan \"saydam değil\"i seç.",
     "green": "Arka plan: koyu yeşil.",
     "flat": "Arka plan: tek düz renk. Karakterin aynı renkteki yerleri de silinebilir, sonucu kontrol et.",
-    "busy": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Resme çizilmiş gri dama deseni de buna girer."
+    "busy": "Arka plan tek düz renk değil, bu yüzden yalnızca bir kısmı silinebilir. En iyisi yapay zekadan düz koyu yeşil bir arka plan iste, RGB(22, 33, 29). Ya da yine de kes, kaydırıcıyı oynat ve kalanı \"Elle temizle\" ile sil. Resme çizilmiş gri dama deseni de buna girer."
   },
   "add": {
     "empty": "Inbox boş. Görselleri buraya sürükle ya da inbox klasörüne at.",
@@ -150,7 +150,6 @@
     "pose": "Poz",
     "version": "Versiyon",
     "namesHint": "Versiyonu \"Original\" olarak bırak. Yalnızca aynı pozun örneğin kıyafeti farklı hali için var olan pozu seç ve yeni bir versiyon adı yaz, \"Red dress\" gibi.",
-    "nameInList": "Wallpaper Engine'deki adı: {{name}}",
     "stepSize": "Ekrandaki boyutu",
     "stepCheck": "Kontrol et ve ayarla",
     "opening": "Görsel açılıyor…",
@@ -176,12 +175,17 @@
     "sharpen": "Yapay zekayla büyüt (Real-ESRGAN)",
     "sharpenSmall": "Görsel küçük, bu onu ekranda netleştirir. Kapalıyken olduğu gibi eklenir ve daha hızlıdır.",
     "sharpenLarge": "Gerek yok, görsel yeterince büyük. Olduğu gibi eklenir.",
-    "checkClear": "Görsel zaten saydamdı, hiçbir şey kesilmedi. Karakteri yerine taşı ve ekle."
+    "checkClear": "Görsel zaten saydamdı, hiçbir şey kesilmedi. Karakteri yerine taşı ve ekle.",
+    "transparent": "Bu görsel",
+    "isTransparent": "saydam",
+    "notTransparent": "saydam değil",
+    "transparentHint": "Program görsele bakıp seçer. Yanlışsa ötekini seç, kestikten sonra da olur. \"Saydam\": karakterin arkasında bir şey yok, görsel olduğu gibi kullanılır. \"Saydam değil\": arka plan var ve silinir. Kalan yerleri görselin üstündeki \"Elle temizle\" ile silebilirsin."
   },
   "characters": {
     "version": "Versiyonun adı",
     "versionHint": "Soldaki listede görünen ad. Buna örneğin \"White bikini\" adını verirsen \"Original\" aynı pozun yeni bir görseli için boşa çıkar. Wallpaper Engine'deki ayarları aynı kalır.",
-    "name": "Wallpaper Engine'deki adı",
+    "name": "\"Change Automatically\"deki adı",
+    "nameHint": "Wallpaper Engine'deki listelerde karakter, poz ve versiyon ayrı ayrı görünür. Bu uzun ad ise her resmin tek tek dışarıda bırakılabildiği \"Change Automatically\" kategorisinde yazar.",
     "position": "Konum ve boyut",
     "cigarette": "\"Cigarette\" ayarı",
     "switchable": "Sigarayı ve dumanı gizler.",
@@ -439,7 +443,6 @@
     "versionExists": "Bu pozun \"{{detail}}\" versiyonu zaten var. Başka bir versiyon adı yaz.",
     "noLayer": "\"{{detail}}\" wallpaper'da bir katmana sahip değil. Büyük ihtimalle Wallpaper Engine editöründe silinmiş.",
     "lastPicture": "Wallpaper'daki tek görsel bu, bu yüzden kaldırılamaz.",
-    "busyBackground": "Arka plan tek düz renk değil, bu yüzden silinemiyor. Yapay zekadan düz koyu yeşil arka plan iste, RGB(22, 33, 29).",
     "nothingLeft": "Yalnızca arka plan bulundu, görselden geriye bir şey kalmadı. \"Arka planı sil\" kaydırıcısı görünüyorsa sola çek.",
     "esrganFailed": "Real-ESRGAN görseli büyütemedi. {{detail}}",
     "noOriginal": "\"{{detail}}\" görselinin asıl hali klasöründe (steps) yok, bu yüzden düzenlenemiyor.",
@@ -452,7 +455,8 @@
     "nothingFound": "Bu görselde karakter bulunamadı.",
     "downloadFailed": "İndirme başarısız oldu. İnternet bağlantını kontrol edip yeniden dene. {{detail}}",
     "downloadWrong": "İnen dosya beklenen dosya değil, bu yüzden kullanılmadı. Daha sonra yeniden dene.",
-    "nothingChosen": "Önce resimde bir şey seç ya da boya."
+    "nothingChosen": "Önce resimde bir şey seç ya da boya.",
+    "noGold": "Boyadığın yerde altın bulunamadı. Üstünü tamamen boya ya da \"yalnızca altın olan yer\"i kapatıp tam üstünü boya."
   },
   "tools": {
     "place": "Ekrana yerleştir",
@@ -496,7 +500,7 @@
   },
   "accessories": {
     "title": "Aksesuarlar",
-    "hint": "Göz bandı, bandana ya da ben gibi çıkarılabilen şeyler. Düğme, başta takılı olup olmayacağını belirler. Wallpaper Engine'de her birinin \"Accessories\" kategorisinde kendi düğmesi olur ve yalnızca bu karakterde görünür.",
+    "hint": "Göz bandı, bandana ya da ben gibi çıkarılabilen, gözlük gibi rengi değişebilen şeyler. Düğme başta takılı olup olmayacağını, yuvarlak düğme baştaki rengini belirler. Wallpaper Engine'de her birinin \"Accessories\" kategorisinde kendi ayarları olur ve yalnızca bu karakterde görünür.",
     "add": "Aksesuar ekle",
     "added": "Eklendi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
     "wear": "\"{{name}}\" takılı",
@@ -537,6 +541,22 @@
       "result": "Sonuç",
       "original": "Orijinal"
     },
-    "baseHint": "Hangi resmin üstünde boyadığın. \"Orijinal\" aynı resmi boyasız gösterir."
+    "baseHint": "Hangi resmin üstünde boyadığın. \"Orijinal\" aynı resmi boyasız gösterir.",
+    "color": "Baştaki rengi",
+    "ownColor": "Kendi rengi",
+    "paintOnly": "Yalnızca rengi değişsin (gözlük…)",
+    "paintOnlyHint": "Altın renkli gözlük, bilezik ve takılar için. Bu resim yeter: üstünü kabaca boya, program altın olan yeri bulur. Bilezikler istersen çıkarılabilir de olur, o zaman program arkasındaki kolu çizer.",
+    "paintGold": "Gözlüğün ya da bileziklerin üstünü kabaca boya. Program oradaki altını bulur. Başka bir yer de renk alırsa oradaki boyayı sil.",
+    "arm": "Kol yönü",
+    "armHint": "Bilezik çıkınca kol bozuk görünüyorsa: bileziklerin üstünden geçen, kol boyunca bir çizgi çek. Programa kolun ne yöne gittiğini gösterir. Geri al son çizgiyi siler.",
+    "recolored": "Sonuç: başka renk",
+    "can": "Wallpaper Engine'de…",
+    "canHint": "Wallpaper'ını kullananların değiştirebileceği şeyler. Karakterin elinde tuttuğu bir şeyde, mesela gözlükte, \"çıkarılabilsin\"i kapalı bırak.",
+    "colored": "rengi değiştirilebilsin",
+    "gold": "yalnızca altın olan yer",
+    "goldHint": "Açık: kabaca boya, yalnızca altın renkli olan yer renk alır. Kapalı: tam boyadığın yer renk alır, altın olmayan şeyler de.",
+    "removable": "çıkarılabilsin",
+    "test": "Deneme rengi",
+    "testHint": "Yalnızca sonuca burada bakmak için. Kendi rengiyle kaydedilir. Başta hangi renkte olacağını sonra listeden seçebilirsin."
   }
 }

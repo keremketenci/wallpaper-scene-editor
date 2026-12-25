@@ -23,6 +23,7 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use wallpaper_scene_editor_lib::accessories::How;
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
 use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
@@ -54,7 +55,7 @@ type Any<T> = Result<T, Box<dyn std::error::Error>>;
 fn add(p: &Project, e: &Entry, folder: &Path, install: bool) -> Any<()> {
     let source = p.inbox().join(&e.file);
     let im = cutout::open(&source)?;
-    let bg = cutout::background(&im);
+    let (im, bg) = cutout::behind(im, None);
     let limit = e.limit.unwrap_or(bg.default_limit());
     let size = e.size.unwrap_or(cutout::guess_size(&im, &bg));
     let crop = e.crop.map_or_else(|| cutout::find_crop(&im, &bg, size, limit), Ok)?;
@@ -160,7 +161,7 @@ fn main() -> Any<()> {
                 };
                 image::Luma([if parts.iter().any(inside) { 255 } else { 0 }])
             });
-            let cut = compared.cut(&chosen, *drawn == "own").ok_or("nothing chosen")?;
+            let cut = compared.cut(&chosen, &How::removable(*drawn == "own")).ok_or("nothing chosen")?;
             println!("{name} is number {}", p.add_accessory(key, name, *on == "on", &cut)?);
         }
         ["motion", key, motion, hair] => {
