@@ -9,10 +9,12 @@ import { Message, type MessageContent } from "@/components/Message";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { SavedPhotos } from "@/components/SavedPhotos";
 import { ScreenPreview } from "@/components/ScreenPreview";
+import { UndoButton } from "@/components/UndoButton";
 import { VersionList } from "@/components/VersionList";
 import {
   backend,
   loadImage,
+  nextRevision,
   pictureUrl,
   problemText,
   type Color,
@@ -23,6 +25,7 @@ import {
   type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
+import { useHistory, useUndoKey } from "@/lib/history";
 import { SCREEN_H, SCREEN_W } from "@/lib/screen";
 import { useBusy, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
@@ -75,6 +78,19 @@ export function Photo({ saves }: { saves: number }) {
   const [photos, setPhotos] = useState<SavedPhoto[]>([]);
   const [photo, setPhoto] = useState<OpenPhoto | null>(null);
 
+  const page = useRef<HTMLDivElement>(null);
+  const history = useHistory({ place, color, width }, (old) => {
+    setPlace(old.place);
+    setColor(old.color);
+    setWidth(old.width);
+  });
+  const undo = () => {
+    if (busy) return;
+    setMessage(null);
+    history.undo();
+  };
+  useUndoKey(page, undo);
+
   const versions = overview?.versions ?? [];
   const shown = color ?? overview?.background ?? [21, 33, 31];
   const old = photo?.shot.place ?? selected?.details.place;
@@ -84,16 +100,16 @@ export function Photo({ saves }: { saves: number }) {
   const fail = useCallback((e: unknown) => setMessage({ kind: "problem", text: problemText(e, t) }), [t]);
 
   const wanted = useRef("");
-  const pictures = useRef(0);
   /** Without a place: the one in the wallpaper. Returns whether it is shown now. */
   const show = async (item: Version, at: Place | null) => {
     wanted.current = item.key;
     try {
       const [details, image] = await Promise.all([
         backend.versionDetails(item.key),
-        loadImage(pictureUrl(`worn/${item.key}`, ++pictures.current)),
+        loadImage(pictureUrl(`worn/${item.key}`, nextRevision())),
       ]);
       if (wanted.current !== item.key) return false; // another one was clicked meanwhile
+      history.opened(at !== null);
       setSelected({ item, details, image });
       setPlace(at ?? details.place);
       return true;
@@ -141,6 +157,7 @@ export function Photo({ saves }: { saves: number }) {
     setMessage(null);
     setFile(null);
     if (photo) {
+      history.opened(false);
       setPhoto(null);
       setColor(forNew.current.color);
       setWidth(forNew.current.width);
@@ -157,6 +174,7 @@ export function Photo({ saves }: { saves: number }) {
       const { width: photoWidth, ...shot } = await backend.photo(name);
       if (await show(item, shot.place)) {
         if (!photo) forNew.current = { color, width };
+        history.opened(false);
         setPhoto({ name, shot, width: photoWidth });
         setColor(shot.color);
         setWidth(photoWidth);
@@ -190,7 +208,7 @@ export function Photo({ saves }: { saves: number }) {
 
   const label = (w: number) => (w === ownWidth ? t("photo.thisScreen", { size: sizeText(w) }) : sizeText(w));
   return (
-    <div className="flex h-full">
+    <div ref={page} className="flex h-full">
       <VersionList
         label={t("tabs.photo")}
         versions={versions}
@@ -263,9 +281,12 @@ export function Photo({ saves }: { saves: number }) {
         </div>
         {/* Always in sight, also in a small window */}
         <div className="grid shrink-0 grid-cols-1 gap-2 border-t p-4">
-          <Button size="lg" disabled={busy || !selected || !place} onClick={() => void save(photo?.name ?? null)}>
-            <ImageDown /> {t(photo ? "photo.saveChanges" : "photo.save")}
-          </Button>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Button size="lg" disabled={busy || !selected || !place} onClick={() => void save(photo?.name ?? null)}>
+              <ImageDown /> {t(photo ? "photo.saveChanges" : "photo.save")}
+            </Button>
+            <UndoButton size="lg" disabled={busy || !history.canUndo} onUndo={undo} />
+          </div>
           {photo && selected && (
             <div className="grid grid-cols-[1fr_auto] gap-2">
               <Button variant="outline" disabled={busy || !place} onClick={() => void save(null)}>

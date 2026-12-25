@@ -13,7 +13,7 @@ use tauri::ipc::Channel;
 use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
-use crate::accessories::{Accessory, Compared, Cut as Taken, How};
+use crate::accessories::{Accessory, Compared, Cut as Taken, How, Made, Painted, Source};
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::display::{Changes, Display};
 use crate::enlarger;
@@ -72,14 +72,20 @@ struct Edit {
     recut: Option<(GrayImage, u8)>,
 }
 
+/// Something that was cut out, and what it was made of.
+struct Tried {
+    cut: Taken,
+    how: How,
+    chosen: GrayImage,
+}
+
 /// Two pictures of a pose, to cut something out that only one of them has.
 struct Comparison {
     key: String,
     compared: Compared,
+    second: Source,
     /// What was chosen last.
-    taken: Option<Taken>,
-    /// To look at it in another color.
-    color: Option<[u8; 3]>,
+    taken: Option<Tried>,
 }
 
 #[derive(Default)]
@@ -89,6 +95,8 @@ pub struct Session {
     work: Mutex<Option<Work>>,
     edit: Mutex<Option<Edit>>,
     comparison: Mutex<Option<Comparison>>,
+    /// What was painted of an accessory that is being changed.
+    painted: Mutex<Option<GrayImage>>,
     /// The hair `find_motion` found last, and on which version.
     found: Mutex<Option<(String, GrayImage)>>,
 }
@@ -696,42 +704,102 @@ pub struct Differences {
     sharp: bool,
 }
 
-/// Looks for what only one of two pictures has. They become the pictures `compare/...`.
+/// Looks for what only one of two pictures has. They become the pictures `compare/...`, see `picture`.
 #[tauri::command(async)]
 pub fn compare_pictures(key: String, second: Second, session: State<Session>) -> Result<Differences> {
     let mut comparison = lock(&session.comparison);
     *comparison = None;
     let p = session.project()?;
-    let (compared, sharp) = match second {
-        Second::None => (Compared::alone(cutout::open(&p.version(&key)?.picture())?), true),
-        Second::Version(other) => (p.compare_versions(&key, &other)?, true),
-        Second::File(path) => p.compare_file(&key, &path)?,
+    let (compared, sharp, second) = match second {
+        Second::None => (Compared::alone(cutout::open(&p.version(&key)?.picture())?), true, Source::Nothing),
+        Second::Version(other) => (p.compare_versions(&key, &other)?, true, Source::Version(p.version(&other)?.info.id)),
+        Second::File(path) => {
+            let (compared, sharp) = p.compare_file(&key, &path)?;
+            (compared, sharp, Source::File)
+        }
     };
     let (width, height) = compared.picture.dimensions();
-    *comparison = Some(Comparison { key, compared, taken: None, color: None });
+    *comparison = Some(Comparison { key, compared, second, taken: None });
     Ok(Differences { width, height, sharp })
 }
 
-/// Cuts out what was chosen: `chosen` is a PNG, white where it is. The results are the pictures
-/// `compare/with`, in `color` if it can have another one, and `compare/without`.
-#[tauri::command(async)]
-pub fn try_accessory(chosen: Vec<u8>, how: How, color: [u8; 3], session: State<Session>) -> Result<()> {
-    let mut comparison = lock(&session.comparison);
-    let c = comparison.as_mut().ok_or_else(no_picture)?;
-    let chosen = image::load_from_memory(&chosen)?.into_luma8();
-    c.taken = if c.compared.fits(&chosen) { c.compared.cut(&chosen, &how) } else { None };
-    c.color = Some(color);
-    let problem = if how.colored && how.gold { "noGold" } else { "nothingChosen" };
-    if c.taken.is_some() { Ok(()) } else { Err(Problem::new(problem, "")) }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reopened {
+    width: u32,
+    height: u32,
+    how: How,
+    /// The second picture is not known anymore, so there is nothing to compare with yet.
+    missing: bool,
+    /// Only the picture of the version itself is needed.
+    alone: bool,
 }
 
-/// Adds what was tried last to the version. `on`: it is worn at first.
+/// To change what belongs to an accessory. Like `compare_pictures`; what was painted is the picture `painted-before`.
 #[tauri::command(async)]
-pub fn add_accessory(name: String, on: bool, session: State<Session>) -> Result<()> {
+pub fn reopen_accessory(key: String, id: u32, session: State<Session>) -> Result<Reopened> {
+    let mut comparison = lock(&session.comparison);
+    *comparison = None;
+    let old = session.project()?.reopen_accessory(&key, id)?;
+    let (width, height) = old.chosen.dimensions();
+    *lock(&session.painted) = Some(old.chosen);
+    let alone = matches!(&old.compared, Some((_, Source::Nothing)));
+    *comparison = old.compared.map(|(compared, second)| Comparison { key, compared, second, taken: None });
+    Ok(Reopened { width, height, how: old.how, missing: comparison.is_none(), alone })
+}
+
+#[derive(Deserialize)]
+struct Chosen {
+    /// Left, top, width and height of the part of the picture that the pixels are for.
+    area: [u32; 4],
+    how: How,
+    /// To look at it in this color, if it can have another one.
+    color: [u8; 3],
+}
+
+/// Cuts out what was chosen. Gets one byte per pixel, 255 where it is. Returns the area that looks different
+/// then and its raw pixels: without it if the picture was drawn with it, or else with it. If both can be
+/// seen, with it in the other color follows.
+#[tauri::command(async)]
+pub fn try_accessory(request: tauri::ipc::Request, session: State<Session>) -> Result<tauri::ipc::Response> {
+    let wrong = || Problem::from(std::io::Error::from(std::io::ErrorKind::InvalidData));
+    let tauri::ipc::InvokeBody::Raw(pixels) = request.body() else { return Err(wrong()) };
+    let chosen = request.headers().get("chosen").and_then(|c| serde_json::from_slice::<Chosen>(c.as_bytes()).ok());
+    let Chosen { area: [left, top, w, h], how, color } = chosen.ok_or_else(wrong)?;
+    let part = GrayImage::from_raw(w, h, pixels.clone()).ok_or_else(wrong)?;
+    let mut comparison = lock(&session.comparison);
+    let c = comparison.as_mut().ok_or_else(no_picture)?;
+    let mut chosen = GrayImage::new(c.compared.picture.width(), c.compared.picture.height());
+    image::imageops::replace(&mut chosen, &part, left.into(), top.into());
+    let off = how.drawn && how.removable;
+    let both = !off || how.colored;
+    let problem = if how.colored && how.gold { "noGold" } else { "nothingChosen" };
+    c.taken = c.compared.cut(&chosen, &how).map(|cut| Tried { cut, how, chosen });
+    let taken = &c.taken.as_ref().ok_or_else(|| Problem::new(problem, ""))?.cut;
+    let [with, without] = taken.shown(&c.compared.picture, Some(color));
+    let mut bytes: Vec<u8> = taken.area.iter().flat_map(|n| n.to_le_bytes()).collect();
+    if off {
+        bytes.extend_from_slice(&without);
+    }
+    if both {
+        bytes.extend_from_slice(&with);
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Adds what was tried last to the version. `on`: it is worn at first. `id`: it takes the place of this one.
+#[tauri::command(async)]
+pub fn add_accessory(name: String, on: bool, id: Option<u32>, session: State<Session>) -> Result<()> {
     let mut comparison = lock(&session.comparison);
     let c = comparison.as_ref().ok_or_else(no_picture)?;
     let taken = c.taken.as_ref().ok_or_else(|| Problem::new("nothingChosen", ""))?;
-    session.project()?.add_accessory(&c.key, name.trim(), on, taken)?;
+    let made = Made { how: taken.how.clone(), second: c.second.clone() };
+    let painted = Painted { cut: &taken.cut, compared: &c.compared, chosen: &taken.chosen, made };
+    let p = session.project()?;
+    match id {
+        Some(id) => p.change_accessory(&c.key, id, name.trim(), on, &painted)?,
+        None => drop(p.add_painted(&c.key, name.trim(), on, &painted)?),
+    }
     *comparison = None;
     Ok(())
 }
@@ -739,6 +807,7 @@ pub fn add_accessory(name: String, on: bool, session: State<Session>) -> Result<
 #[tauri::command(async)]
 pub fn close_comparison(session: State<Session>) {
     *lock(&session.comparison) = None;
+    *lock(&session.painted) = None;
 }
 
 /// All of a version, changed. Those that are missing are taken out.
@@ -944,16 +1013,23 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
         let id = id.parse().map_err(|_| no_picture())?;
         return made(session.project()?.version(key)?.accessory(id)?.painted().into());
     }
+    if path == "painted-before" {
+        return made(lock(&session.painted).clone().ok_or_else(no_picture)?.into());
+    }
     if let Some(what) = path.strip_prefix("compare/") {
         let comparison = lock(&session.comparison);
         let c = comparison.as_ref().ok_or_else(no_picture)?;
-        let shown = || c.taken.as_ref().map(|t| t.shown(&c.compared.picture, c.color)).ok_or_else(no_picture);
+        // Numbers up to 65535 in red and green
+        let things = |all: &[u16]| {
+            let mut out = image::RgbImage::new(c.compared.picture.width(), c.compared.picture.height());
+            out.pixels_mut().zip(all).for_each(|(p, n)| p.0[..2].copy_from_slice(&n.to_le_bytes()));
+            made(out.into())
+        };
         return match what {
             "picture" => made(c.compared.picture.clone().into()),
             "other" => made(c.compared.other.clone().into()),
-            "parts" => made(c.compared.parts.clone().into()),
-            "with" => made(shown()?[0].clone().into()),
-            "without" => made(shown()?[1].clone().into()),
+            "things" => things(&c.compared.things[0]),
+            "other-things" => things(&c.compared.things[1]),
             _ => Err(no_picture()),
         };
     }

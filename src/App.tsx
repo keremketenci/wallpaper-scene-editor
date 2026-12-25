@@ -12,6 +12,7 @@ import { Motion } from "@/components/Motion";
 import { Photo } from "@/components/Photo";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { Wallpapers } from "@/components/Wallpapers";
+import { nextRevision } from "@/lib/backend";
 import { ProjectProvider, useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
 import { Button } from "@/shadcn/ui/button";
@@ -77,7 +78,7 @@ function Editor() {
   const { t } = useTranslation();
   const { overview, error, closeWallpaper } = useProject();
   const [selected, setSelected] = useState<string | null>(null);
-  const [saves, setSaves] = useState(0);
+  const [saves, setSaves] = useState(nextRevision);
   const [tab, setTab] = useState("add");
 
   return (
@@ -110,7 +111,7 @@ function Editor() {
             selectedKey={selected}
             onSelect={setSelected}
             saves={saves}
-            onSaved={() => setSaves((n) => n + 1)}
+            onSaved={() => setSaves(nextRevision())}
           />
         </TabsContent>
         <TabsContent value="motion" keepMounted className="h-full data-hidden:hidden">

@@ -124,6 +124,13 @@ fn main() -> Any<()> {
             fs::create_dir_all(folder)?;
             compared.other.save(Path::new(folder).join("other.png"))?;
             compared.parts.save(Path::new(folder).join("parts.png"))?;
+            for (file, other) in [("things.png", false), ("other-things.png", true)] {
+                let all = &compared.things[usize::from(other)];
+                let width = compared.parts.width();
+                let number = |x, y| all[(y * width + x) as usize].to_le_bytes();
+                image::RgbImage::from_fn(width, compared.parts.height(), |x, y| image::Rgb([number(x, y)[0], number(x, y)[1], 0]))
+                    .save(Path::new(folder).join(file))?;
+            }
             let part = |n: u8| image::GrayImage::from_fn(compared.parts.width(), compared.parts.height(), |x, y| {
                 image::Luma([if compared.parts.get_pixel(x, y).0[0] == n { 255 } else { 0 }])
             });

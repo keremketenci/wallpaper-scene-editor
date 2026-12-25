@@ -1,4 +1,4 @@
-import { loadImage, pictureUrl, type Accessory, type Color, type Point } from "@/lib/backend";
+import { loadImage, pictureUrl, type Accessory, type Area, type Color, type Point } from "@/lib/backend";
 import { drawLine } from "@/lib/brush";
 
 /** The picture of a version without what can be taken off, each of these alone, and where their color can change. */
@@ -91,49 +91,67 @@ export function dressed({ bare, pictures, painted }: Wardrobe, accessories: Acce
   return canvas;
 }
 
-/** Left, top, width and height. */
-export type Area = [number, number, number, number];
-
 /** Steps that can be taken back. Each one is a picture, so not endlessly. */
 const MOST = 12;
 export const FOUND = "#facc15";
 export const CHOSEN = "#22c55e";
 
-/** What was chosen on two pictures that were compared: parts that differ, and what was painted by hand. */
+const rgb = (color: string) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+
+/** A picture that is white where something was painted, in the color of a choice. */
+export function paintedBefore(picture: HTMLImageElement): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [picture.naturalWidth, picture.naturalHeight];
+  const context = canvas.getContext("2d")!;
+  context.drawImage(picture, 0, 0);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  const color = [...rgb(CHOSEN), 255];
+  for (let i = 0; i < pixels.data.length; i += 4) pixels.data.set(pixels.data[i] > 127 ? color : [0, 0, 0, 0], i);
+  context.putImageData(pixels, 0, 0);
+  return canvas;
+}
+
+/** What was chosen on two pictures that were compared: things that differ, and what was painted by hand. */
 export class Choice {
   /** Everything that differs, in one color. */
   readonly found = document.createElement("canvas");
   readonly chosen = document.createElement("canvas");
+  /** The thing that a click would take. */
+  readonly pointed = document.createElement("canvas");
+  private pointedAt = "";
   private readonly context: CanvasRenderingContext2D;
-  /** The number of the part of every pixel, 0 is the same in both. */
-  private readonly parts: Uint8Array;
+  /** The number of the thing on every pixel, as they are on the first and on the second picture. 0 is the same in both. */
+  private readonly things: Uint16Array[];
   private readonly spare = document.createElement("canvas");
   private past: HTMLCanvasElement[] = [];
 
   constructor(
-    parts: HTMLImageElement,
+    things: HTMLImageElement[],
     readonly width: number,
     readonly height: number,
   ) {
-    for (const canvas of [this.found, this.chosen, this.spare]) [canvas.width, canvas.height] = [width, height];
+    for (const canvas of [this.found, this.chosen, this.pointed, this.spare]) [canvas.width, canvas.height] = [width, height];
     this.context = this.chosen.getContext("2d", { willReadFrequently: true })!;
-    const context = this.found.getContext("2d")!;
-    context.drawImage(parts, 0, 0);
-    const pixels = context.getImageData(0, 0, width, height);
-    this.parts = new Uint8Array(width * height);
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(FOUND.slice(i, i + 2), 16));
-    for (let i = 0; i < this.parts.length; i++) {
-      this.parts[i] = pixels.data[i * 4];
-      pixels.data.set([r, g, b, this.parts[i] ? 255 : 0], i * 4);
-    }
+    const context = this.found.getContext("2d", { willReadFrequently: true })!;
+    this.things = things.map((picture) => {
+      context.drawImage(picture, 0, 0);
+      const { data } = context.getImageData(0, 0, width, height);
+      return Uint16Array.from({ length: width * height }, (_, i) => data[i * 4] + 256 * data[i * 4 + 1]);
+    });
+    const pixels = context.createImageData(width, height);
+    this.things[0].forEach((n, i) => n && pixels.data.set([...rgb(FOUND), 255], i * 4));
     context.putImageData(pixels, 0, 0);
   }
 
   get differs(): boolean {
-    return this.parts.some((n) => n > 0);
+    return this.things[0].some((n) => n > 0);
   }
   get canUndo(): boolean {
     return this.past.length > 0;
+  }
+  /** Begins with what was painted before. */
+  start(chosen: HTMLCanvasElement) {
+    this.context.drawImage(chosen, 0, 0);
   }
   /** Call it before a change. */
   remember() {
@@ -149,47 +167,69 @@ export class Choice {
     this.context.drawImage(last, 0, 0);
   }
 
-  /** The part at a point, or a little away from it: some are tiny. */
-  partAt([x, y]: Point, reach: number): number {
+  /** The thing at a point, or a little away from it: some are tiny. `other`: as on the second picture. */
+  thingAt([x, y]: Point, reach: number, other: boolean): number {
+    const things = this.things[Number(other)];
     let [best, closest] = [0, Infinity];
     const r = Math.ceil(Math.min(reach, 40));
     for (let py = Math.max(0, Math.floor(y) - r); py <= Math.min(this.height - 1, Math.floor(y) + r); py++) {
       for (let px = Math.max(0, Math.floor(x) - r); px <= Math.min(this.width - 1, Math.floor(x) + r); px++) {
-        const n = this.parts[py * this.width + px];
+        const n = things[py * this.width + px];
         const far = Math.hypot(px + 0.5 - x, py + 0.5 - y);
         if (n && far <= r + 1 && far < closest) [best, closest] = [n, far];
       }
     }
     return best;
   }
-  /** Adds a part, or takes it out if it was chosen. */
-  toggle(part: number) {
-    const pixels = this.context.getImageData(0, 0, this.width, this.height);
-    let [all, on] = [0, 0];
-    for (let i = 0; i < this.parts.length; i++) {
-      if (this.parts[i] !== part) continue;
-      all++;
-      if (pixels.data[i * 4 + 3] > 127) on++;
-    }
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(CHOSEN.slice(i, i + 2), 16));
-    const color = on > all / 2 ? [0, 0, 0, 0] : [r, g, b, 255];
-    for (let i = 0; i < this.parts.length; i++) if (this.parts[i] === part) pixels.data.set(color, i * 4);
-    this.context.putImageData(pixels, 0, 0);
+  /** Shows a thing in `pointed`, 0 for none. Returns if that is another one than before. */
+  point(thing: number, other: boolean): boolean {
+    const now = thing ? `${thing} ${other}` : "";
+    if (now === this.pointedAt) return false;
+    this.pointedAt = now;
+    const context = this.pointed.getContext("2d")!;
+    context.clearRect(0, 0, this.width, this.height);
+    if (thing) this.color(context, thing, other, "#ffffff");
+    return true;
   }
-  /** `differing`: only what is not the same on both pictures. Returns the area that may have changed. */
-  draw(points: Point[], radius: number, erase: boolean, differing: boolean): Area | null {
+  private color(context: CanvasRenderingContext2D, thing: number, other: boolean, color: string | null) {
+    const things = this.things[Number(other)];
+    const pixels = context.getImageData(0, 0, this.width, this.height);
+    const all = new Uint32Array(pixels.data.buffer);
+    const [r, g, b] = rgb(color ?? "#000000");
+    const value = new Uint32Array(new Uint8Array(color ? [r, g, b, 255] : [0, 0, 0, 0]).buffer)[0];
+    for (let i = 0; i < things.length; i++) if (things[i] === thing) all[i] = value;
+    context.putImageData(pixels, 0, 0);
+  }
+  /** Most of it was chosen. */
+  has(thing: number, other: boolean): boolean {
+    const things = this.things[Number(other)];
+    const { data } = this.context.getImageData(0, 0, this.width, this.height);
+    let [all, on] = [0, 0];
+    for (let i = 0; i < things.length; i++) {
+      if (things[i] !== thing) continue;
+      all++;
+      if (data[i * 4 + 3] > 127) on++;
+    }
+    return on > all / 2;
+  }
+  /** Takes a thing, or leaves it out. */
+  take(thing: number, other: boolean, on: boolean) {
+    this.color(this.context, thing, other, on ? CHOSEN : null);
+  }
+  /** `differing`: only what is not the same on both pictures. */
+  draw(points: Point[], radius: number, erase: boolean, differing: boolean) {
+    if (erase || !differing) {
+      this.context.globalCompositeOperation = erase ? "destination-out" : "source-over";
+      drawLine(this.context, points, 2 * radius, CHOSEN);
+      this.context.globalCompositeOperation = "source-over";
+      return;
+    }
     // Only the part around the line, the pictures are large
     const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
     const [left, top] = [Math.min(...xs), Math.min(...ys)].map((n) => Math.max(0, Math.floor(n - radius - 2)));
     const w = Math.min(this.width, Math.ceil(Math.max(...xs) + radius + 2)) - left;
     const h = Math.min(this.height, Math.ceil(Math.max(...ys) + radius + 2)) - top;
-    if (w <= 0 || h <= 0) return null;
-    if (erase || !differing) {
-      this.context.globalCompositeOperation = erase ? "destination-out" : "source-over";
-      drawLine(this.context, points, 2 * radius, CHOSEN);
-      this.context.globalCompositeOperation = "source-over";
-      return [left, top, w, h];
-    }
+    if (w <= 0 || h <= 0) return;
     const context = this.spare.getContext("2d")!;
     context.save();
     context.beginPath();
@@ -201,86 +241,58 @@ export class Choice {
     context.drawImage(this.found, left, top, w, h, left, top, w, h);
     context.restore();
     this.context.drawImage(this.spare, left, top, w, h, left, top, w, h);
-    return [left, top, w, h];
   }
 
-  get empty(): boolean {
-    const { data } = this.context.getImageData(0, 0, this.width, this.height);
-    for (let i = 3; i < data.length; i += 4) if (data[i] > 127) return false;
-    return true;
-  }
-  /** A PNG, white where something was chosen. */
-  async file(): Promise<number[]> {
-    const canvas = document.createElement("canvas");
-    [canvas.width, canvas.height] = [this.width, this.height];
-    const context = canvas.getContext("2d")!;
-    context.drawImage(this.chosen, 0, 0);
-    context.globalCompositeOperation = "source-in";
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, this.width, this.height);
-    context.globalCompositeOperation = "destination-over";
-    context.fillStyle = "#000";
-    context.fillRect(0, 0, this.width, this.height);
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
-    return [...new Uint8Array(await blob!.arrayBuffer())];
+  /** The part of the picture where something was chosen, with 255 for every pixel that was. Null if nothing was. */
+  get marked(): { area: Area; pixels: Uint8Array } | null {
+    const { width, height } = this;
+    const all = new Uint32Array(this.context.getImageData(0, 0, width, height).data.buffer);
+    // Strength is in the highest byte, the first bit of it is more than half
+    const on = (i: number) => all[i] >>> 31 === 1;
+    let [left, top, right, bottom] = [width, height, 0, 0];
+    for (let y = 0, i = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        if (!on(i)) continue;
+        if (x < left) left = x;
+        if (x >= right) right = x + 1;
+        if (y < top) top = y;
+        bottom = y + 1;
+      }
+    }
+    if (!right) return null;
+    const area: Area = [left, top, right - left, bottom - top];
+    const pixels = new Uint8Array(area[2] * area[3]);
+    for (let y = top, n = 0; y < bottom; y++) for (let x = left; x < right; x++) pixels[n++] = on(y * width + x) ? 255 : 0;
+    return { area, pixels };
   }
 }
 
-/** What is chosen is cut out a little larger, like `cut` in accessories.rs. */
-const GROWN = 7;
-const AROUND = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)].map((n) => Math.round(n * GROWN)));
-
-/**
- * The picture with the chosen parts of the second one, while something is painted: with the accessory if
- * the second picture has it, without it if not. It is quick, but the colors are not adjusted; `finish` puts
- * the real result in its place.
- */
-export class Swapped {
+/** The picture with the part that the backend made. */
+export class Result {
   readonly canvas = document.createElement("canvas");
   private readonly context: CanvasRenderingContext2D;
-  private readonly spare: CanvasRenderingContext2D;
 
-  constructor(
-    private readonly picture: HTMLImageElement,
-    private readonly other: HTMLImageElement,
-    private readonly choice: Choice,
-  ) {
-    const spare = document.createElement("canvas");
-    for (const canvas of [this.canvas, spare]) [canvas.width, canvas.height] = [choice.width, choice.height];
-    // The brush is on the processor too, and only small areas are copied
-    this.context = this.canvas.getContext("2d", { willReadFrequently: true })!;
-    this.spare = spare.getContext("2d", { willReadFrequently: true })!;
-    this.context.drawImage(picture, 0, 0);
+  constructor(private readonly picture: HTMLImageElement) {
+    [this.canvas.width, this.canvas.height] = [picture.naturalWidth, picture.naturalHeight];
+    this.context = this.canvas.getContext("2d")!;
+    this.show(null);
   }
 
-  update(area: Area = [0, 0, this.choice.width, this.choice.height]) {
-    const { width, height, chosen } = this.choice;
-    const [x, y] = [Math.max(0, area[0] - GROWN), Math.max(0, area[1] - GROWN)];
-    const w = Math.min(width, area[0] + area[2] + GROWN) - x;
-    const h = Math.min(height, area[1] + area[3] + GROWN) - y;
-    const here = [x, y, w, h, x, y, w, h] as const;
-    const { context, spare } = this;
-    for (const c of [context, spare]) {
-      c.save();
-      c.beginPath();
-      c.rect(x, y, w, h);
-      c.clip();
-      c.clearRect(x, y, w, h);
-    }
-    for (const [dx, dy] of [[0, 0], ...AROUND]) spare.drawImage(chosen, x - dx, y - dy, w, h, x, y, w, h);
-    context.drawImage(this.picture, ...here);
-    context.globalCompositeOperation = "destination-out";
-    context.drawImage(spare.canvas, ...here);
-    spare.globalCompositeOperation = "source-in";
-    spare.drawImage(this.other, ...here);
-    context.globalCompositeOperation = "lighter";
-    context.drawImage(spare.canvas, ...here);
-    context.restore();
-    spare.restore();
-  }
-
-  finish(result: HTMLImageElement) {
+  /** null: the picture as it is. */
+  show(part: ImageData | null, [left, top]: number[] = [0, 0]) {
     this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    this.context.drawImage(result, 0, 0);
+    this.context.drawImage(this.picture, 0, 0);
+    if (part) this.context.putImageData(part, left, top);
   }
+}
+
+/** Reads what `tryAccessory` returns: where it is, and one or two pictures of that part. */
+export function readParts(bytes: ArrayBuffer): { area: Area; parts: ImageData[] } {
+  const area = [...new Uint32Array(bytes, 0, 4)] as Area;
+  const [, , w, h] = area;
+  const parts = [];
+  for (let at = 16; at < bytes.byteLength; at += 4 * w * h) {
+    parts.push(new ImageData(new Uint8ClampedArray(bytes, at, 4 * w * h), w, h));
+  }
+  return { area, parts };
 }

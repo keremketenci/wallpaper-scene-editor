@@ -12,9 +12,11 @@ import { BackgroundTools, BrushTools, useBrush, useOriginal, ZoomTools } from "@
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
+import { UndoButton } from "@/components/UndoButton";
 import {
   backend,
   loadImage,
+  nextRevision,
   pictureUrl,
   problemText,
   type Cut,
@@ -24,7 +26,8 @@ import {
   type Size,
 } from "@/lib/backend";
 import { autoLabel, knownSpelling, slug, versionNames } from "@/lib/names";
-import { useItems } from "@/lib/items";
+import { useHistory, useUndoKey } from "@/lib/history";
+import { following, useItems } from "@/lib/items";
 import { Retouched } from "@/lib/retouch";
 import { cssColor } from "@/lib/color";
 import { CHECK_COLOR } from "@/lib/screen";
@@ -80,7 +83,18 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const view = useRef<PictureViewHandle>(null);
   const page = useRef<HTMLDivElement>(null);
   const brush = useBrush(result, busy, view, result !== null && mode === "clean", page);
-  const revision = useRef(0);
+  const history = useHistory(
+    { place, items: items.items, tip: items.tip, inPicture: items.inPicture, strokes: brush.strokes },
+    (old) => {
+      setPlace(old.place);
+      items.restore(old);
+      brush.restore(old.strokes);
+    },
+  );
+  const undo = () => {
+    if (!busy && result) history.undo();
+  };
+  useUndoKey(page, undo);
 
   const versions = overview?.versions ?? [];
   const inbox = overview?.inbox ?? [];
@@ -110,6 +124,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   };
 
   const drop = () => {
+    history.opened(false);
     setResult(null);
     setPlace(null);
     brush.clear();
@@ -124,7 +139,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
     await run(t("add.opening"), async () => {
       setSource(null);
       const info = await backend.openPicture(name);
-      const image = await loadImage(pictureUrl("source", ++revision.current));
+      const image = await loadImage(pictureUrl("source", nextRevision()));
       setSource({ name, info, image });
       setSize(info.size);
       setLimit(info.limit);
@@ -206,7 +221,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
     const text = whole ? (sharpen ? "add.enlarging" : "add.preparing") : result ? "add.cuttingAgain" : "add.cutting";
     return run(t(text), async () => {
       const done = await backend.cut(next.size, next.limit, next.shadow, sharpen);
-      const n = ++revision.current;
+      const n = nextRevision();
       const [cutout, plain] = await Promise.all([
         loadImage(pictureUrl("cutout", n)),
         loadImage(pictureUrl("plain", n)),
@@ -217,10 +232,18 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
       retouched.redraw(brush.strokes);
       // Keep the place chosen by hand as long as the same part of the picture is used
       const same = result?.size === next.size && String(result.cut.crop) === String(done.crop);
-      if (!same || !place) {
-        setPlace(await backend.suggestPlace(spelled.character, spelled.pose, next.size));
-      }
-      if (result) items.follow(result.cut, done);
+      const at = same && place ? place : await backend.suggestPlace(spelled.character, spelled.pose, next.size);
+      if (result) {
+        const way = following(result.cut, done);
+        history.rewrite((old) => ({
+          ...old,
+          place: same ? old.place : at,
+          items: way.items(old.items),
+          tip: way.tip(old.tip),
+        }));
+        items.follow(way);
+      } else history.opened(false);
+      setPlace(at);
       setResult({ cut: done, size: next.size, retouched });
       const soft = done.how === "sharp" || done.how === "plain" ? "" : `\n\n${t(`add.${done.how}`)}`;
       setMessage({ kind: "info", text: t(whole ? "add.checkClear" : "add.check") + soft });
@@ -304,6 +327,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               )}
             </ToggleGroup>
           )}
+          {result && <UndoButton disabled={busy || !history.canUndo} onUndo={undo} />}
           {cleaning && <BrushTools brush={brush} />}
           {(cleaning || adding || (!result && source)) && <ZoomTools view={view} hint={!cleaning} />}
         </div>

@@ -184,8 +184,8 @@
   "characters": {
     "version": "Versiyonun adı",
     "versionHint": "Soldaki listede görünen ad. Buna örneğin \"White bikini\" adını verirsen \"Original\" aynı pozun yeni bir görseli için boşa çıkar. Wallpaper Engine'deki ayarları aynı kalır.",
-    "name": "\"Change Automatically\"deki adı",
-    "nameHint": "Wallpaper Engine'deki listelerde karakter, poz ve versiyon ayrı ayrı görünür. Bu uzun ad ise her resmin tek tek dışarıda bırakılabildiği \"Change Automatically\" kategorisinde yazar.",
+    "name": "\"Change automatically\"deki adı",
+    "nameHint": "Wallpaper Engine'deki listelerde karakter, poz ve versiyon ayrı ayrı görünür. Bu uzun ad ise her resmin tek tek dışarıda bırakılabildiği \"Change automatically\" ayarının altında yazar.",
     "position": "Konum ve boyut",
     "cigarette": "\"Cigarette\" ayarı",
     "switchable": "Sigarayı ve dumanı gizler.",
@@ -357,6 +357,7 @@
       "datetimelanguage": "Dil",
       "datetime24h": "24 saat biçimi",
       "datetimeseconds": "Saniye",
+      "mediadisplaycolormode": "Renk modu",
       "mediadisplaydirection": "Yön",
       "audiobarside": "Ekranın kenarı",
       "audiobarcount": "Çubuk sayısı",
@@ -380,6 +381,10 @@
         "1": "Kart",
         "2": "Sade",
         "3": "Büyük kapak"
+      },
+      "mediadisplaycolormode": {
+        "1": "Şarkıya göre",
+        "2": "Sabit renk"
       },
       "mediadisplaydirection": {
         "0": "Otomatik",
@@ -500,7 +505,7 @@
   },
   "accessories": {
     "title": "Aksesuarlar",
-    "hint": "Göz bandı, bandana ya da ben gibi çıkarılabilen, gözlük gibi rengi değişebilen şeyler. Düğme başta takılı olup olmayacağını, yuvarlak düğme baştaki rengini belirler. Wallpaper Engine'de her birinin \"Accessories\" kategorisinde kendi ayarları olur ve yalnızca bu karakterde görünür.",
+    "hint": "Göz bandı, bandana ya da ben gibi çıkarılabilen, gözlük gibi rengi değişebilen şeyler. Düğme başta takılı olup olmayacağını, yuvarlak düğme baştaki rengini belirler. Wallpaper Engine'de her birinin \"Character\" kategorisindeki \"Accessories\" başlığının altında kendi ayarları olur ve yalnızca bu karakterde görünür.",
     "add": "Aksesuar ekle",
     "added": "Eklendi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
     "wear": "\"{{name}}\" takılı",
@@ -519,7 +524,7 @@
     "copied": "Kopyalandı. Bu karakterin resmiyle birlikte yapay zekaya ver, \"blindfold\" yerine çıkmasını istediğin şeyi yaz.",
     "prompt": "Edit this exact image. Remove only the blindfold and draw what would be visible there. Do not change anything else: same face, same hair strands, same pose, same colors, same line art, same framing, same image size and the same plain background.",
     "comparing": "İki resim karşılaştırılıyor. İkincisi küçükse bir dakika sürebilir…",
-    "pickIt": "Farklı olan yerler sarı. Aksesuara ait olana tıkla, yeşil olur. Ona başka bir şey yapışıksa tıklamak yerine fırçayla aksesuarın üstünü boya.",
+    "pickIt": "Farklı olan yerler sarı. Aksesuara ait olana tıkla, yeşil olur. Birkaç parçadan oluşuyorsa (ip ve kolye ucu gibi) her birine tıkla ya da üstlerinden sürükle. Kalanını fırçayla ekleyip silebilirsin.",
     "paintIt": "Açılıp kapanmasını istediğin şeyin üstünü boya.",
     "nothingDiffers": "Program bir fark bulamadı. Aksesuarın üstünü elle boya.",
     "thisPicture": "Bu resim",
@@ -527,7 +532,7 @@
     "with": "Sonuç: takılı",
     "without": "Sonuç: çıkarılmış",
     "pick": "Parça seç",
-    "pickHint": "Almak için sarı bir parçaya tıkla, bırakmak için yeniden tıkla.",
+    "pickHint": "Almak için sarı bir parçaya tıkla, bırakmak için yeniden tıkla. Birkaçını almak için basılı tutup sürükle.",
     "differing": "Yalnızca farklı olan",
     "differingHint": "Açık: kabaca boya, yalnızca iki resimde farklı olan yer alınır. Kapalı: tam olarak boyadığın yer alınır.",
     "which": "Hangisinde var?",
@@ -557,6 +562,12 @@
     "goldHint": "Açık: kabaca boya, yalnızca altın renkli olan yer renk alır. Kapalı: tam boyadığın yer renk alır, altın olmayan şeyler de.",
     "removable": "çıkarılabilsin",
     "test": "Deneme rengi",
-    "testHint": "Yalnızca sonuca burada bakmak için. Kendi rengiyle kaydedilir. Başta hangi renkte olacağını sonra listeden seçebilirsin."
+    "testHint": "Yalnızca sonuca burada bakmak için. Kendi rengiyle kaydedilir. Başta hangi renkte olacağını sonra listeden seçebilirsin.",
+    "changed": "Değiştirildi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
+    "repaint": "Alanı düzenle",
+    "repaintHint": "Daha fazla ya da daha az yer boya: bu aksesuara ait olan alan.",
+    "opening": "\"{{name}}\" burada açılır.",
+    "again": "Aksesuara ait olan yer yeşil. Eklemek için boya, çıkarmak için sil. Sonuç anında görünür. Yeri, boyutu ve Wallpaper Engine'deki ayarları aynı kalır.",
+    "missing": "Bu aksesuar programın eski bir sürümüyle eklenmiş ve ikinci resim bu pozun versiyonları arasında yok. Sağdan yeniden seç. Boyadığın yer duruyor."
   }
 }

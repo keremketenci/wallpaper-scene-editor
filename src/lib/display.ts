@@ -24,8 +24,8 @@ export const PARTS: Record<Part, string[]> = {
     "datetime24h", "datetimeseconds", "datetimelayer", "lockdatetime",
   ],
   media: [
-    "mediadisplay", "mediadisplaystyle", "mediadisplaysize", "mediadisplayopacity", "mediadisplaydirection",
-    "mediadisplaylayer", "lockmediadisplay",
+    "mediadisplay", "mediadisplaystyle", "mediadisplaysize", "mediadisplayopacity", "mediadisplaycolormode",
+    "mediadisplaycolor", "mediadisplaydirection", "mediadisplaylayer", "lockmediadisplay",
   ],
   heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "lockheart"],
   bars: ["audiobars", "audiobarside", "audiobaropacity", "audiobarcolor", "audiobarcount", "audiobarspacing", "audiobarlayer"],
@@ -33,6 +33,8 @@ export const PARTS: Record<Part, string[]> = {
   reaction: ["mousereaction", "mousereactionstrength", "mousereactionspeed"],
   background: ["backgroundcolor"],
 };
+/** Is it of use with these values? */
+export const applies = (name: string, values: Values) => name !== "mediadisplaycolor" || values.mediadisplaycolormode === "2";
 export const SIZES: Record<Movable, string> = { clock: "datetimesize", media: "mediadisplaysize", heart: "heartsize" };
 const LAYERS: Partial<Record<Part, string>> = {
   bars: "audiobarlayer",
@@ -204,8 +206,23 @@ function cardOf(values: Values, song: Song): Card {
   };
 }
 
+const DARK: Color = [23, 26, 31];
+const WHITE: Color = [255, 255, 255];
+const mix = (a: Color, b: Color, part: number) => a.map((n, i) => Math.round(n + (b[i] - n) * part)) as Color;
+
+/** The card and what is on it. The colors of the song are different for every one, so the preview has none. */
+function cardColors(values: Values): { back: Color; text: Color } {
+  const color = values.mediadisplaycolor as Color | undefined;
+  if (values.mediadisplaycolormode !== "2" || !color) return { back: DARK, text: WHITE };
+  if (values.mediadisplaystyle === "2") return { back: DARK, text: color };
+  const light = (color[0] * 0.3 + color[1] * 0.59 + color[2] * 0.11) / 255;
+  return { back: color, text: light > 0.6 ? DARK : WHITE };
+}
+
 function drawCard(context: CanvasRenderingContext2D, { values, places }: Arrangement, song: Song) {
   const card = cardOf(values, song);
+  const { back, text } = cardColors(values);
+  const cover = mix(back, WHITE, 0.08);
   const direction = String(values.mediadisplaydirection ?? "0");
   const left = direction === "0" ? (places.media?.[0] ?? 0) <= SCREEN_W / 2 : direction === "2";
   const mirror = left ? -1 : 1;
@@ -216,18 +233,18 @@ function drawCard(context: CanvasRenderingContext2D, { values, places }: Arrange
     context.fill();
   };
   if (values.mediadisplaystyle !== "2") {
-    round(0, 0, card.w, card.h, card.radius, "rgb(23 26 31 / 0.72)");
+    round(0, 0, card.w, card.h, card.radius, `rgb(${back.join(" ")} / 0.72)`);
     context.strokeStyle = "rgb(255 255 255 / 0.1)";
     context.lineWidth = 2;
     context.stroke();
     const [x, y, half, r] = card.cover;
     const middle = x * mirror;
-    round(middle, y, 2 * half, 2 * half, r, "rgb(42 44 49)");
+    round(middle, y, 2 * half, 2 * half, r, cssColor(cover));
     // A note
     context.save();
     context.translate(middle, -y);
     context.scale(half, half);
-    context.fillStyle = "rgb(170 171 173)";
+    context.fillStyle = cssColor(mix(cover, text, 0.6));
     context.beginPath();
     context.ellipse(-0.2, 0.26, 0.13, 0.13, 0, 0, 2 * Math.PI);
     context.ellipse(0.24, 0.18, 0.13, 0.13, 0, 0, 2 * Math.PI);
@@ -244,16 +261,16 @@ function drawCard(context: CanvasRenderingContext2D, { values, places }: Arrange
   }
   const align = left ? "left" : "right";
   cardLines(song).forEach((line, i) => {
-    context.fillStyle = "#fff";
+    context.fillStyle = cssColor(text);
     write(context, { ...line, x: card.text * mirror, y: card.rows[i], align });
   });
   const [a, b] = [card.bar[0] * mirror, card.bar[1] * mirror].sort((m, n) => m - n);
   const head = a + (b - a) * 0.35;
-  round((a + b) / 2, card.bar[2], b - a, 6, 3, "rgb(255 255 255 / 0.24)");
-  round((a + head) / 2, card.bar[2], head - a, 6, 3, "#fff");
-  round(head, card.bar[2], 13, 13, 6.5, "#fff");
+  round((a + b) / 2, card.bar[2], b - a, 6, 3, `rgb(${text.join(" ")} / 0.24)`);
+  round((a + head) / 2, card.bar[2], head - a, 6, 3, cssColor(text));
+  round(head, card.bar[2], 13, 13, 6.5, cssColor(text));
   if (card.times !== null) {
-    context.fillStyle = "#fff";
+    context.fillStyle = cssColor(text);
     const line = { font: SEGOE, points: 6.5, y: card.times, alpha: 0.6 };
     write(context, { ...line, text: "1:10", x: -210, align: "left" });
     write(context, { ...line, text: "3:20", x: 210, align: "right" });

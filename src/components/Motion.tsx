@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleHelp, Eye as EyeIcon, Pause, Play, Undo2, WandSparkles } from "lucide-react";
+import { CircleHelp, Eye as EyeIcon, Pause, Play, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
 import { finder } from "@/components/Finder";
@@ -9,10 +9,12 @@ import { Message, type MessageContent } from "@/components/Message";
 import { MotionGuide, numberOf } from "@/components/MotionGuide";
 import { ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
+import { UndoButton } from "@/components/UndoButton";
 import { VersionList } from "@/components/VersionList";
 import {
   backend,
   loadImage,
+  nextRevision,
   pictureUrl,
   problemText,
   type Motion as Movement,
@@ -21,11 +23,11 @@ import {
   type Unsure,
   type Version,
 } from "@/lib/backend";
-import { isTyping, resized, usable, useBrushKeys } from "@/lib/brush";
+import { resized, usable, useBrushKeys } from "@/lib/brush";
 import { cssColor } from "@/lib/color";
 import { CHECK, CHECK_COLOR } from "@/lib/screen";
 import { shrunk } from "@/lib/canvas";
-import { useHistory } from "@/lib/history";
+import { useHistory, useUndoKey } from "@/lib/history";
 import { PAINTS } from "@/lib/settings";
 import {
   aroundEyes,
@@ -197,7 +199,6 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const page = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
   const spare = useRef<HTMLCanvasElement[]>([]);
-  const pictures = useRef(0);
   const { settings, updateSettings } = useSettings();
   /** Yellow behind the picture while hair is painted. null: if the hair can be seen better that way. */
   const [yellow, setYellow] = useState<boolean | null>(null);
@@ -233,7 +234,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     async (item: Version, keepSteps = false) => {
       wanted.current = item.key;
       try {
-        const n = ++pictures.current;
+        const n = nextRevision();
         const [saved, image, hair] = await Promise.all([
           backend.motion(item.key),
           loadImage(pictureUrl(`free/${item.key}`, n), true),
@@ -332,22 +333,12 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     return () => cancelAnimationFrame(frame);
   }, [selected, showing, active]);
 
-  const undo = useRef(() => {});
-  undo.current = () => {
+  const undo = () => {
     if (busy) return;
     setMessage(null);
     history.undo();
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || isTyping(e)) return;
-      if (!page.current?.getClientRects().length) return;
-      e.preventDefault();
-      undo.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useUndoKey(page, undo);
 
   const pick = async (item: Version) => {
     if (busy || item.key === selected?.item.key) return;
@@ -400,7 +391,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const unsureText = (unsure: Unsure[]) => unsure.map((part) => t(`motion.${part}`)).join(", ");
 
   const loadHair = async ({ painted }: Selected, from: string) => {
-    const hair = await loadImage(pictureUrl(from, ++pictures.current), true);
+    const hair = await loadImage(pictureUrl(from, nextRevision()), true);
     painted.load(hair);
     painted.redraw([]);
     setHairFrom(hair);
@@ -707,15 +698,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
               <ToggleGroupItem value="eyes">{t("motion.eyes")}</ToggleGroupItem>
               <ToggleGroupItem value="hair">{t("motion.hair")}</ToggleGroupItem>
             </ToggleGroup>
-            <Button
-              variant="outline"
-              size="sm"
-              title="Ctrl+Z"
-              disabled={busy || !history.canUndo}
-              onClick={() => undo.current()}
-            >
-              <Undo2 /> {t("tools.undo")}
-            </Button>
+            <UndoButton disabled={busy || !history.canUndo} onUndo={undo} />
             {mode === "body" && showing === "points" && (
               <div className="flex items-center gap-1">
                 {t("motion.joints")}

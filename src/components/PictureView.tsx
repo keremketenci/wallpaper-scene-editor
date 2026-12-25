@@ -61,6 +61,8 @@ interface PictureViewProps {
   onPress?: (point: Point, zoom: number) => void;
   onDrag?: (point: Point) => void;
   onRelease?: () => void;
+  /** Where the pointer is while no button is pressed, null if it left. */
+  onHover?: (point: Point | null, zoom: number) => void;
 }
 
 const MAX_ZOOM = 24;
@@ -328,6 +330,7 @@ export function PictureView(props: PictureViewProps) {
             fitted: false,
           };
         } else if (e.buttons & 1) onDrag?.(spot(e));
+        else if (image) props.onHover?.(spot(e), view.current.k);
         if (brush || e.buttons) redraw();
       }}
       // Whichever button was let go last: with two of them there is only this one event
@@ -341,6 +344,7 @@ export function PictureView(props: PictureViewProps) {
       }}
       onPointerLeave={() => {
         pointer.current = null;
+        props.onHover?.(null, view.current.k);
         if (brush) redraw();
       }}
     />

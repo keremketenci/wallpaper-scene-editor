@@ -79,9 +79,12 @@ export function resized(radius: number, larger: boolean, zoom: number): number {
   return kept(larger ? now * 1.15 : now / 1.15, zoom);
 }
 
-/** The key belongs to a text field. Sliders have an input too, but nothing can be typed there. */
+/** Inputs where nothing can be typed. */
+const NO_TEXT = ["range", "checkbox", "radio", "color"];
+
+/** The key belongs to a text field. */
 export function isTyping(e: KeyboardEvent): boolean {
-  return e.target instanceof HTMLInputElement && e.target.type !== "range";
+  return e.target instanceof HTMLInputElement && !NO_TEXT.includes(e.target.type);
 }
 
 interface BrushKeys {

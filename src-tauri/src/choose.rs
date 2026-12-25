@@ -6,13 +6,14 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
+use crate::accessories;
 use crate::change;
 use crate::motion;
 use crate::project::{Version, Wallpaper, order};
 
 /// "Character", its values are the names of the folders.
 pub(crate) const WHO: &str = "charactername";
-const REMOVE: &str = "removecharacter";
+pub(crate) const REMOVE: &str = "removecharacter";
 /// Up to version 1.14 one list with the numbers of all versions, and `none` for no character.
 pub(crate) const OLD: &str = "character";
 const POSE: &str = "pose_";
@@ -196,8 +197,10 @@ impl Wallpaper {
             }
         }
         properties.retain(|name, _| ![POSE, VERSION].iter().any(|start| name.starts_with(start)));
+        // What changes automatically is between the switch and the lists, see `change`
+        let who = if properties.contains_key(REMOVE) { properties.get(WHO).map_or(start + 1, order) } else { start + 1 };
         for (name, below, mut list) in lists {
-            list["order"] = (start + below).into();
+            list["order"] = if name == REMOVE { start } else { who - 1 + below }.into();
             properties.insert(name, list);
         }
     }
@@ -211,7 +214,7 @@ impl Wallpaper {
     pub(crate) fn nobody(&mut self) {
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
         let ours = |name: &str| {
-            let others = [WHO, "cigarette", "cigarettesmoke", "mousereaction", "mousereactionstrength", "mousereactionspeed"];
+            let others = [WHO, accessories::HEADING, "cigarette", "cigarettesmoke", "mousereaction", "mousereactionstrength", "mousereactionspeed"];
             others.contains(&name) || motion::is_setting(name) || change::is_setting(name)
         };
         let someone = format!("!{REMOVE}.value");
@@ -308,10 +311,7 @@ mod tests {
             }
             let properties = w.project["general"]["properties"].as_object_mut().unwrap();
             properties.retain(|name, _| ![REMOVE, WHO].contains(&name.as_str()) && !name.starts_with(POSE) && !name.starts_with(VERSION));
-            properties.insert(OLD.into(), json!({ "index": 0, "options": [], "order": 101, "text": "Character", "type": "combo", "value": value }));
-            for (_, setting) in properties.iter_mut().filter(|(_, s)| order(s) > 101) {
-                setting["order"] = (order(setting) - 3).into();
-            }
+            properties.insert(OLD.into(), json!({ "index": 0, "options": [], "order": 104, "text": "Character", "type": "combo", "value": value }));
             properties["mousereaction"]["condition"] = "character.value != 'none'".into();
             properties["mousetrailcolor"]["condition"] = "mousetrail.value && character.value != '4'".into();
             write(&p.wallpaper().join("scene.json"), &w.scene).unwrap();
@@ -324,6 +324,15 @@ mod tests {
             new["mousetrailcolor"]["condition"] = now["mousetrailcolor"]["condition"].clone();
             assert_eq!(new[REMOVE]["value"], removed);
             if !removed {
+                let sorted = |all: &Value| {
+                    let mut names: Vec<_> = all.as_object().unwrap().iter().map(|(name, s)| (order(s), name.clone())).collect();
+                    names.sort();
+                    names.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+                };
+                assert_eq!(sorted(&new), sorted(&now));
+                for (name, setting) in new.as_object_mut().unwrap() {
+                    setting["order"] = now[name]["order"].clone();
+                }
                 assert_eq!(new, now);
                 assert_eq!(shown(), ["lara-croft/standing_red-dress"]);
             } else {

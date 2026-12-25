@@ -1,13 +1,14 @@
-//! The category "Change Automatically" in Wallpaper Engine: another character after some time or at
-//! every start. Off at first. `characters_change.js` does it, on the layer all characters are below.
+//! "Change automatically" in Wallpaper Engine, below "Remove character": another one after some
+//! time or at every start. Off at first. `characters_change.js` does it, on the layer all characters are below.
 
 use serde_json::{Map, Value, json};
 
-use crate::choose::WHO;
+use crate::choose::REMOVE;
 use crate::project::{Version, Wallpaper, has_script, number_after, order};
 
 const CHANGE_JS: &str = include_str!("scripts/characters_change.js");
-const GROUP: &str = "groupcharacterchange";
+/// The category of older versions of this program.
+const OLD_GROUP: &str = "groupcharacterchange";
 /// Whether and when, also followed by the number of a version: whether it takes part.
 pub(crate) const CHANGE: &str = "characterchange";
 const RANDOM: &str = "characterchangerandom";
@@ -17,7 +18,6 @@ const TIMES: [(&str, &str); 7] = [
     ("Every 3 hours", "180"), ("Every day", "1440"), ("At every start", "start"),
 ];
 
-/// Every setting of the category, not the category itself.
 pub(crate) fn is_setting(name: &str) -> bool {
     [CHANGE, RANDOM].contains(&name) || number_after(CHANGE, name).is_some()
 }
@@ -51,7 +51,7 @@ impl Wallpaper {
         }
 
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
-        let ours = |name: &str| name == GROUP || is_setting(name);
+        let ours = |name: &str| name == OLD_GROUP || is_setting(name);
         let mut old = Map::new();
         for name in properties.keys().filter(|name| ours(name)).cloned().collect::<Vec<_>>() {
             old.extend(properties.shift_remove(&name).map(|p| (name, p)));
@@ -59,12 +59,9 @@ impl Wallpaper {
         if !useful {
             return;
         }
-        // The last category that belongs to the characters
-        let before = ["groupcharactermotion", "groupcigarette", WHO].iter().find_map(|name| properties.get(*name));
-        let before = before.map_or(0, order);
-        let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
-        let at = properties.values().map(order).filter(|n| next.is_none_or(|next| *n < next)).max().unwrap_or(before) + 1;
-        let end = at + 3 + layers.len() as i64;
+        let at = properties.get(REMOVE).map_or(0, order) + 1;
+        let next = properties.values().map(order).filter(|n| *n >= at).min();
+        let end = at + 2 + layers.len() as i64;
         if let Some(next) = next.filter(|next| *next < end) {
             for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= next) {
                 p["order"] = (order(p) + end - next).into();
@@ -74,8 +71,7 @@ impl Wallpaper {
         let on = format!("{CHANGE}.value != 'off'");
         let options: Vec<Value> = TIMES.iter().map(|(text, value)| json!({ "label": text, "value": value })).collect();
         let mut all = vec![
-            (GROUP.to_owned(), json!({ "index": 0, "open": false, "text": "Change Automatically", "type": "group", "value": "" })),
-            (CHANGE.to_owned(), json!({ "index": 0, "options": options, "text": "Another character", "type": "combo", "value": "off" })),
+            (CHANGE.to_owned(), json!({ "index": 0, "options": options, "text": "Change automatically", "type": "combo", "value": "off" })),
             (RANDOM.to_owned(), json!({ "condition": on, "index": 0, "text": "Random order", "type": "bool", "value": true })),
         ];
         for (v, _) in &layers {
@@ -101,7 +97,7 @@ mod tests {
     use crate::templates::Start;
 
     #[test]
-    fn the_category_follows_the_characters() {
+    fn the_settings_follow_the_characters() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
         Project::create(&root, "One", Start::CharacterStage).unwrap();
@@ -133,13 +129,18 @@ mod tests {
 
         let bob = add("Bob");
         let mut w = p.load().unwrap();
-        assert_eq!(ours(&w), [GROUP, CHANGE, RANDOM, "characterchange1", "characterchange2"]);
+        assert_eq!(ours(&w), [CHANGE, RANDOM, "characterchange1", "characterchange2"]);
         let layers = |w: &Wallpaper, v: &Version| w.objects()[w.layer(v).unwrap()]["id"].clone();
         assert!(script(&mut w).unwrap().contains(&format!("\"2\":{}}}", layers(&w, &bob))));
-        // The category ends where the next one starts
+        // Below the switch, above the lists
         let all = sorted(&w);
+        let first: Vec<_> = all.iter().map(|(_, n)| n.as_str()).take(10).collect();
+        assert_eq!(first, [
+            "groupbackground", "backgroundcolor", "schemecolor", "groupcharacter", REMOVE, CHANGE, RANDOM, "characterchange1",
+            "characterchange2", crate::choose::WHO,
+        ]);
         let last = all.iter().position(|(_, n)| n == "characterchange2").unwrap();
-        assert!(all[last + 1].1.starts_with("group") && all[last + 1].0 == all[last].0 + 1);
+        assert_eq!(all[last + 1].0, all[last].0 + 1);
 
         // What was chosen in the editor stays, and nothing moves with every change
         w.project["general"]["properties"][CHANGE]["value"] = "60".into();
@@ -151,11 +152,28 @@ mod tests {
         assert_eq!((sorted(&w), &settings[CHANGE]["value"], &settings["characterchange1"]["value"]), (all, &json!("60"), &json!(false)));
         assert_eq!(settings["characterchange2"]["text"], "Robert");
 
+        // Older versions had a category for them, after the one of the motion
+        let mut old = p.load().unwrap();
+        let properties = old.project["general"]["properties"].as_object_mut().unwrap();
+        let mut names: Vec<_> = properties.keys().filter(|n| is_setting(n)).cloned().collect();
+        names.sort_by_key(|n| order(&properties[n]));
+        properties.insert("groupcharactermotion".into(), json!({ "order": 1000, "text": "Character Motion", "type": "group" }));
+        properties.insert(OLD_GROUP.into(), json!({ "order": 1001, "text": "Change Automatically", "type": "group" }));
+        for (n, name) in (1002..).zip(&names) {
+            properties[name]["order"] = n.into();
+        }
+        write(&p.wallpaper().join("project.json"), &old.project).unwrap();
+        p.change(&bob.key, Some("Robert"), None).unwrap();
+        let old = p.load().unwrap();
+        let names = |w: &Wallpaper| sorted(w).into_iter().map(|(_, n)| n).filter(|n| n != "groupcharactermotion").collect::<Vec<_>>();
+        assert_eq!(names(&old), names(&w));
+        assert_eq!(old.project["general"]["properties"][CHANGE]["value"], "60");
+
         // The settings that do nothing without a character are not shown then
         assert_eq!(settings[RANDOM]["condition"], "!removecharacter.value && characterchange.value != 'off'");
         assert_eq!(settings["mousereaction"]["condition"], "!removecharacter.value");
 
-        // One alone has no category, but it can still be removed
+        // One alone has none, but it can still be removed
         p.remove(&bob.key).unwrap();
         let mut w = p.load().unwrap();
         assert!(ours(&w).is_empty() && script(&mut w).unwrap().contains("[\"version_alice__standing\",[\"1\"]]"));

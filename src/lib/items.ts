@@ -70,9 +70,29 @@ function distance(item: Item, [px, py]: Point): number {
 
 type Grab = { what: "tip" } | { what: "turn" } | { what: "move"; dx: number; dy: number };
 
+/** Always the same one, so the history sees that nothing changed. */
+export const NO_ITEMS: Item[] = [];
+
+/** Keeps everything at the same spot of the original picture after it was cut out differently. */
+export function following(from: Cut, to: Cut) {
+  const k = to.factor / from.factor;
+  const at = ([x, y]: Point): Point => [
+    (x / from.factor + from.crop[0] - to.crop[0]) * to.factor,
+    (y / from.factor + from.crop[1] - to.crop[1]) * to.factor,
+  ];
+  return {
+    items: (old: Item[]) =>
+      old.map((i) => {
+        const [x, y] = at([i.x, i.y]);
+        return { ...i, x, y, length: i.length * k };
+      }),
+    tip: (old: Point | null) => old && at(old),
+  };
+}
+
 /** The items of a character while its picture is open: what there is, and moving it with the mouse. */
 export function useItems() {
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState(NO_ITEMS);
   /** Where smoke starts if the cigarette is part of the picture. */
   const [tip, setTip] = useState<Point | null>(null);
   const [inPicture, setInPicture] = useState(false);
@@ -92,7 +112,11 @@ export function useItems() {
     tip,
     inPicture,
     load,
-    clear: () => load([], null),
+    clear: () => load(NO_ITEMS, null),
+    restore: (old: { items: Item[]; tip: Point | null; inPicture: boolean }) => {
+      load(old.items, old.tip);
+      setInPicture(old.inPicture);
+    },
     change,
     /** Starts near the face of a standing character. */
     add: (kind: string, cut: Cut) =>
@@ -101,20 +125,9 @@ export function useItems() {
       load([], null);
       setInPicture(true);
     },
-    /** Keeps everything at the same spot of the original picture after it was cut out differently. */
-    follow: (from: Cut, to: Cut) => {
-      const k = to.factor / from.factor;
-      const at = ([x, y]: Point): Point => [
-        (x / from.factor + from.crop[0] - to.crop[0]) * to.factor,
-        (y / from.factor + from.crop[1] - to.crop[1]) * to.factor,
-      ];
-      setItems((old) =>
-        old.map((i) => {
-          const [x, y] = at([i.x, i.y]);
-          return { ...i, x, y, length: i.length * k };
-        }),
-      );
-      setTip((old) => old && at(old));
+    follow: ({ items, tip }: ReturnType<typeof following>) => {
+      setItems(items);
+      setTip(tip);
     },
     /** For the PictureView. */
     drawing: (width: number, height: number, locked: boolean) => ({

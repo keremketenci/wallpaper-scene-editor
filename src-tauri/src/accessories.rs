@@ -5,7 +5,9 @@
 
 mod effect;
 mod gold;
+mod redo;
 mod second;
+mod things;
 
 use std::path::PathBuf;
 
@@ -21,7 +23,8 @@ use crate::motion::{Alignment, Eye, dot, length, minus};
 use crate::problem::Result;
 use crate::project::Version;
 
-pub(crate) use effect::{EFFECT, setting};
+pub(crate) use effect::{EFFECT, HEADING, setting};
+pub use redo::{Made, Painted, Reopened, Source};
 
 type Point = [f64; 2];
 
@@ -47,6 +50,9 @@ pub struct Accessory {
     /// Set if it can have another color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<Paint>,
+    /// How it was cut out, to do that again. Missing if it was added by an older version of this program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<Made>,
 }
 
 fn one() -> f64 {
@@ -207,7 +213,7 @@ pub struct Cut {
 }
 
 /// What to do with what was chosen.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct How {
     /// The first picture shows it, not the other one.
     pub drawn: bool,
@@ -300,6 +306,9 @@ pub struct Compared {
     pub other: RgbaImage,
     /// Where they differ: every part has its number from 1 on, 0 is the same.
     pub parts: GrayImage,
+    /// The parts split into things, as they are on the first and on the other picture, see things.rs. Empty
+    /// if there are no parts.
+    pub things: [Vec<u16>; 2],
     /// There is no other picture: what is behind something gets the colors around it.
     pub alone: bool,
 }
@@ -308,7 +317,35 @@ impl Compared {
     /// Only one picture, for small things such as a mole. There are no differences to choose from.
     pub fn alone(picture: RgbaImage) -> Self {
         let parts = GrayImage::new(picture.width(), picture.height());
-        Self { other: picture.clone(), picture, parts, alone: true }
+        Self { other: picture.clone(), picture, parts, things: Default::default(), alone: true }
+    }
+    /// Two pictures that show everything on the same spot already.
+    fn aligned(picture: RgbaImage, other: RgbaImage) -> Self {
+        let parts = differences(&picture, &other, [110; 3]);
+        Self::of(picture, other, parts)
+    }
+    /// `parts`: what `differences` found.
+    fn of(picture: RgbaImage, other: RgbaImage, (parts, sure): (GrayImage, GrayImage)) -> Self {
+        let split = |picture| things::things(picture, &parts, &sure);
+        let (own, others) = rayon::join(|| split(&picture), || split(&other));
+        Self { picture, other, parts, things: [own, others], alone: false }
+    }
+    /// Only a part of it: left, top, width and height.
+    fn part(&self, area: [u32; 4]) -> Self {
+        let [left, top, w, h] = area;
+        let width = self.picture.width() as usize;
+        let row = |y: u32| (top + y) as usize * width + left as usize;
+        let things = |all: &Vec<u16>| match all.len() {
+            0 => Vec::new(),
+            _ => (0..h).flat_map(|y| &all[row(y)..row(y) + w as usize]).copied().collect(),
+        };
+        Self {
+            picture: imageops::crop_imm(&self.picture, left, top, w, h).to_image(),
+            other: imageops::crop_imm(&self.other, left, top, w, h).to_image(),
+            parts: imageops::crop_imm(&self.parts, left, top, w, h).to_image(),
+            things: [things(&self.things[0]), things(&self.things[1])],
+            alone: self.alone,
+        }
     }
 }
 
@@ -343,7 +380,7 @@ pub fn compare(picture: RgbaImage, other: &RgbaImage, ways: &[Alignment], dark: 
             to[3] = from[3];
         }
     }
-    Compared { picture, other, parts, alone: false }
+    Compared::of(picture, other, parts)
 }
 
 /// Spots with the way that each one went. Other clothes also look alike somewhere, but not all at the place
@@ -548,11 +585,17 @@ fn shades(picture: &Colors, other: &Colors, reach: usize, counts: impl Fn(usize)
     Colors { w, h, all: all.collect() }
 }
 
-fn differences(picture: &RgbaImage, other: &RgbaImage, back: [u8; 3]) -> GrayImage {
+/// The parts, and without what is only between them.
+fn differences(picture: &RgbaImage, other: &RgbaImage, back: [u8; 3]) -> (GrayImage, GrayImage) {
     let (w, h) = (picture.width() as usize, picture.height() as usize);
     let (a, b) = (Colors::of(picture, back), Colors::of(other, back));
     let solid = |i: usize| picture.as_raw()[i * 4 + 3] > 200 && other.as_raw()[i * 4 + 3] > 200;
-    let shade = shades(&a, &b, 40, solid);
+    let mut shade = shades(&a, &b, 40, solid);
+    // Where nothing is there is no shade
+    shade.all.par_iter_mut().enumerate().for_each(|(i, shade)| {
+        let there = f32::from(other.as_raw()[i * 4 + 3]) / 255.0;
+        *shade = shade.map(|s| s * there);
+    });
     let (a, b) = (a.averaged(1), b.averaged(1));
     // An outline that is a little off is still the same one: the closest color around counts
     let far: Vec<f32> = (0..w * h)
@@ -593,7 +636,7 @@ fn differences(picture: &RgbaImage, other: &RgbaImage, back: [u8; 3]) -> GrayIma
             out.as_mut()[*i] = n as u8 + 1;
         }
     }
-    out
+    (out, found)
 }
 
 /// Lets the colors around a hole run into it.
@@ -629,6 +672,33 @@ fn without_holes(chosen: &GrayImage) -> GrayImage {
     mask::either(chosen, &holes)
 }
 
+/// Around what was chosen as well, but without the edge of something else that was not chosen: what `larger`
+/// has more stays where nothing differs, or where the same thing was chosen up to `reach` pixels away.
+fn within(things: &[u16], chosen: &GrayImage, mut larger: GrayImage, reach: i64) -> GrayImage {
+    if things.is_empty() {
+        return larger;
+    }
+    let (w, h) = (i64::from(chosen.width()), i64::from(chosen.height()));
+    larger.par_chunks_mut(w as usize).enumerate().for_each(|(y, row)| {
+        for (x, v) in row.iter_mut().enumerate() {
+            let i = y * w as usize + x;
+            if *v == 0 || things[i] == 0 || chosen.as_raw()[i] > 0 {
+                continue;
+            }
+            let (x, y) = (x as i64, y as i64);
+            let same = |n: i64| chosen.as_raw()[n as usize] > 0 && things[n as usize] == things[i];
+            let mut rows = (y - reach).max(0)..(y + reach + 1).min(h);
+            if !rows.any(|ny| ((x - reach).max(0)..(x + reach + 1).min(w)).any(|nx| same(ny * w + nx))) {
+                *v = 0;
+            }
+        }
+    });
+    larger
+}
+
+/// What has to be known around something to cut it out.
+const ROOM: u32 = 120;
+
 /// From 0 to 255 over a few pixels.
 fn feathered(m: &GrayImage) -> GrayImage {
     mask::soften(&mask::soften(m, 0.8), 0.8)
@@ -656,9 +726,26 @@ fn usual_color(picture: &RgbaImage, m: &GrayImage) -> Option<[u8; 3]> {
 }
 
 impl Compared {
-    /// Cuts one out. `chosen` is where it is. `None` if nothing was chosen, or no gold is there.
+    /// Cuts one out. `chosen` is where it is. `None` if nothing was chosen, or no gold is there. This is made
+    /// again and again while something is painted, so it only looks at what is around.
     pub fn cut(&self, chosen: &GrayImage, how: &How) -> Option<Cut> {
         let chosen = &mask::above(chosen, 127);
+        if how.colored && how.gold {
+            // Looks along the whole arm
+            return self.cut_here(chosen, how);
+        }
+        let [left, top, w, h] = area_of(chosen)?;
+        let [right, bottom] = [(left + w + ROOM).min(chosen.width()), (top + h + ROOM).min(chosen.height())];
+        let [left, top] = [left, top].map(|n| n.saturating_sub(ROOM));
+        let around = [left, top, right - left, bottom - top];
+        let near = imageops::crop_imm(chosen, left, top, around[2], around[3]).to_image();
+        let ways = how.ways.iter().map(|way| way.map(|p| [p[0] - f64::from(left), p[1] - f64::from(top)])).collect();
+        let mut cut = self.part(around).cut_here(&near, &How { ways, ..how.clone() })?;
+        cut.area[0] += left;
+        cut.area[1] += top;
+        Some(cut)
+    }
+    fn cut_here(&self, chosen: &GrayImage, how: &How) -> Option<Cut> {
         let shown = if how.drawn || !how.removable { &self.picture } else { &self.other };
         let paint = match (how.colored, how.gold) {
             (false, _) => None,
@@ -694,8 +781,9 @@ impl Compared {
 
     /// What is behind it is on the other picture, or it is small.
     fn cut_out(&self, chosen: &GrayImage, drawn: bool, paint: Option<&GrayImage>, own: Option<[u8; 3]>) -> Option<Cut> {
-        let chosen = without_holes(&mask::shrink(&mask::grow(chosen, 13), 13));
-        let hard = mask::grow(&chosen, 7);
+        let things = &self.things[usize::from(!drawn)];
+        let closed = without_holes(&mask::shrink(&mask::grow(chosen, 13), 13));
+        let hard = within(things, chosen, mask::grow(&closed, 7), 9);
         let part = feathered(&hard);
         // Where it is put on again it covers the soft edge as well: then the picture is exactly as it was
         let wide = feathered(&mask::grow(&hard, 13));
@@ -740,11 +828,13 @@ fn picture_end(c: &Compared, axis: usize) -> i64 {
 }
 
 impl Cut {
-    /// The first picture with it, maybe in another color, and without it, to look at before it is saved.
+    /// The part of the first picture where it is: with it, maybe in another color, and without it, to look at
+    /// before it is saved.
     pub fn shown(&self, picture: &RgbaImage, color: Option<[u8; 3]>) -> [RgbaImage; 2] {
         let paint = self.own.zip(color).map(|(own, color)| Paint { own, color });
-        let area = self.area.map(f64::from);
-        let mut without = picture.clone();
+        let [left, top, w, h] = self.area;
+        let area = [0.0, 0.0, f64::from(w), f64::from(h)];
+        let mut without = imageops::crop_imm(picture, left, top, w, h).to_image();
         if let Some(patch) = &self.without {
             patch.put(&mut without, area, None);
         }
@@ -763,6 +853,16 @@ mod tests {
     use super::*;
     use crate::project::{NewVersion, Place, Project};
     use crate::templates::Start;
+
+    impl Cut {
+        fn whole(&self, picture: &RgbaImage, color: Option<[u8; 3]>) -> [RgbaImage; 2] {
+            self.shown(picture, color).map(|part| {
+                let mut all = picture.clone();
+                imageops::replace(&mut all, &part, self.area[0].into(), self.area[1].into());
+                all
+            })
+        }
+    }
 
     const SIZE: [u32; 2] = [200, 400];
     const BAND: [u32; 4] = [60, 30, 80, 20];
@@ -803,10 +903,39 @@ mod tests {
                 assert!(part[0] == 0 || inside(x, y, 8), "{x} {y}");
             }
             let cut = compared.cut(&chosen(&compared.parts), &How::removable(drawn)).unwrap();
-            let [with, without] = cut.shown(&compared.picture, None);
+            let [with, without] = cut.whole(&compared.picture, None);
             assert!(far(&with, &figure(true)) < 40 && far(&without, &figure(false)) < 40, "{drawn}");
             assert!(compared.cut(&GrayImage::new(SIZE[0], SIZE[1]), &How::removable(drawn)).is_none());
         }
+    }
+
+    /// A string with a pendant next to a belt, like a necklace. They touch each other.
+    #[test]
+    fn things_that_touch_are_chosen_one_by_one() {
+        let (skin, brown, green, blue) = ([230, 200, 190], [90, 60, 45], [40, 150, 100], [60, 90, 200]);
+        let picture = |worn: bool| {
+            RgbaImage::from_fn(300, 300, |x, y| {
+                let [r, g, b] = match (x, y) {
+                    (_, 160..200) if worn => blue,
+                    (130..170, 120..160) if worn => green,
+                    (147..153, 20..120) if worn => brown,
+                    _ if (x * 7 + y * 3) % 41 < 3 => [120, 90, 80],
+                    _ => skin,
+                };
+                Rgba([r, g, b, 255])
+            })
+        };
+        let compared = compare(picture(false), &picture(true), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
+        let thing = |x: u32, y: u32| compared.things[1][(y * 300 + x) as usize];
+        let all = [thing(150, 60), thing(150, 140), thing(20, 180)];
+        assert!(all.iter().all(|n| *n > 0) && all[0] != all[1] && all[1] != all[2] && all[0] != all[2], "{all:?}");
+        assert_eq!(thing(20, 180), thing(280, 180));
+        // Only the pendant: nothing of the belt under it
+        let pendant = GrayImage::from_fn(300, 300, |x, y| Luma([if thing(x, y) == all[1] { 255 } else { 0 }]));
+        let [with, _] = compared.cut(&pendant, &How::removable(false)).unwrap().whole(&compared.picture, None);
+        assert!(with.get_pixel(150, 140)[1] > 130 && with.get_pixel(150, 140)[0] < 60);
+        let belt = (100..200).flat_map(|x| (165..200).map(move |y| (x, y)));
+        assert!(belt.into_iter().all(|(x, y)| with.get_pixel(x, y)[2] < 195), "a trace of the belt");
     }
 
     #[test]
@@ -818,7 +947,7 @@ mod tests {
             *pixel = image::Rgba([40, 20, (20 + x + y) as u8, 255]);
         }
         let painted = GrayImage::from_fn(100, 100, |x, y| Luma([if x.abs_diff(50).pow(2) + y.abs_diff(50).pow(2) < 49 { 255 } else { 0 }]));
-        let [with, without] = Compared::alone(picture.clone()).cut(&painted, &How::removable(true)).unwrap().shown(&picture, None);
+        let [with, without] = Compared::alone(picture.clone()).cut(&painted, &How::removable(true)).unwrap().whole(&picture, None);
         assert!(far(&with, &picture) < 3);
         assert!(far(&without, &RgbaImage::from_pixel(100, 100, skin)) < 3);
     }
@@ -850,12 +979,12 @@ mod tests {
         for ways in [Vec::new(), vec![[[60.0, 80.0], [140.0, 82.0]]]] {
             let cut = compared.cut(&painted(), &How { ways, ..bracelet() }).unwrap();
             assert_eq!((cut.own, cut.fixed), (Some([200, 150, 50]), false));
-            let [with, without] = cut.shown(&picture, None);
+            let [with, without] = cut.whole(&picture, None);
             assert!(far(&with, &picture) < 3);
             let off = without.pixels().zip(arm(false).pixels()).filter(|(a, b)| a[3].abs_diff(b[3]) > 60).count();
             assert!(off < 60, "{off}");
             assert!(without.pixels().all(|p| p[3] < 200 || p[2] > 150), "gold is left");
-            let [blue, _] = cut.shown(&picture, Some([40, 90, 200]));
+            let [blue, _] = cut.whole(&picture, Some([40, 90, 200]));
             assert!(far(&RgbaImage::from_pixel(1, 1, *blue.get_pixel(100, 80)), &RgbaImage::from_pixel(1, 1, Rgba([40, 90, 200, 255]))) < 3);
             assert_eq!(blue.get_pixel(80, 80), picture.get_pixel(80, 80));
         }
@@ -919,7 +1048,7 @@ mod tests {
         let v = p.version(&key).unwrap();
         assert!(v.info.accessories[1].on && v.info.accessories[1].moved == [0.0; 2]);
         p.set_accessories(&key, Vec::new()).unwrap();
-        assert!(!settings().as_object().unwrap().keys().any(|name| name.contains("accessor")));
+        assert!(!settings().as_object().unwrap().keys().any(|name| name.starts_with("accessory")));
     }
 
     fn project(top: &std::path::Path) -> (Project, String) {
@@ -1008,10 +1137,9 @@ mod tests {
         assert_eq!(p.restore(&removed[0].name).unwrap(), key);
         assert_eq!((switches(&p).len(), effects(&p).len()), (2, 2));
 
-        // Without any the category goes too, and the picture is the one from before
+        // Without any the picture is the one from before
         p.set_accessories(&key, Vec::new()).unwrap();
         assert!(switches(&p).is_empty() && effects(&p).is_empty());
-        assert!(file(&p, "project.json")["general"]["properties"].get("groupaccessories").is_none());
         // Its number is not used again while its pictures are there
         assert_eq!(p.add_accessory(&key, "New", true, &cut()).unwrap(), 3);
     }
@@ -1045,5 +1173,83 @@ mod tests {
         list[0].on = false;
         p.set_accessories(&key, list).unwrap();
         assert!(far(&p.version(&key).unwrap().worn().unwrap(), &figure(false)) < 40);
+    }
+
+    /// Whatever is painted later: the number, the place and the switch stay.
+    #[test]
+    fn an_accessory_can_be_painted_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let (p, key) = project(folder.path());
+        let compared = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
+        let whole = chosen(&compared.parts);
+        let half = GrayImage::from_fn(SIZE[0], SIZE[1], |x, y| Luma([if x < 100 { whole.get_pixel(x, y)[0] } else { 0 }]));
+        let how = How::removable(true);
+        let cuts = [&whole, &half].map(|c| compared.cut(c, &how).unwrap());
+        let made = Made { how: how.clone(), second: Source::File };
+        let painted = |n: usize| Painted { cut: &cuts[n], compared: &compared, chosen: [&whole, &half][n], made: made.clone() };
+        assert_eq!(p.add_painted(&key, "Band", true, &painted(0)).unwrap(), 1);
+        let mut all = p.version(&key).unwrap().info.accessories;
+        (all[0].moved, all[0].scale) = ([4.0, 6.0], 1.5);
+        p.set_accessories(&key, all.clone()).unwrap();
+
+        let again = p.reopen_accessory(&key, 1).unwrap();
+        assert!(again.chosen == whole && again.how == how && again.compared.is_some_and(|(c, s)| s == Source::File && !c.alone));
+        p.change_accessory(&key, 1, "Half", false, &painted(1)).unwrap();
+        let new = p.version(&key).unwrap().info.accessories;
+        assert_eq!((new.len(), new[0].id, new[0].name.as_str(), new[0].on, new[0].scale), (1, 1, "Half", false, 1.5));
+        assert!(new[0].area[2] < all[0].area[2] && p.reopen_accessory(&key, 1).unwrap().chosen == half);
+        // The left edge is where it was
+        assert!((new[0].place()[0] - all[0].place()[0]).abs() < 0.01, "{:?} {:?}", new[0], all[0]);
+
+        // One of an older version of this program: about the same is painted
+        let mut old = new.clone();
+        old[0].made = None;
+        p.set_accessories(&key, old).unwrap();
+        let again = p.reopen_accessory(&key, 1).unwrap();
+        let off = again.chosen.iter().zip(half.iter()).filter(|(a, b)| a != b).count();
+        assert!(off < 150, "{off}");
+    }
+
+    /// They are in the category "Character", and the ones of older versions of this program get there.
+    #[test]
+    fn accessories_and_the_cigarette_belong_to_the_character() {
+        let top = tempfile::tempdir().unwrap();
+        let (p, key) = project(top.path());
+        for name in ["Headband", "Mole"] {
+            p.add_accessory(&key, name, true, &cut()).unwrap();
+        }
+        let sorted = || {
+            let all = file(&p, "project.json")["general"]["properties"].as_object().unwrap().clone();
+            let mut all: Vec<_> = all.into_iter().map(|(name, s)| (crate::project::order(&s), name, s["type"] == "group")).collect();
+            all.sort();
+            all
+        };
+        let names = |all: &[(i64, String, bool)]| all.iter().map(|(_, name, _)| name.clone()).collect::<Vec<_>>();
+        let own = ["headingaccessories", "accessory1_1", "accessory1_2", "cigarette"];
+        let new = sorted();
+        let at = new.iter().position(|s| s.1 == HEADING).unwrap();
+        assert_eq!(names(&new)[at..at + 4], own, "{new:?}");
+        assert!(new[at - 1].1.starts_with("charactersize"));
+        assert_eq!(new.iter().filter(|s| s.2 && s.0 < new[at].0).count(), 2);
+        p.set_accessories(&key, p.version(&key).unwrap().info.accessories).unwrap();
+        assert_eq!(sorted(), new);
+
+        // Two categories of their own, below everything else
+        let mut settings = file(&p, "project.json");
+        let properties = settings["general"]["properties"].as_object_mut().unwrap();
+        properties.shift_remove(HEADING);
+        let mut order = 1000;
+        for group in ["groupcigarette", "cigarette", "cigarettesmoke", "groupaccessories", "accessory1_1", "accessory1_2"] {
+            order += 1;
+            if group.starts_with("group") {
+                properties.insert(group.into(), serde_json::json!({ "text": group, "type": "group", "value": "" }));
+            }
+            properties[group]["order"] = order.into();
+        }
+        properties["accessory1_1"]["value"] = false.into();
+        fs::write(p.wallpaper().join("project.json"), settings.to_string()).unwrap();
+        p.set_accessories(&key, p.version(&key).unwrap().info.accessories).unwrap();
+        assert_eq!(names(&sorted()), names(&new));
+        assert_eq!(file(&p, "project.json")["general"]["properties"]["accessory1_1"]["value"], false);
     }
 }

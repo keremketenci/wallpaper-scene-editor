@@ -9,15 +9,17 @@ import { enlarger } from "@/components/Enlarger";
 import { Info } from "@/components/Info";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { Message, type MessageContent } from "@/components/Message";
-import { BackgroundTools, BrushTools, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
+import { BackgroundTools, BrushTools, NO_STROKES, useBrush, useOriginal, ZoomTools } from "@/components/PictureTools";
 import { NameField } from "@/components/NameField";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { PlaceButtons } from "@/components/PlaceButtons";
 import { ScreenPreview } from "@/components/ScreenPreview";
+import { UndoButton } from "@/components/UndoButton";
 import { VersionList } from "@/components/VersionList";
 import {
   backend,
   loadImage,
+  nextRevision,
   pictureUrl,
   problemText,
   type Accessory,
@@ -29,7 +31,8 @@ import {
 } from "@/lib/backend";
 import { dressed, loadWardrobe, placeOf, type Wardrobe } from "@/lib/accessories";
 import { cssColor } from "@/lib/color";
-import { useItems } from "@/lib/items";
+import { useHistory, useUndoKey } from "@/lib/history";
+import { NO_ITEMS, useItems } from "@/lib/items";
 import { autoLabel, slug, versionNames } from "@/lib/names";
 import { Retouched } from "@/lib/retouch";
 import { CHECK_COLOR } from "@/lib/screen";
@@ -82,6 +85,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const [moving, setMoving] = useState<number | null>(null);
   /** Looking for another accessory on two pictures. "chosen": there is something to lose. */
   const [adding, setAdding] = useState<"no" | "open" | "chosen">("no");
+  /** Not another one: the one that is painted again. */
+  const [repainted, setRepainted] = useState<Accessory | undefined>();
   const grab = useRef<[number, number] | null>(null);
   const [limit, setLimit] = useState(60);
   const [shadow, setShadow] = useState(true);
@@ -92,8 +97,27 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
 
   const page = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
-  const pictures = useRef(0);
   const brush = useBrush(edit, busy, view, edit !== null && mode === "clean", page);
+  const history = useHistory(
+    {
+      place, version, label, accessories,
+      items: items.items, tip: items.tip, inPicture: items.inPicture, strokes: brush.strokes,
+    },
+    (old) => {
+      setPlace(old.place);
+      setVersion(old.version);
+      setLabel(old.label);
+      setAccessories(old.accessories);
+      items.restore(old);
+      brush.restore(old.strokes);
+    },
+  );
+  const undo = () => {
+    if (busy) return;
+    setMessage((m) => (m?.kind === "done" ? null : m));
+    history.undo();
+  };
+  useUndoKey(page, undo);
 
   const versions = overview?.versions ?? [];
   const old = selected?.details?.place;
@@ -123,6 +147,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   );
 
   const stopEditing = () => {
+    history.rewrite((old) => ({ ...old, items: NO_ITEMS, tip: null, inPicture: false, strokes: NO_STROKES }));
     setEdit(null);
     setMode("place");
     setCheckColor(false);
@@ -137,7 +162,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       wanted.current = item.key;
       let details: Details | null = null;
       try {
-        const n = ++pictures.current;
+        const n = nextRevision();
         const image = await loadImage(pictureUrl(`version/${item.key}`, n));
         let wardrobe: Wardrobe | null = null;
         try {
@@ -147,6 +172,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
           if (wanted.current === item.key) fail(e);
         }
         if (wanted.current !== item.key) return; // another one was clicked meanwhile
+        history.opened(false);
         setSelected({ item, details, image, wardrobe });
         setAccessories(details?.accessories ?? []);
         setMoving(null);
@@ -203,7 +229,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
 
   /** Loads the pictures of the edit again and draws the brush lines on top. */
   const draw = async (cut: Editing, recut: boolean) => {
-    const n = ++pictures.current;
+    const n = nextRevision();
     const [cutout, plain] = await Promise.all([
       loadImage(pictureUrl("edit/cutout", n)),
       loadImage(pictureUrl("edit/plain", n)),
@@ -219,6 +245,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       setMessage({ kind: "busy", text: t("characters.opening") });
       const cut = await backend.editVersion(selected.item.key);
       await draw(cut, false);
+      history.rewrite((old) => ({ ...old, items: cut.items, tip: cut.tip, inPicture: cut.tip !== null }));
       items.load(cut.items, cut.tip);
       setLimit(cut.limit);
       setShadow(true);
@@ -320,13 +347,14 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       setMessage({ kind: "done", text: t(item.edit ? "bringBack.doneEdit" : "bringBack.done", { name: next?.label }) });
     });
 
-  /** Everything else is saved or dropped first: the new one is saved right away. */
-  const addAccessory = async () => {
+  /** Everything else is saved or dropped first: this is saved right away. `id`: one that is there already. */
+  const paintAccessory = async (id?: number) => {
     if (changed) {
       if (!(await discard())) return;
       if (selected) await show(selected.item);
     }
     setMessage(null);
+    setRepainted(selected?.details?.accessories.find((a) => a.id === id));
     setAdding("open");
   };
 
@@ -349,6 +377,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       <div className="flex h-full">
         <AddAccessory
           version={selected.item}
+          accessory={repainted}
           others={versions.filter((v) => v.id !== selected.item.id && v.key.startsWith(pose))}
           folder={overview?.root}
           background={cssColor(overview?.background ?? [21, 33, 31])}
@@ -359,7 +388,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
           onDone={() => {
             setAdding("no");
             onSaved();
-            setMessage({ kind: "done", text: t("accessories.added") });
+            setMessage({ kind: "done", text: t(repainted ? "accessories.changed" : "accessories.added") });
             void reload();
             void show(selected.item);
           }}
@@ -379,13 +408,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       />
 
       <section className="flex min-w-0 flex-1 flex-col">
-        {held && !edit && (
-          <div className="flex min-h-12 shrink-0 items-center border-b px-3 py-1.5 text-sm">
-            <ZoomTools view={view} hint />
-          </div>
-        )}
-        {edit && (
-          <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-sm">
+        <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-sm">
+          {edit && (
             <ToggleGroup
               variant="outline"
               size="sm"
@@ -401,10 +425,11 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               <ToggleGroupItem value="items">{t("tools.items")}</ToggleGroupItem>
               <ToggleGroupItem value="place">{t("tools.place")}</ToggleGroupItem>
             </ToggleGroup>
-            {mode === "clean" && <BrushTools brush={brush} />}
-            {mode !== "place" && <ZoomTools view={view} hint={mode === "items"} />}
-          </div>
-        )}
+          )}
+          <UndoButton disabled={busy || !history.canUndo} onUndo={undo} />
+          {edit && mode === "clean" && <BrushTools brush={brush} />}
+          {(edit ? mode !== "place" : held) && <ZoomTools view={view} hint={!edit || mode === "items"} />}
+        </div>
         <div className="relative min-h-0 flex-1 bg-neutral-800">
           {versions.length === 0 && (
             <p className="absolute inset-x-0 top-1/3 z-10 text-center text-sm text-neutral-300">{t("characters.none")}</p>
@@ -522,7 +547,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                     requestAnimationFrame(() => view.current?.show(left - w, top - h, 3 * w, 3 * h)),
                   );
                 }}
-                onAdd={() => void addAccessory()}
+                onPaint={(id) => void paintAccessory(id)}
+                onAdd={() => void paintAccessory()}
               />
             )}
             {details && (

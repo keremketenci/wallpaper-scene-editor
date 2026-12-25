@@ -802,7 +802,7 @@ impl Wallpaper {
         }
     }
 
-    /// Where the category starts: after the one of the cigarette. Takes the settings out if nothing moves.
+    /// Where the category starts: after the one of the characters. Takes the settings out if nothing moves.
     fn room_for_motion(&mut self, moves: bool) -> Option<i64> {
         let properties = self.project["general"]["properties"].as_object_mut()?;
         if !moves {
@@ -812,7 +812,7 @@ impl Wallpaper {
         if let Some(group) = properties.get(GROUP) {
             return Some(order(group));
         }
-        let before = properties.get("groupcigarette").or(properties.get(WHO)).map(order)?;
+        let before = properties.get(WHO).map(order)?;
         let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
         let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(before) + 1);
         make_room(properties, at);

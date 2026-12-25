@@ -694,19 +694,11 @@ impl Wallpaper {
         let after = Self::last_choice(properties);
         put_sliders(properties, &CHARACTER_SLIDERS, after, &all, versions, |_| None);
         if !smoking.is_empty() && !properties.contains_key("cigarette") {
-            // A category reaches to the next one, and Wallpaper Engine has none inside of others: it
-            // comes after everything that belongs to the character
-            let start = after;
-            let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > start).min();
-            let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(start) + 1);
-            for (_, p) in properties.iter_mut().filter(|(_, p)| order(p) >= at) {
-                p["order"] = (order(p) + 2).into();
-            }
-            properties.insert("groupcigarette".into(), json!({
-                "index": 0, "open": false, "order": at, "text": "Cigarette", "type": "group", "value": "",
-            }));
+            // Among the accessories, see `accessories/effect.rs`
+            let at = Self::after_character(properties);
+            motion::make_room(properties, at);
             properties.insert("cigarette".into(), json!({
-                "index": 0, "order": at + 1, "text": "Cigarette", "type": "bool", "value": true,
+                "index": 0, "order": at, "text": "Cigarette", "type": "bool", "value": true,
             }));
         }
         // All at the same place, only the one of the chosen version is shown
@@ -740,6 +732,12 @@ impl Wallpaper {
                 own["condition"] = when(versions, id).into();
             }
         }
+    }
+
+    /// The place below the lists and the sliders of the characters.
+    pub(crate) fn after_character(properties: &Map<String, Value>) -> i64 {
+        let sliders = properties.iter().filter(|(name, _)| slider_of(&CHARACTER_SLIDERS, name).is_some());
+        sliders.map(|(_, p)| order(p)).max().unwrap_or_else(|| Self::last_choice(properties)) + 1
     }
 
     /// Older versions of this program wrote other scripts for the smoke and the cigarettes.
@@ -923,6 +921,7 @@ impl Project {
             self.put_motion_effect()?;
         }
         w.changes(&versions);
+        w.background_category();
         w.nobody();
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
@@ -1438,7 +1437,7 @@ mod tests {
         assert_eq!(setting(&w, "cigaretteposx1")["condition"], "!removecharacter.value && charactername.value == 'alice' && cigaretteshow1.value");
         assert_eq!(setting(&w, "cigaretteposx2")["condition"], "!removecharacter.value && charactername.value == 'bob' && cigaretteshow2.value");
 
-        // Every setting has a number of its own, right after "Character"
+        // The categories "Background" and "Character", and every setting has a number of its own
         let sorted = |w: &Wallpaper| -> Vec<String> {
             let all = w.project["general"]["properties"].as_object().unwrap();
             let mut all: Vec<_> = all.iter().map(|(name, p)| (order(p), name.clone())).collect();
@@ -1446,13 +1445,14 @@ mod tests {
             all.into_iter().map(|(n, name)| format!("{n} {name}")).collect()
         };
         let both = [
-            "98 removecharacter", "99 charactername", "100 pose_alice", "100 pose_bob", "101 version_alice__standing",
-            "101 version_bob__standing", "102 characterposx1", "102 characterposx2", "103 characterposy1",
-            "103 characterposy2", "104 charactersize1", "104 charactersize2", "105 backgroundcolor", "106 groupcigarette",
-            "107 cigarette", "107 cigaretteshow1", "107 cigaretteshow2", "108 cigaretteposx1", "108 cigaretteposx2",
-            "109 cigaretteposy1", "109 cigaretteposy2", "110 cigarettesize1", "110 cigarettesize2",
-            "111 cigaretteangle1", "111 cigaretteangle2", "112 groupcharacterchange", "113 characterchange",
-            "114 characterchangerandom", "115 characterchange1", "116 characterchange2",
+            "98 groupbackground", "99 backgroundcolor", "100 groupcharacter", "101 removecharacter",
+            "102 characterchange", "103 characterchangerandom", "104 characterchange1", "105 characterchange2",
+            "106 charactername", "107 pose_alice", "107 pose_bob", "108 version_alice__standing",
+            "108 version_bob__standing", "109 characterposx1", "109 characterposx2", "110 characterposy1",
+            "110 characterposy2", "111 charactersize1", "111 charactersize2", "112 headingaccessories",
+            "113 cigarette", "113 cigaretteshow1", "113 cigaretteshow2", "114 cigaretteposx1", "114 cigaretteposx2",
+            "115 cigaretteposy1", "115 cigaretteposy2", "116 cigarettesize1", "116 cigarettesize2",
+            "117 cigaretteangle1", "117 cigaretteangle2",
         ];
         assert_eq!(sorted(&w), both);
         let id = item["id"].clone();
@@ -1469,7 +1469,7 @@ mod tests {
         // Alice's cigarette is part of the picture now: that has the shared switch, and no smoke without it
         p.edit(&alice.key, None, Some([50, 40]), Vec::new(), None).unwrap();
         let mut w = p.load().unwrap();
-        let smoke = json!({ "index": 0, "order": 112, "text": "Cigarette smoke", "type": "bool", "value": true });
+        let smoke = json!({ "index": 0, "order": 118, "text": "Cigarette smoke", "type": "bool", "value": true });
         w.project["general"]["properties"]["cigarettesmoke"] = smoke;
         write(&p.settings(), &w.project).unwrap();
         p.edit(&bob.key, None, None, vec![cigarette.clone()], None).unwrap();

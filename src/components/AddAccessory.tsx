@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ClipboardCopy, FolderOpen, Undo2 } from "lucide-react";
+import { ClipboardCopy, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrushSize } from "@/components/BrushSize";
 import { ColorField } from "@/components/ColorField";
@@ -9,19 +9,23 @@ import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { ZoomTools } from "@/components/PictureTools";
-import { Choice, CHOSEN, Swapped } from "@/lib/accessories";
+import { UndoButton } from "@/components/UndoButton";
+import { Choice, CHOSEN, paintedBefore, readParts, Result } from "@/lib/accessories";
 import {
   backend,
   loadImage,
+  nextRevision,
   pictureUrl,
   problemText,
+  type Accessory,
   type Color,
   type How,
   type Point,
   type Second,
   type Version,
 } from "@/lib/backend";
-import { isTyping, resized, usable, useBrushKeys } from "@/lib/brush";
+import { resized, usable, useBrushKeys } from "@/lib/brush";
+import { useUndoKey } from "@/lib/history";
 import { LONGEST_NAME } from "@/lib/names";
 import { VIEWS, type View } from "@/lib/settings";
 import { useSettings } from "@/settings/SettingsContext";
@@ -32,6 +36,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/shadcn/ui/toggle-group";
 
 interface AddAccessoryProps {
   version: Version;
+  /** Set to change what belongs to one that was added before. */
+  accessory?: Accessory;
   /** The others of its pose. */
   others: Version[];
   folder?: string;
@@ -48,13 +54,16 @@ interface Pictures {
   picture: HTMLImageElement;
   other: HTMLImageElement;
   choice: Choice;
-  result: Swapped;
+  /** Without it if the version has it, or else with it. */
+  result: Result;
+  /** In another color, if the result shows the picture without it. */
+  recolored: Result;
   /** Only the picture of the version itself. */
   alone: boolean;
 }
 
-/** Since the last change the real result is made this much later, in milliseconds. */
-const PAUSE = 200;
+/** Farther than this it is not only a click, in pixels of the screen. */
+const CLICK = 6;
 
 /** "arm": shows which way an arm goes. */
 type Tool = "pick" | "paint" | "erase" | "arm";
@@ -62,9 +71,12 @@ type Tool = "pick" | "paint" | "erase" | "arm";
 /** To see at a glance what gets another color. */
 const TEST: Color = [40, 130, 230];
 
-/** Cuts something out that a character wears, by comparing two pictures of it, or finds what gets another color. */
+/**
+ * Cuts something out that a character wears, by comparing two pictures of it, or finds what gets another
+ * color. Also to paint one again that is there already.
+ */
 export function AddAccessory(props: AddAccessoryProps) {
-  const { version, others, folder, background, busy, onBusy, onChanged, onDone, onCancel } = props;
+  const { version, accessory, others, folder, background, busy, onBusy, onChanged, onDone, onCancel } = props;
   const { t } = useTranslation();
   const { settings, updateSettings } = useSettings();
   const [pictures, setPictures] = useState<Pictures | null>(null);
@@ -78,29 +90,31 @@ export function AddAccessory(props: AddAccessoryProps) {
   const [zoom, setZoom] = useState(1);
   /** The version itself has it, not the second picture. */
   const [drawn, setDrawn] = useState<boolean | null>(null);
-  const [name, setName] = useState("");
-  const [on, setOn] = useState(true);
+  const [name, setName] = useState(accessory?.name ?? "");
+  const [on, setOn] = useState(accessory?.on ?? true);
   const [removable, setRemovable] = useState(true);
   const [colored, setColored] = useState(false);
   const [gold, setGold] = useState(true);
   const [test, setTest] = useState<Color>(TEST);
-  /** In that color, if the result shows the picture without it. */
-  const [tinted, setTinted] = useState<HTMLImageElement | null>(null);
   const [ways, setWays] = useState<How["ways"]>([]);
   /** The line that is being drawn along an arm. */
   const way = useRef<[Point, Point] | null>(null);
   const [chosen, setChosen] = useState(false);
+  /** What was painted when it was opened, and all that can be set, to see whether anything changed. */
+  const before = useRef<HTMLCanvasElement | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [repainted, setRepainted] = useState(false);
   /** Nothing can be saved: what was chosen has no result. */
   const [failed, setFailed] = useState(false);
-  const [versionOfChoice, setVersionOfChoice] = useState(0);
   const page = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
   const line = useRef<Point[] | null>(null);
-  const revision = useRef(0);
+  /** Things are being taken, or left out, until the button is let go. */
+  const picking = useRef<{ from: Point; on: boolean; done: Set<number> } | null>(null);
 
-  /** Counts the changes, so that a result that is not the newest one is not shown. */
-  const changes = useRef(0);
-  const making = useRef<Promise<unknown>>(Promise.resolve());
+  /** Something changed since the last result was started. */
+  const outdated = useRef(false);
+  const making = useRef<Promise<void> | null>(null);
 
   const views = settings.accessoryViews;
   const painting = pictures !== null && (tool === "paint" || tool === "erase");
@@ -124,36 +138,73 @@ export function AddAccessory(props: AddAccessoryProps) {
   };
   useEffect(() => () => void backend.closeComparison().catch(() => {}), []);
 
+  /** Shows the pictures that are compared in the backend now. `painted`: what is chosen at first. */
+  const show = async (alone: boolean, width: number, height: number, painted: HTMLCanvasElement | null) => {
+    const n = nextRevision();
+    const [picture, other, ...things] = await Promise.all(
+      ["picture", "other", "things", "other-things"].map((what) => loadImage(pictureUrl(`compare/${what}`, n), true)),
+    );
+    const choice = new Choice(things, width, height);
+    if (painted) choice.start(painted);
+    setPictures({ picture, other, choice, result: new Result(picture), recolored: new Result(picture), alone });
+    setBase("picture");
+    setTool(choice.differs && !painted ? "pick" : "paint");
+    setDiffering(choice.differs);
+    setChosen(painted !== null);
+    return choice.differs;
+  };
+
   /** `paint`: something gets another color, instead of being taken off. */
   const compare = (second: Second, paint = false) =>
     work(t("accessories.comparing"), async () => {
+      // One that is painted again is about the same thing, whatever it is compared with
+      const painted = accessory ? (pictures?.choice.chosen ?? before.current) : null;
       setPictures(null);
-      setTinted(null);
+      // It would be for the new pictures
+      now.current.pictures = null;
+      await making.current;
       setWays([]);
-      setColored(paint);
+      setFailed(false);
+      setColored(paint || painted !== null && colored);
       setRemovable(!paint);
-      setGold(true);
-      changes.current++;
+      if (!painted) setGold(true);
       setNeedsEnlarger(false);
       setChosen(false);
       onChanged(false);
       const alone = second === "none";
       const { width, height, sharp } = await backend.comparePictures(version.key, second);
-      const n = ++revision.current;
-      const [picture, other, parts] = await Promise.all(
-        ["picture", "other", "parts"].map((what) => loadImage(pictureUrl(`compare/${what}`, n), true)),
-      );
-      const choice = new Choice(parts, width, height);
-      const differs = choice.differs;
-      setPictures({ picture, other, choice, result: new Swapped(picture, other, choice), alone });
-      setBase("picture");
-      setTool(differs ? "pick" : "paint");
-      setDiffering(differs);
-      setDrawn(alone || typeof second === "object" && "file" in second ? true : null);
+      const differs = await show(alone, width, height, painted);
+      const file = typeof second === "object" && "file" in second;
+      setDrawn(alone ? true : painted ? drawn : file ? true : null);
+      setRepainted(painted !== null);
       setNeedsEnlarger(!sharp);
-      const next = paint ? "accessories.paintGold" : alone ? "accessories.paintIt" : differs ? "accessories.pickIt" : "accessories.nothingDiffers";
+      const next = painted ? "accessories.again" : paint ? "accessories.paintGold" : alone ? "accessories.paintIt" : differs ? "accessories.pickIt" : "accessories.nothingDiffers";
       setMessage({ kind: "info", text: t(next) });
     });
+
+  useEffect(() => {
+    if (!accessory) return;
+    // React runs this twice in development, and what the first one opens is closed again
+    let left = false;
+    void work(t("accessories.comparing"), async () => {
+      await Promise.resolve();
+      if (left) return;
+      const { width, height, how, missing, alone } = await backend.reopenAccessory(version.key, accessory.id);
+      before.current = paintedBefore(await loadImage(pictureUrl("painted-before", nextRevision()), true));
+      setDrawn(how.drawn);
+      setRemovable(how.removable);
+      setColored(how.colored);
+      setGold(how.gold);
+      setWays(how.ways);
+      setSaved(JSON.stringify([accessory.name, accessory.on, how.drawn, how.removable, how.colored, how.gold, how.ways]));
+      if (!missing) await show(alone, width, height, before.current);
+      setMessage({ kind: "info", text: t(missing ? "accessories.missing" : "accessories.again") });
+    });
+    return () => {
+      left = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const browse = async () => {
     const file = await open({
@@ -163,87 +214,89 @@ export function AddAccessory(props: AddAccessoryProps) {
     if (file) await compare({ file });
   };
 
-  /** Something else is chosen now. "whole": not only painted, which shows on the result already. */
-  const touched = (whole: boolean) => {
-    const some = !pictures!.choice.empty;
-    if (whole) pictures!.result.update();
-    setChosen(some);
-    setVersionOfChoice(++changes.current);
-    onChanged(some);
+  /** What the next result is made of. */
+  const now = useRef<{ pictures: Pictures | null; how: How; test: Color }>(null!);
+  now.current = {
+    pictures,
+    how: { drawn: drawn === true, removable, colored, gold, ways: redrawn ? ways : [] },
+    test,
+  };
+  const make = async () => {
+    const { pictures, how, test } = now.current;
+    if (!pictures) return;
+    const { choice, result, recolored } = pictures;
+    const marked = choice.marked;
+    try {
+      const made = marked && readParts(await backend.tryAccessory(marked.pixels, marked.area, how, test));
+      if (now.current.pictures !== pictures) return;
+      result.show(made && made.parts[0], made?.area);
+      recolored.show(made && (made.parts[1] ?? null), made?.area);
+      setFailed(false);
+      setMessage((m) => (m?.kind === "problem" ? null : m));
+    } catch (e) {
+      if (now.current.pictures !== pictures) return;
+      // Such as no gold: the picture as it is
+      result.show(null);
+      recolored.show(null);
+      setFailed(true);
+      // There may be some when the line is finished
+      if (!line.current) fail(e);
+    }
     view.current?.redraw();
   };
+  /**
+   * Makes the result, also while something is being painted: what is shown is always what would be saved.
+   * One after the other; the backend keeps the last one.
+   */
+  const refresh = () => {
+    outdated.current = true;
+    making.current ??= (async () => {
+      while (outdated.current) {
+        outdated.current = false;
+        await make();
+      }
+      making.current = null;
+    })();
+    return making.current;
+  };
+  /** Something else is chosen now. */
+  const touched = () => {
+    const some = pictures!.choice.marked !== null;
+    setChosen(some);
+    if (accessory) setRepainted(pictures!.choice.canUndo);
+    else onChanged(some);
+    view.current?.redraw();
+    void refresh();
+  };
   const undo = () => {
-    if (busy || line.current || way.current) return;
+    if (busy || line.current || way.current || picking.current) return;
     if (tool === "arm" && ways.length) {
       setWays(ways.slice(0, -1));
       return;
     }
     if (!pictures?.choice.canUndo) return;
     pictures.choice.undo();
-    touched(true);
+    touched();
   };
-  const undoing = useRef(undo);
-  undoing.current = undo;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || isTyping(e) || !page.current?.getClientRects().length) return;
-      e.preventDefault();
-      undoing.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useUndoKey(page, undo);
 
-  /** Cuts out what is chosen now. One after the other: the backend keeps the last one, which is what gets saved. */
-  const cut = (has: boolean) => {
-    const how = { drawn: has, removable, colored, gold, ways: redrawn ? ways : [] };
-    const next = making.current
-      .catch(() => {})
-      .then(async () => backend.tryAccessory(await pictures!.choice.file(), how, test));
-    making.current = next;
-    return next;
-  };
-  // The real result follows when the brush rests
   useEffect(() => {
-    if (!pictures || !chosen || drawn === null || busy) return;
-    let old = false;
-    const timer = setTimeout(async () => {
-      const now = changes.current;
-      try {
-        await cut(drawn);
-        if (old) return;
-        const n = ++revision.current;
-        const [image, other] = await Promise.all([
-          loadImage(pictureUrl(`compare/${off ? "without" : "with"}`, n), true),
-          off && colored ? loadImage(pictureUrl("compare/with", n)) : null,
-        ]);
-        if (old || line.current || now !== changes.current) return;
-        pictures.result.finish(image);
-        setTinted(other);
-        setFailed(false);
-        setMessage((m) => (m?.kind === "problem" ? null : m));
-        view.current?.redraw();
-      } catch (e) {
-        if (old || line.current || now !== changes.current) return;
-        // Such as no gold: the picture as it is
-        setFailed(true);
-        setTinted(null);
-        pictures.result.finish(pictures.picture);
-        view.current?.redraw();
-        fail(e);
-      }
-    }, PAUSE);
-    return () => {
-      old = true;
-      clearTimeout(timer);
-    };
+    if (chosen) void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pictures, chosen, drawn, versionOfChoice, busy, removable, colored, gold, test, ways]);
+  }, [pictures, drawn, removable, colored, gold, test, ways]);
+
+  const settled = JSON.stringify([name, on, drawn, removable, colored, gold, ways]);
+  /** Only for one that is painted again: there is something to save. */
+  const altered = saved !== null && pictures !== null && (repainted || settled !== saved);
+  useEffect(() => {
+    if (accessory) onChanged(altered);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [altered]);
 
   const save = () =>
     work(t("characters.saving"), async () => {
-      await cut(drawn!);
-      await backend.addAccessory(name.trim(), on);
+      await refresh();
+      await backend.addAccessory(name.trim(), on, accessory?.id ?? null);
       onChanged(false);
       onDone();
     });
@@ -259,12 +312,14 @@ export function AddAccessory(props: AddAccessoryProps) {
     ),
     bare: which !== "painting",
   }));
-  if (tinted && views.includes("result")) panes.push({ image: tinted, name: t("accessories.recolored"), bare: true });
+  if (off && colored && chosen && !failed && views.includes("result")) {
+    panes.push({ image: pictures!.recolored.canvas, name: t("accessories.recolored"), bare: true });
+  }
   /** The result follows the brush. */
   const paint = (points: Point[]) => {
-    const area = pictures!.choice.draw(points, lineRadius, tool === "erase", differing);
-    if (area) pictures!.result.update(area);
+    pictures!.choice.draw(points, lineRadius, tool === "erase", differing);
     view.current?.redraw();
+    void refresh();
   };
   const ready = chosen && drawn !== null && !failed;
   const arms = tool === "arm" && redrawn;
@@ -330,9 +385,7 @@ export function AddAccessory(props: AddAccessoryProps) {
                 {t("accessories.differing")}
               </label>
             )}
-            <Button variant="outline" size="sm" disabled={busy || !(arms && ways.length) && !pictures.choice.canUndo} onClick={undo}>
-              <Undo2 /> {t("tools.undo")}
-            </Button>
+            <UndoButton disabled={busy || !(arms && ways.length) && !pictures.choice.canUndo} onUndo={undo} />
             <ZoomTools view={view} hint={false} />
           </div>
         )}
@@ -351,8 +404,8 @@ export function AddAccessory(props: AddAccessoryProps) {
               overlay={(context, place) => {
                 const [x, y] = place([0, 0]);
                 const [right, bottom] = place([pictures.choice.width, pictures.choice.height]);
-                const { found, chosen: marked } = pictures.choice;
-                for (const [layer, strength] of [[found, 0.3], [marked, 0.6]] as const) {
+                const { found, chosen: marked, pointed } = pictures.choice;
+                for (const [layer, strength] of [[found, 0.3], [marked, 0.6], [pointed, tool === "pick" ? 0.4 : 0]] as const) {
                   context.globalAlpha = strength;
                   context.drawImage(layer, x, y, right - x, bottom - y);
                 }
@@ -381,11 +434,15 @@ export function AddAccessory(props: AddAccessoryProps) {
                   return;
                 }
                 if (tool === "pick") {
-                  const part = choice.partAt(point, 10 / now);
-                  if (!part) return;
+                  const other = base === "other";
+                  const thing = choice.thingAt(point, 10 / now, other);
+                  if (!thing) return;
                   choice.remember();
-                  choice.toggle(part);
-                  touched(true);
+                  const on = !choice.has(thing, other);
+                  choice.take(thing, other, on);
+                  choice.point(0, other);
+                  picking.current = { from: point, on, done: new Set([thing]) };
+                  touched();
                   return;
                 }
                 choice.remember();
@@ -397,6 +454,15 @@ export function AddAccessory(props: AddAccessoryProps) {
                   way.current = [way.current[0], point];
                   view.current?.redraw();
                 }
+                const picked = picking.current;
+                if (picked && Math.hypot(point[0] - picked.from[0], point[1] - picked.from[1]) * zoom > CLICK) {
+                  const other = base === "other";
+                  const thing = pictures.choice.thingAt(point, 0, other);
+                  if (!thing || picked.done.has(thing)) return;
+                  picked.done.add(thing);
+                  pictures.choice.take(thing, other, picked.on);
+                  touched();
+                }
                 if (!line.current) return;
                 line.current.push(point);
                 paint(line.current.slice(-2));
@@ -404,15 +470,23 @@ export function AddAccessory(props: AddAccessoryProps) {
               onRelease={() => {
                 const done = way.current;
                 way.current = null;
+                picking.current = null;
                 // A click is no direction
                 if (done && Math.hypot(done[1][0] - done[0][0], done[1][1] - done[0][1]) > 8) setWays([...ways, done]);
                 if (!line.current) return;
                 line.current = null;
-                touched(false);
+                touched();
+              }}
+              onHover={(point, now) => {
+                if (tool !== "pick") return;
+                const { choice } = pictures;
+                const other = base === "other";
+                const thing = point && !busy ? choice.thingAt(point, 10 / now, other) : 0;
+                if (choice.point(thing, other)) view.current?.redraw();
               }}
             />
           ) : (
-            <p className="absolute inset-x-8 top-1/3 text-center text-sm text-neutral-300">{t("accessories.start")}</p>
+            <p className="absolute inset-x-8 top-1/3 text-center text-sm text-neutral-300">{t(accessory ? "accessories.opening" : "accessories.start", { name: accessory?.name })}</p>
           )}
         </div>
       </section>
@@ -550,8 +624,8 @@ export function AddAccessory(props: AddAccessoryProps) {
                 <ColorField color={test} disabled={busy} onColor={setTest} />
               </section>
             )}
-            <Button size="lg" disabled={busy || !ready || !name.trim()} onClick={() => void save()}>
-              {t("accessories.save")}
+            <Button size="lg" disabled={busy || !ready || !name.trim() || (accessory !== undefined && !altered)} onClick={() => void save()}>
+              {t(accessory ? "characters.save" : "accessories.save")}
             </Button>
           </>
         )}

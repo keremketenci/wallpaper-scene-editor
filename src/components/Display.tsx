@@ -5,13 +5,15 @@ import { DisplayPreview, type Shown } from "@/components/DisplayPreview";
 import { GridSettings } from "@/components/PlaceButtons";
 import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
+import { UndoButton } from "@/components/UndoButton";
 import { VersionList } from "@/components/VersionList";
 import {
-  backend, loadImage, pictureUrl, problemText,
+  backend, loadImage, nextRevision, pictureUrl, problemText,
   type Color, type DisplayPlaces, type DisplaySetting, type DisplayValue, type Movable, type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
-import { arrangementOf, isMovable, PARTS, SIZES, type Part, type Song, type Values } from "@/lib/display";
+import { applies, arrangementOf, isMovable, PARTS, SIZES, type Part, type Song, type Values } from "@/lib/display";
+import { useHistory, useUndoKey } from "@/lib/history";
 import { useBusy, useProject } from "@/project/ProjectContext";
 import { Button } from "@/shadcn/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shadcn/ui/select";
@@ -47,6 +49,17 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
   const [places, setPlaces] = useState<DisplayPlaces>({});
   const [busy, setBusy] = useBusy("display");
   const [message, setMessage] = useState<MessageContent | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const history = useHistory({ values, places }, (old) => {
+    setValues(old.values);
+    setPlaces(old.places);
+  });
+  const undo = () => {
+    if (busy) return;
+    setMessage(null);
+    history.undo();
+  };
+  useUndoKey(page, undo);
 
   const versions = overview?.versions ?? [];
   const settings = overview?.display.settings ?? {};
@@ -66,13 +79,12 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
   const fail = useCallback((e: unknown) => setMessage({ kind: "problem", text: problemText(e, t) }), [t]);
 
   const wanted = useRef("");
-  const pictures = useRef(0);
   const show = async (item: Version) => {
     wanted.current = item.key;
     try {
       const [{ place, lit, items }, image] = await Promise.all([
         backend.versionDetails(item.key),
-        loadImage(pictureUrl(`worn/${item.key}`, ++pictures.current)),
+        loadImage(pictureUrl(`worn/${item.key}`, nextRevision())),
       ]);
       if (wanted.current === item.key) setCharacter({ key: item.key, image, place, items: lit ? items : [] });
     } catch (e) {
@@ -103,6 +115,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
     try {
       await backend.saveDisplay({ settings: newValues, places: newPlaces });
       await reload();
+      history.opened(false);
       setValues({});
       setPlaces({});
       setMessage({ kind: "done", text: t("display.saved") });
@@ -177,7 +190,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
   };
 
   return (
-    <div className="flex h-full">
+    <div ref={page} className="flex h-full">
       <VersionList
         label={t("tabs.display")}
         versions={versions}
@@ -229,7 +242,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
             </h2>
             {open !== "background" && row(PARTS[open][0])}
             {(open === "background" || shown.values[PARTS[open][0]] === true) &&
-              PARTS[open].slice(open === "background" ? 0 : 1).map(row)}
+              PARTS[open].slice(open === "background" ? 0 : 1).filter((name) => applies(name, shown.values)).map(row)}
             {isMovable(open) && !saved.places[open] && (
               <p className="text-xs text-muted-foreground">{t("display.fixed")}</p>
             )}
@@ -238,10 +251,11 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
             <GridSettings />
           </section>
         </div>
-        <div className="grid shrink-0 grid-cols-[1fr_auto] gap-2 border-t p-4">
-          <Button size="lg" disabled={busy || !changed} onClick={() => void save()}>
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t p-4">
+          <Button size="lg" className="col-span-2" disabled={busy || !changed} onClick={() => void save()}>
             {t("characters.save")}
           </Button>
+          <UndoButton size="lg" disabled={busy || !history.canUndo} onUndo={undo} />
           <Button
             size="lg"
             variant="outline"

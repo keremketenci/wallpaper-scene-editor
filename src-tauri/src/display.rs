@@ -11,18 +11,18 @@ use std::fs;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::choose::WHO;
+use crate::choose::{REMOVE, WHO};
 use crate::motion::make_room;
 use crate::problem::{At, Result};
 use crate::project::{Project, Wallpaper, order};
 
 /// All settings the page shows.
-const SETTINGS: [&str; 38] = [
+const SETTINGS: [&str; 40] = [
     "backgroundcolor",
     "datetime", "datetimestyle", "datetimelanguage", "datetimecolor", "datetimesize", "datetimeopacity", "datetime24h",
     "datetimeseconds", "datetimelayer", "lockdatetime",
     "mediadisplay", "mediadisplaystyle", "mediadisplaydirection", "mediadisplaysize", "mediadisplayopacity",
-    "mediadisplaylayer", "lockmediadisplay",
+    "mediadisplaycolormode", "mediadisplaycolor", "mediadisplaylayer", "lockmediadisplay",
     "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", "lockheart",
     "audiobars", "audiobarside", "audiobarlayer", "audiobarcolor", "audiobaropacity", "audiobarcount",
     "audiobarspacing",
@@ -42,6 +42,8 @@ const MOVABLE: [(&str, &str, &str); 3] = [
     ("media", "Media Display", "mediadisplayopacity"),
     ("heart", "Heart", "heartopacity"),
 ];
+const BACKGROUND: &str = "groupbackground";
+const MEDIA_COLOR_MODE: &str = "mediadisplaycolormode";
 /// Counts up when the program puts a part somewhere else. A script forgets where the part was dragged
 /// to if that was before.
 const PLACED: &str = "const PLACED = ";
@@ -99,6 +101,70 @@ const MEDIA: Edits = &[
          \tif (changed.hasOwnProperty('mediadisplayopacity')) strength = Number(changed.mediadisplayopacity);\n",
     ),
     ("card.opacity = opacity;", "card.opacity = opacity * strength;"),
+];
+/// Lets the user choose between the colors of the song and one that stays.
+const MEDIA_COLOR: Edits = &[
+    (
+        r#"let colors = { back: DARK, second: DARK }, now = { back: DARK, second: DARK };
+"#,
+        r#"let colors = { back: DARK, second: DARK }, now = { back: DARK, second: DARK, text: WHITE };
+// "Color mode" setting: the colors of the cover, or always the same one
+const FIXED = '2';
+let mode = '1', chosen = DARK;
+"#,
+    ),
+    (
+        r#"/** Where everything goes, measured from the middle of the card, with the cover on the right. */
+"#,
+        r#"/** The colors that are shown now. */
+function wanted() {
+	if (mode !== FIXED) return { back: colors.back, second: colors.second, text: WHITE };
+	// Without a card, the text gets the color
+	if (style === MINIMAL) return { back: DARK, second: DARK, text: chosen };
+	const light = chosen.x * 0.3 + chosen.y * 0.59 + chosen.z * 0.11;
+	return { back: chosen, second: chosen, text: light > 0.6 ? DARK : WHITE };
+}
+
+/** Where everything goes, measured from the middle of the card, with the cover on the right. */
+"#,
+    ),
+    (
+        r#"	if (changed.hasOwnProperty('mediadisplaydirection')) direction = Number(changed.mediadisplaydirection) || 0;
+"#,
+        r#"	if (changed.hasOwnProperty('mediadisplaydirection')) direction = Number(changed.mediadisplaydirection) || 0;
+	if (changed.hasOwnProperty('mediadisplaycolormode')) mode = String(changed.mediadisplaycolormode);
+	if (changed.hasOwnProperty('mediadisplaycolor')) chosen = new Vec3(changed.mediadisplaycolor);
+"#,
+    ),
+    (
+        r#"	for (const key in colors) now[key] = now[key].mix(colors[key], 1 - Math.exp(-5 * Math.min(dt, 0.1)));
+"#,
+        r#"	const next = wanted();
+	for (const key in now) now[key] = now[key].mix(next[key], 1 - Math.exp(-5 * Math.min(dt, 0.1)));
+"#,
+    ),
+    (
+        r#"opacity * textOpacity, WHITE);"#,
+        r#"opacity * textOpacity, now.text);"#,
+    ),
+    (
+        r#"opacity * textOpacity * 0.72, WHITE);"#,
+        r#"opacity * textOpacity * 0.72, now.text);"#,
+    ),
+    (
+        r#"	place(elapsed, -210, box.times || 0, 'left', times ? opacity * 0.6 : 0, WHITE);"#,
+        r#"	place(elapsed, -210, box.times || 0, 'left', times ? opacity * 0.6 : 0, now.text);"#,
+    ),
+    (
+        r#"	place(total, 210, box.times || 0, 'right', times ? opacity * 0.6 : 0, WHITE);"#,
+        r#"	place(total, 210, box.times || 0, 'right', times ? opacity * 0.6 : 0, now.text);"#,
+    ),
+    (
+        r#"	card.text = WHITE;
+"#,
+        r#"	card.text = now.text;
+"#,
+    ),
 ];
 const OPACITY_UNIFORM: &str =
     "uniform float u_opacity; // {\"material\":\"opacity\",\"label\":\"Opacity\",\"default\":1,\"range\":[0,1]}\n";
@@ -226,6 +292,9 @@ impl Wallpaper {
                     origin["value"] = FIRST_CORNER.into();
                 }
             }
+            if name == "media" && let Some(new) = origin["script"].as_str().and_then(|script| edited(script, MEDIA_COLOR)) {
+                origin["script"] = new.into();
+            }
             if name != "heart" {
                 opacities.push(opacity); // the shader of the heart does it
             }
@@ -248,6 +317,63 @@ impl Wallpaper {
         }
     }
 
+    /// How the media display gets its color, if its script knows about it.
+    fn media_color_settings(&mut self) {
+        let knows = |l: &mut Value| l["origin"]["script"].as_str().is_some_and(|s| s.contains(MEDIA_COLOR_MODE));
+        if !self.part("Media Display").is_some_and(knows) {
+            return;
+        }
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        if properties.contains_key(MEDIA_COLOR_MODE) {
+            return;
+        }
+        let Some(at) = properties.get("mediadisplayopacity").map(|p| order(p) + 1) else { return };
+        let all = [
+            (MEDIA_COLOR_MODE, json!({
+                "condition": "mediadisplay.value", "index": 0,
+                "options": [{ "label": "From the song", "value": "1" }, { "label": "Fixed color", "value": "2" }],
+                "text": "Color mode", "type": "combo", "value": "1",
+            })),
+            ("mediadisplaycolor", json!({
+                "condition": format!("mediadisplay.value && {MEDIA_COLOR_MODE}.value == '2'"), "index": 0,
+                "text": "Color", "type": "color", "value": "0.42745 0 0.27059",
+            })),
+        ];
+        for (order, (name, mut setting)) in (at..).zip(all) {
+            make_room(properties, order);
+            setting["order"] = order.into();
+            properties.insert(name.to_owned(), setting);
+        }
+    }
+
+    /// The category "Background" above the one of the characters, only once: what was moved in the editor
+    /// afterwards stays there. A category reaches to the next one, so the characters need one too.
+    pub(crate) fn background_category(&mut self) {
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        let Some(characters) = properties.get(REMOVE).map(order) else { return };
+        if properties.contains_key(BACKGROUND) || !properties.contains_key("backgroundcolor") {
+            return;
+        }
+        let group = |text: &str, order: i64| json!({
+            "index": 0, "open": true, "order": order, "text": text, "type": "group", "value": "",
+        });
+        if !properties.values().any(|p| p["type"] == "group" && order(p) <= characters) {
+            make_room(properties, characters);
+            properties.insert("groupcharacter".into(), group("Character", characters));
+        }
+        let moved: Vec<_> =
+            ["backgroundcolor", "schemecolor"].into_iter().filter_map(|name| Some((name, properties.shift_remove(name)?))).collect();
+        let at = properties.values().filter(|p| p["type"] == "group").map(order).min().unwrap_or(characters);
+        for _ in 0..=moved.len() {
+            make_room(properties, at);
+        }
+        properties.insert(BACKGROUND.into(), group("Background", at));
+        for (order, (name, mut setting)) in (at + 1..).zip(moved) {
+            setting["order"] = order.into();
+            properties.insert(name.into(), setting);
+        }
+    }
+
     /// The category "Mouse Reaction", off at first. It comes after everything that belongs to the characters.
     fn reaction_settings(&mut self) {
         if self.group_mut().is_none() {
@@ -257,7 +383,7 @@ impl Wallpaper {
         if properties.contains_key("mousereaction") {
             return;
         }
-        let categories = ["groupcharacterchange", "groupcharactermotion", "groupcigarette", WHO];
+        let categories = ["groupcharactermotion", WHO];
         let Some(before) = categories.iter().find_map(|name| properties.get(*name)).map(order) else { return };
         let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > before).min();
         let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(before) + 1);
@@ -352,6 +478,7 @@ impl Project {
             opacities.push(opacity);
         }
         w.opacity_settings(&opacities);
+        w.media_color_settings();
         w.reaction_settings();
         Ok((w, files))
     }
@@ -374,7 +501,11 @@ mod tests {
         let mut w = p.load().unwrap();
         for ((_, layer, _), edits) in MOVABLE.into_iter().zip([CLOCK, MEDIA, HEART]) {
             let origin = &mut w.part(layer).unwrap()["origin"];
-            let old = edited(origin["script"].as_str().unwrap(), &swapped(edits)).unwrap();
+            let mut old = origin["script"].as_str().unwrap().to_owned();
+            if layer == "Media Display" {
+                old = edited(&old, &swapped(MEDIA_COLOR)).unwrap();
+            }
+            let old = edited(&old, &swapped(edits)).unwrap();
             origin["script"] = old.into();
             if layer == "Media Display" {
                 origin["value"] = "326 120 0".into();
@@ -387,7 +518,7 @@ mod tests {
             let values = &mut w.part(layer).unwrap()["effects"][0]["passes"][0]["constantshadervalues"];
             values.as_object_mut().unwrap().shift_remove("opacity");
         }
-        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.ends_with("opacity") && !name.contains("mousereaction"));
+        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.ends_with("opacity") && !name.contains("mousereaction") && !name.starts_with("mediadisplaycolor"));
         p.save(&mut w).unwrap();
         p
     }
@@ -428,6 +559,73 @@ mod tests {
             old[name]["order"] = new[name]["order"].clone();
             assert_eq!(old[name], new[name]);
         }
+        for name in [MEDIA_COLOR_MODE, "mediadisplaycolor"] {
+            let [mut old, new] = both.each_ref().map(|w| w.project["general"]["properties"].clone());
+            assert_eq!(order(&old["mediadisplaycolor"]), order(&old["mediadisplayopacity"]) + 2);
+            old[name]["order"] = new[name]["order"].clone();
+            assert_eq!(old[name], new[name]);
+        }
+    }
+
+    #[test]
+    fn the_background_comes_first_and_only_once() {
+        let arrange = |settings: Value| {
+            let mut w = Wallpaper { scene: json!({}), project: json!({ "general": { "properties": settings } }) };
+            w.background_category();
+            let all = w.project["general"]["properties"].as_object().unwrap().clone();
+            let mut names: Vec<_> = all.iter().map(|(name, p)| (order(p), name.clone())).collect();
+            names.sort();
+            (names.into_iter().map(|(_, name)| name).collect::<Vec<_>>().join(" "), Value::from(all))
+        };
+        let group = |order: i64| json!({ "order": order, "type": "group" });
+        let old = json!({
+            "own": { "order": 1 }, "groupcharacter": group(2), REMOVE: { "order": 3 }, WHO: { "order": 4 },
+            "backgroundcolor": { "order": 5, "value": "1 0 0" }, "schemecolor": { "order": 6 }, "groupdatetime": group(7),
+        });
+        let (names, new) = arrange(old);
+        assert_eq!(names, format!("own {BACKGROUND} backgroundcolor schemecolor groupcharacter {REMOVE} {WHO} groupdatetime"));
+        assert_eq!(new["backgroundcolor"]["value"], "1 0 0");
+        // Moved in the editor
+        let mut moved = new.clone();
+        moved["backgroundcolor"]["order"] = 99.into();
+        assert_eq!(arrange(moved.clone()).1, moved);
+        // Without any character there is nothing to arrange
+        let alone = json!({ "backgroundcolor": { "order": 5 } });
+        assert_eq!(arrange(alone.clone()).1, alone);
+    }
+
+    #[test]
+    fn a_wallpaper_from_before_there_was_a_color_mode_gets_it_once() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        let new = p.load().unwrap();
+        let mut w = p.load().unwrap();
+        let origin = &mut w.part("Media Display").unwrap()["origin"];
+        let old = edited(origin["script"].as_str().unwrap(), &swapped(MEDIA_COLOR)).unwrap();
+        assert!(old.contains(PLACED) && !old.contains("mediadisplaycolor"));
+        origin["script"] = old.into();
+        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.starts_with("mediadisplaycolor"));
+        p.save(&mut w).unwrap();
+        for _ in 0..2 {
+            p.save_display(&Changes::default()).unwrap();
+            let now = p.load().unwrap();
+            assert_eq!(now.scene, new.scene);
+            let sorted = |w: &Wallpaper| {
+                let all = w.project["general"]["properties"].as_object().unwrap();
+                let mut all: Vec<_> = all.iter().map(|(name, p)| (order(p), name.clone(), p["value"].clone())).collect();
+                all.sort_by_key(|(n, name, _)| (*n, name.clone()));
+                all.into_iter().map(|(_, name, value)| (name, value)).collect::<Vec<_>>()
+            };
+            assert_eq!(sorted(&now), sorted(&new));
+        }
+        // Changed by hand: it stays, and gets no settings that do nothing
+        let mut w = p.load().unwrap();
+        w.part("Media Display").unwrap()["origin"]["script"] = "const PLACED = 0;".into();
+        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.starts_with("mediadisplaycolor"));
+        p.save(&mut w).unwrap();
+        assert!(!p.display().unwrap().settings.contains_key(MEDIA_COLOR_MODE));
     }
 
     #[test]

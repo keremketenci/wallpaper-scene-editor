@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Move, Plus, Trash2 } from "lucide-react";
+import { Move, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ColorField } from "@/components/ColorField";
 import { Info } from "@/components/Info";
@@ -18,11 +18,13 @@ interface AccessoryListProps {
   disabled: boolean;
   onChange: (accessories: Accessory[]) => void;
   onMove: (id: number | null) => void;
+  /** To change what belongs to it. */
+  onPaint: (id: number) => void;
   onAdd: () => void;
 }
 
 /** What a version wears: whether at first, its name, its color, and where it is. */
-export function AccessoryList({ accessories, moving, disabled, onChange, onMove, onAdd }: AccessoryListProps) {
+export function AccessoryList({ accessories, moving, disabled, onChange, onMove, onPaint, onAdd }: AccessoryListProps) {
   const { t } = useTranslation();
   /** The one whose color is shown. */
   const [coloring, setColoring] = useState<number | null>(null);
@@ -66,18 +68,6 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
                 onClick={() => setColoring(coloring === a.id ? null : a.id)}
               />
             )}
-            {!a.fixed && (
-              <Button
-                variant={moving === a.id ? "default" : "ghost"}
-                size="icon-sm"
-                title={t("accessories.move")}
-                aria-pressed={moving === a.id}
-                disabled={disabled}
-                onClick={() => onMove(moving === a.id ? null : a.id)}
-              >
-                <Move />
-              </Button>
-            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -90,6 +80,30 @@ export function AccessoryList({ accessories, moving, disabled, onChange, onMove,
             >
               <Trash2 />
             </Button>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              title={t("accessories.repaintHint")}
+              disabled={disabled}
+              onClick={() => onPaint(a.id)}
+            >
+              <Paintbrush /> {t("accessories.repaint")}
+            </Button>
+            {!a.fixed && (
+              <Button
+                variant={moving === a.id ? "default" : "outline"}
+                size="sm"
+                className="flex-1"
+                aria-pressed={moving === a.id}
+                disabled={disabled}
+                onClick={() => onMove(moving === a.id ? null : a.id)}
+              >
+                <Move /> {t("accessories.move")}
+              </Button>
+            )}
           </div>
           {a.paint && coloring === a.id && (
             <div className="space-y-2 px-1">

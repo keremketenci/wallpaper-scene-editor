@@ -57,7 +57,23 @@ export interface Accessory {
   fixed?: boolean;
   /** Set if it can have another color: the one it was drawn in, and the one it has at first. */
   paint?: { own: Color; color: Color };
+  /** How it was cut out. Only the backend reads it. */
+  made?: unknown;
 }
+
+/** An accessory that is painted again. */
+export interface Reopened {
+  width: number;
+  height: number;
+  how: How;
+  /** The second picture is not known anymore and has to be chosen again. */
+  missing: boolean;
+  /** There was no second picture. */
+  alone: boolean;
+}
+
+/** Left, top, width and height. */
+export type Area = [number, number, number, number];
 
 /** What to do with what was chosen on a picture, see `How` in accessories.rs. */
 export interface How {
@@ -259,6 +275,17 @@ export interface DownloadInfo {
   size: number;
 }
 
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * The backend answers calls at the same time, and has only one comparison. One after the other, closing the one
+ * before cannot close the one that was opened after it.
+ */
+function inOrder<T>(call: () => Promise<T>): Promise<T> {
+  const answer = last.then(call);
+  last = answer.catch(() => {});
+  return answer;
+}
+
 export const backend = {
   enlargerInfo: () => invoke<DownloadInfo>("enlarger_info"),
   installEnlarger: (onProgress: (part: number) => void) =>
@@ -292,14 +319,18 @@ export const backend = {
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
     invoke<void>("save_edit", { key, strokes, tip, items }),
-  /** The results are the pictures `compare/picture`, `compare/other` and `compare/parts`. */
+  /** The results are the pictures `compare/picture` and `compare/other`, with `compare/things` and `compare/other-things`. */
   comparePictures: (key: string, second: Second) =>
-    invoke<{ width: number; height: number; sharp: boolean }>("compare_pictures", { key, second }),
-  /** `chosen` is a PNG, white where it is. See `compare/with`, in this color if it can have one, and `compare/without`. */
-  tryAccessory: (chosen: number[], how: How, color: Color) => invoke<void>("try_accessory", { chosen, how, color }),
+    inOrder(() => invoke<{ width: number; height: number; sharp: boolean }>("compare_pictures", { key, second })),
+  /** `chosen` has a byte for every pixel of the area, 255 where it is. Returns four numbers and raw pixels, see commands.rs. */
+  tryAccessory: (chosen: Uint8Array, area: Area, how: How, color: Color) =>
+    invoke<ArrayBuffer>("try_accessory", chosen, { headers: { chosen: JSON.stringify({ area, how, color }) } }),
   /** Adds what was tried last. */
-  addAccessory: (name: string, on: boolean) => invoke<void>("add_accessory", { name, on }),
-  closeComparison: () => invoke<void>("close_comparison"),
+  /** What was painted is the picture `painted-before` then; the rest is like after `comparePictures`. */
+  reopenAccessory: (key: string, id: number) => inOrder(() => invoke<Reopened>("reopen_accessory", { key, id })),
+  /** `id`: it takes the place of this one. */
+  addAccessory: (name: string, on: boolean, id: number | null) => invoke<void>("add_accessory", { name, on, id }),
+  closeComparison: () => inOrder(() => invoke<void>("close_comparison")),
   /** All of a version; those that are missing are taken out. */
   saveAccessories: (key: string, accessories: Accessory[]) => invoke<void>("save_accessories", { key, accessories }),
   /** null if it was never set up. */
@@ -336,12 +367,20 @@ export const backend = {
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
  * worn/<key> (with what it wears at first), bare/<key> (without all of that), free/<key> (worn, but nothing hides
- * the eyes), accessory/<id>/<key>, painted/<id>/<key> (where its color can change), compare/<picture, other, parts, with or without>,
+ * the eyes), accessory/<id>/<key>, painted/<id>/<key> (where its color can change), compare/<picture, other, things or
+ * other-things> (the number of the thing on every pixel, in red and green),
  * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>, font/<file>.
  */
 export function pictureUrl(path: string, revision?: number): string {
   return convertFileSrc("", "pictures") + path + (revision === undefined ? "" : `?${revision}`);
 }
+
+let revisions = 0;
+/**
+ * A new number for the address of a picture that may have changed. The browser remembers the ones it has
+ * seen, so no two parts of the program may count on their own.
+ */
+export const nextRevision = () => ++revisions;
 
 /** `pixels`: they will be read, not only shown. */
 export async function loadImage(url: string, pixels = false): Promise<HTMLImageElement> {

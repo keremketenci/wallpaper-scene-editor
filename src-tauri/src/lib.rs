@@ -83,6 +83,7 @@ pub fn run() {
             commands::compare_pictures,
             commands::try_accessory,
             commands::add_accessory,
+            commands::reopen_accessory,
             commands::save_accessories,
             commands::close_comparison,
             commands::save_display,

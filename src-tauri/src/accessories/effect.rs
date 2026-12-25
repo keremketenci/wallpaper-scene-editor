@@ -3,17 +3,21 @@
 use std::fs;
 
 use image::DynamicImage;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use super::{Accessory, Compared, Cut, Paint};
+use super::{Accessory, Cut, Paint, Painted};
 use crate::motion::{VERTEX, make_room, put_effect_files};
-use crate::choose::{WHO, when};
+use crate::choose::when;
 use crate::problem::{At, Problem, Result};
 use crate::project::{Project, Version, Wallpaper, order};
 
 pub(crate) const EFFECT: &str = "effects/accessory/effect.json";
 const FRAGMENT: &str = include_str!("accessory.frag");
-const GROUP: &str = "groupaccessories";
+/// A line of text above all of them, the cigarette included, in the category "Character". Wallpaper Engine
+/// has no categories inside of others.
+pub(crate) const HEADING: &str = "headingaccessories";
+/// The categories of older versions of this program.
+const OLD_GROUPS: [&str; 2] = ["groupaccessories", "groupcigarette"];
 /// Its picture, followed by its number.
 const ASSET: &str = "_accessory-";
 const COLOR: &str = "color";
@@ -43,6 +47,42 @@ fn asset(v: &Version, id: u32) -> String {
     format!("{}{ASSET}{id}", v.asset())
 }
 
+/// Puts the accessories and the cigarette below the settings of the character. Only once: what was moved in the
+/// editor afterwards stays there.
+fn gather(properties: &mut Map<String, Value>) {
+    let of_cigarette = |name: &str| name.starts_with("cigarette");
+    let ours = |name: &str| is_setting(name) || of_cigarette(name);
+    let old = OLD_GROUPS.iter().filter(|group| properties.shift_remove(**group).is_some()).count() > 0;
+    if !properties.keys().any(|name| ours(name)) {
+        properties.shift_remove(HEADING);
+        return;
+    }
+    if properties.contains_key(HEADING) && !old {
+        return;
+    }
+    properties.shift_remove(HEADING);
+    // The same place for the settings of different characters stays the same one
+    let place = |name: &str, p: &Value| (of_cigarette(name), order(p));
+    let mut places: Vec<_> = properties.iter().filter(|(name, _)| ours(name)).map(|(name, p)| place(name, p)).collect();
+    places.sort_unstable();
+    places.dedup();
+    let at = Wallpaper::after_character(properties);
+    // The others only move as far as they have to
+    let next = properties.iter().filter(|(name, p)| !ours(name) && order(p) >= at).map(|(_, p)| order(p)).min();
+    let room = next.map_or(0, |next| (at + 1 + places.len() as i64 - next).max(0));
+    for (name, p) in properties.iter_mut() {
+        if ours(name) {
+            let n = places.iter().position(|other| *other == place(name, p)).unwrap_or(0) as i64;
+            p["order"] = (at + 1 + n).into();
+        } else if order(p) >= at {
+            p["order"] = (order(p) + room).into();
+        }
+    }
+    properties.insert(HEADING.into(), json!({
+        "index": 0, "order": at, "text": "<hr><b>Accessories</b>", "type": "text", "value": "",
+    }));
+}
+
 impl Project {
     /// The pictures of what a version wears. Those of others that it does not have anymore go.
     pub(crate) fn put_accessories(&self, v: &Version) -> Result<()> {
@@ -70,6 +110,13 @@ impl Project {
 
     /// Adds what was cut out to a version. Returns its number.
     pub fn add_accessory(&self, key: &str, name: &str, on: bool, cut: &Cut) -> Result<u32> {
+        self.put_new(key, name, on, cut, None)
+    }
+    /// The same in a way that it can be painted again.
+    pub fn add_painted(&self, key: &str, name: &str, on: bool, painted: &Painted) -> Result<u32> {
+        self.put_new(key, name, on, painted.cut, Some(painted))
+    }
+    fn put_new(&self, key: &str, name: &str, on: bool, cut: &Cut, painted: Option<&Painted>) -> Result<u32> {
         let v = self.version(key)?;
         let folder = v.folder.join("accessories");
         fs::create_dir_all(&folder).at(&folder)?;
@@ -84,16 +131,19 @@ impl Project {
             if let Some(without) = &cut.without {
                 without.0.save(&files[1]).at(&files[1])?;
             }
+            if let Some(painted) = painted {
+                self.keep(&v, id, painted)?;
+            }
             let mut all = v.info.accessories.clone();
             all.push(Accessory {
                 id, name: name.to_owned(), on, area: cut.area, moved: [0.0; 2], scale: 1.0, drawn: cut.without.is_some(),
-                fixed: cut.fixed, paint: cut.own.map(Paint::plain),
+                fixed: cut.fixed, paint: cut.own.map(Paint::plain), made: painted.map(|p| p.made.clone()),
             });
             self.set_accessories(key, all)
         };
         let done = store();
         if done.is_err() {
-            files.iter().for_each(|f| drop(fs::remove_file(f)));
+            files.iter().chain(&v.redo_files(id)).for_each(|f| drop(fs::remove_file(f)));
         }
         done.map(|()| id)
     }
@@ -141,13 +191,6 @@ impl Project {
     }
 }
 
-impl Compared {
-    /// A picture of the chosen part has to be as large as the first picture.
-    pub fn fits(&self, chosen: &image::GrayImage) -> bool {
-        chosen.dimensions() == self.picture.dimensions()
-    }
-}
-
 impl Wallpaper {
     /// Gives every version the effects for what it wears, and shows the settings of the chosen one.
     pub(crate) fn accessories(&mut self, versions: &[Version]) -> Result<()> {
@@ -175,21 +218,8 @@ impl Wallpaper {
         }
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return Ok(()) };
         properties.retain(|name, _| !is_setting(name) || settings.iter().any(|(own, _)| own == name));
-        if settings.is_empty() {
-            properties.shift_remove(GROUP);
-            return Ok(());
-        }
-        if !properties.contains_key(GROUP) {
-            // Before the next category after the one with the characters and the cigarette
-            let start = properties.get("groupcigarette").or(properties.get(WHO)).map_or(0, order);
-            let next = properties.values().filter(|p| p["type"] == "group").map(order).filter(|n| *n > start).min();
-            let at = next.unwrap_or_else(|| properties.values().map(order).max().unwrap_or(start) + 1);
-            make_room(properties, at);
-            properties.insert(GROUP.into(), json!({
-                "index": 0, "open": false, "order": at, "text": "Accessories", "type": "group", "value": "",
-            }));
-        }
-        let mut before = order(&properties[GROUP]);
+        // New ones follow the ones before them
+        let mut before = properties.get(HEADING).map_or_else(|| Self::after_character(properties) - 1, order);
         for (name, mut setting) in settings {
             if let Some(old) = properties.get_mut(&name) {
                 // Its value stays as it was set
@@ -203,6 +233,7 @@ impl Wallpaper {
                 properties.insert(name, setting);
             }
         }
+        gather(properties);
         Ok(())
     }
 

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { Maximize, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { useRef, useState, type RefObject } from "react";
+import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Before, PictureViewHandle } from "@/components/PictureView";
 import type { Background, Cut, Point, Stroke } from "@/lib/backend";
-import { isTyping, resized, RESTORES, usable, useBrushKeys } from "@/lib/brush";
+import { resized, RESTORES, usable, useBrushKeys } from "@/lib/brush";
 import type { Retouched } from "@/lib/retouch";
 import { ORIGINALS, type Original } from "@/lib/settings";
 import { useSettings } from "@/settings/SettingsContext";
@@ -17,6 +17,9 @@ type View = RefObject<PictureViewHandle | null>;
 
 const single = (v: number | readonly number[]) => (typeof v === "number" ? v : v[0]);
 
+/** Always the same one, so the history sees that nothing changed. */
+export const NO_STROKES: Stroke[] = [];
+
 /** Cleaning a cutout by hand: the lines drawn so far and what a PictureView needs to draw more. */
 export function useBrush(
   result: { cut: Cut; retouched: Retouched } | null,
@@ -27,34 +30,13 @@ export function useBrush(
   /** The page; keys only count while it is on the screen. */
   page: RefObject<HTMLElement | null>,
 ) {
-  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [strokes, setStrokes] = useState(NO_STROKES);
   const [erase, setErase] = useState(true);
   const [radius, setRadius] = useState(14);
   const [zoom, setZoom] = useState(1);
   const line = useRef<Stroke | null>(null);
   const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger, zoom));
   useBrushKeys(page, active ? { onSize: onBrushSize, onErase: setErase } : null);
-
-  const undo = useCallback(() => {
-    if (line.current) return;
-    setStrokes((old) => {
-      const next = old.slice(0, -1);
-      result?.retouched.redraw(next);
-      return next;
-    });
-  }, [result]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key.toLowerCase() !== "z" || isTyping(e)) return;
-      if (!page.current?.getClientRects().length) return;
-      // The browser would take back the last typed name, even outside of its field
-      e.preventDefault();
-      if (result && !locked) undo();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo, result, locked, page]);
 
   const toSource = ([x, y]: Point): Point => {
     const { crop, factor } = result!.cut;
@@ -63,14 +45,18 @@ export function useBrush(
 
   return {
     strokes,
-    clear: () => setStrokes([]),
-    undo,
+    clear: () => setStrokes(NO_STROKES),
+    /** Goes back to lines from before. */
+    restore: (old: Stroke[]) => {
+      if (old === strokes) return;
+      setStrokes(old);
+      result?.retouched.redraw(old);
+    },
     erase,
     setErase,
     radius,
     setRadius,
     zoom,
-    locked,
     /** For the PictureView. */
     drawing: {
       brush: { radius: usable(radius, zoom), erase, color: RESTORES },
@@ -121,14 +107,6 @@ export function BrushTools({ brush }: { brush: ReturnType<typeof useBrush> }) {
         <ToggleGroupItem value="restore">{t("tools.restore")}</ToggleGroupItem>
       </ToggleGroup>
       <BrushSize radius={brush.radius} onRadius={brush.setRadius} zoom={brush.zoom} hint={t("tools.brushHint")} />
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={brush.locked || !brush.strokes.length}
-        onClick={brush.undo}
-      >
-        <Undo2 /> {t("tools.undo")}
-      </Button>
       <div className="flex items-center gap-2">
         {t("tools.original")}
         <ToggleGroup

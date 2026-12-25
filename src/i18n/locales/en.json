@@ -184,8 +184,8 @@
   "characters": {
     "version": "Name of the version",
     "versionHint": "The name in the list on the left. Give this one another name, for example \"White bikini\", and \"Original\" is free for a new picture of the same pose. The settings in Wallpaper Engine stay.",
-    "name": "Name in \"Change Automatically\"",
-    "nameHint": "The lists in Wallpaper Engine show the character, the pose and the version. This longer name is in the category \"Change Automatically\", where every picture can be left out.",
+    "name": "Name in \"Change automatically\"",
+    "nameHint": "The lists in Wallpaper Engine show the character, the pose and the version. This longer name is below \"Change automatically\", where every picture can be left out.",
     "position": "Position and size",
     "cigarette": "Cigarette setting",
     "switchable": "Hides the cigarette and the smoke.",
@@ -357,6 +357,7 @@
       "datetimelanguage": "Language",
       "datetime24h": "24-hour clock",
       "datetimeseconds": "Seconds",
+      "mediadisplaycolormode": "Color mode",
       "mediadisplaydirection": "Direction",
       "audiobarside": "Side of the screen",
       "audiobarcount": "Number of bars",
@@ -380,6 +381,10 @@
         "1": "Card",
         "2": "Minimal",
         "3": "Large cover"
+      },
+      "mediadisplaycolormode": {
+        "1": "From the song",
+        "2": "Fixed color"
       },
       "mediadisplaydirection": {
         "0": "Automatic",
@@ -500,7 +505,7 @@
   },
   "accessories": {
     "title": "Accessories",
-    "hint": "Things that can be taken off, such as a blindfold, a headband or a mole, and things that can get another color, such as glasses. The switch sets whether it is worn at first, the round button its color at first. In Wallpaper Engine each one has its own settings in the category \"Accessories\", shown for this character only.",
+    "hint": "Things that can be taken off, such as a blindfold, a headband or a mole, and things that can get another color, such as glasses. The switch sets whether it is worn at first, the round button its color at first. In Wallpaper Engine each one has its own settings under \"Accessories\" in the category \"Character\", shown for this character only.",
     "add": "Add an accessory",
     "added": "Added. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
     "wear": "Wear \"{{name}}\"",
@@ -519,7 +524,7 @@
     "copied": "Copied. Give it to the AI together with this character's picture and replace \"blindfold\" with what you want gone.",
     "prompt": "Edit this exact image. Remove only the blindfold and draw what would be visible there. Do not change anything else: same face, same hair strands, same pose, same colors, same line art, same framing, same image size and the same plain background.",
     "comparing": "Comparing the two pictures. This can take a minute if the second one is small…",
-    "pickIt": "What differs is yellow. Click what belongs to the accessory, it becomes green. If something else is attached to it, paint over the accessory with the brush instead.",
+    "pickIt": "What differs is yellow. Click what belongs to the accessory, it becomes green. If it consists of several parts, such as a string and a pendant, click each one or drag over them. The brush adds or removes the rest.",
     "paintIt": "Paint over what should be switchable.",
     "nothingDiffers": "The program did not find any difference. Paint over the accessory by hand.",
     "thisPicture": "This picture",
@@ -527,7 +532,7 @@
     "with": "Result: with it",
     "without": "Result: without it",
     "pick": "Pick parts",
-    "pickHint": "Click a yellow part to take it, click it again to leave it out.",
+    "pickHint": "Click a yellow part to take it, click it again to leave it out. Hold the button and drag to take several.",
     "differing": "Only what differs",
     "differingHint": "On: paint roughly, only what is not the same on both pictures is taken. Off: exactly what you paint.",
     "which": "Which one shows it?",
@@ -557,6 +562,12 @@
     "goldHint": "On: paint roughly, only what is of gold gets the color. Off: exactly what you paint gets it, also things that are not of gold.",
     "removable": "come off",
     "test": "Color to try",
-    "testHint": "Only to look at the result here. It is saved in its own color. You can choose the color it has at first in the list afterwards."
+    "testHint": "Only to look at the result here. It is saved in its own color. You can choose the color it has at first in the list afterwards.",
+    "changed": "Changed. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
+    "repaint": "Edit area",
+    "repaintHint": "Paint more or less of the picture: what belongs to this accessory.",
+    "opening": "\"{{name}}\" is opened here.",
+    "again": "What belongs to it is green. Paint to add more, erase to take something away. The result is shown right away. Its place, its size and its settings in Wallpaper Engine stay.",
+    "missing": "This was added by an older version of the program, and the second picture is not among the versions of this pose. Choose it again on the right. What you painted is still there."
   }
 }
