@@ -1,6 +1,6 @@
 [package]
 name = "wallpaper-scene-editor"
-version = "1.16.0"
+version = "1.17.0"
 description = "Edits Scene wallpapers of Wallpaper Engine"
 authors = ["Kerem Ketenci"]
 license = "MIT"
