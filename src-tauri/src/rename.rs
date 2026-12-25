@@ -3,9 +3,8 @@
 
 use std::fs;
 
-use crate::motion::MASKS;
 use crate::problem::{At, Problem, Result};
-use crate::project::{Project, Version, Wallpaper, slug, write};
+use crate::project::{Project, Wallpaper, slug, write};
 
 impl Wallpaper {
     /// The layer shows the same picture under its new name. A name given in the editor stays.
@@ -86,12 +85,6 @@ impl Project {
             self.rename_photos(&old.key, &v.key);
         }
         Ok(v.key)
-    }
-
-    fn remove_assets(&self, v: &Version) {
-        for part in ["", "_cigarette"].into_iter().chain(MASKS) {
-            let _ = self.remove_asset(&(v.asset() + part));
-        }
     }
 }
 

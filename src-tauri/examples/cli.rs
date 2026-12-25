@@ -8,6 +8,10 @@
 //!                                                      where its cigarette is, in pixels of its picture
 //! cargo run --example cli -- motion <key> <motion.json> <hair.png>
 //!                                                      how it moves, see motion.rs
+//! cargo run --example cli -- compare <key> <key or picture> <folder>
+//!                                                      what only one of two pictures has, see accessories.rs
+//! cargo run --example cli -- accessory <key> <key or picture> <name> <parts> <own|other> <on|off>
+//!                                                      makes parts that "compare" found switchable
 //! cargo run --example cli -- find <folder>             where all characters would move, see find.rs
 //! cargo run --example cli -- closed <folder>           the faces with closed eyes for these, see lids.rs
 //! cargo run --example cli -- find-all                  makes all characters move that were never set up
@@ -108,6 +112,56 @@ fn main() -> Any<()> {
             let item = Item { kind, x: n[0], y: n[1], length: n[2], angle: n[3], thickness: 1.0 };
             p.edit(key, None, p.version(key)?.info.tip, vec![item], None)?;
             println!("placed the cigarette of {key}");
+        }
+        // Compares a version with a picture and writes what differs, without changing the wallpaper
+        ["compare", key, second, folder] => {
+            let compared = if p.version(second).is_ok() {
+                p.compare_versions(key, second)?
+            } else {
+                p.compare_file(key, Path::new(second))?.0
+            };
+            fs::create_dir_all(folder)?;
+            compared.other.save(Path::new(folder).join("other.png"))?;
+            compared.parts.save(Path::new(folder).join("parts.png"))?;
+            let part = |n: u8| image::GrayImage::from_fn(compared.parts.width(), compared.parts.height(), |x, y| {
+                image::Luma([if compared.parts.get_pixel(x, y).0[0] == n { 255 } else { 0 }])
+            });
+            for n in 1..=250 {
+                let (mut size, mut sum) = (0, [0, 0]);
+                for (x, y, v) in part(n).enumerate_pixels() {
+                    if v.0[0] > 0 {
+                        size += 1;
+                        sum = [sum[0] + u64::from(x), sum[1] + u64::from(y)];
+                    }
+                }
+                if size > 0 {
+                    println!("{n}: {size} pixels around {:?}", sum.map(|s| s / size));
+                }
+            }
+        }
+        // Adds what "compare" found: the numbers of its parts, "own" if the version itself was drawn with it
+        ["worn", key, file] => p.version(key)?.worn()?.save(file)?,
+        ["bare", key, file] => p.version(key)?.uncovered()?.save(file)?,
+        ["accessory", key, second, name, parts, drawn, on] => {
+            let compared = if p.version(second).is_ok() {
+                p.compare_versions(key, second)?
+            } else {
+                p.compare_file(key, Path::new(second))?.0
+            };
+            // "2,4", or "1:370:118:570:305" for what is between these points
+            let parts: Vec<Vec<u32>> =
+                parts.split(',').map(|p| p.split(':').filter_map(|n| n.parse().ok()).collect()).collect();
+            let chosen = image::GrayImage::from_fn(compared.parts.width(), compared.parts.height(), |x, y| {
+                let n = u32::from(compared.parts.get_pixel(x, y).0[0]);
+                let inside = |p: &Vec<u32>| match p[..] {
+                    [part, left, top, right, bottom] => n == part && (left..right).contains(&x) && (top..bottom).contains(&y),
+                    [part] => n == part,
+                    _ => false,
+                };
+                image::Luma([if parts.iter().any(inside) { 255 } else { 0 }])
+            });
+            let cut = compared.cut(&chosen, *drawn == "own").ok_or("nothing chosen")?;
+            println!("{name} is number {}", p.add_accessory(key, name, *on == "on", &cut)?);
         }
         ["motion", key, motion, hair] => {
             let motion = Motion::from_file(serde_json::from_str(&fs::read_to_string(motion)?)?)?;

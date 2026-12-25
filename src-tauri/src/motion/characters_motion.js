@@ -16,7 +16,7 @@ export function init() {
 }
 export function update(value) {
 	const settings = engine.userProperties;
-	const { speeds = {}, mouth, steady } = CHARACTERS[shared.character || settings.character] || {};
+	const { speeds = {}, mouth, steady, covered = [] } = CHARACTERS[shared.character || settings.character] || {};
 	const on = settings.charactermotion !== false;
 	const setting = (name) => { const n = Number(settings['motion' + name]); return n > 0 ? n : 1; };
 	const part = (name) => ({
@@ -31,12 +31,14 @@ export function update(value) {
 		blink: Object.assign(part('blink'), { pause: setting('blinkpause') * (speeds.pause || 1) }),
 		steady: settings.motionrhythm === 'steady' || (settings.motionrhythm !== 'random' && !!steady),
 	});
+	// Behind a blindfold nobody sees it, and the lids would be drawn over it
+	const hidden = covered.some((name) => settings[name] !== false);
 	for (const { layer, material } of characters) {
 		if (!layer.visible) continue;
 		material.body = new Vec4(...now.body);
 		material.step = new Vec2(...now.step);
 		material.wind = new Vec4(...now.wind);
-		material.blink = now.blink;
+		material.blink = hidden ? 0 : now.blink;
 	}
 	const [x, y] = mouth ? bodyOffset(mouth.at, mouth, now.body, now.step) : [0, 0];
 	shared.characterShift = { x: x * (mouth ? mouth.scale : 0), y: -y * (mouth ? mouth.scale : 0) };

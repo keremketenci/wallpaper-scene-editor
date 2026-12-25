@@ -13,6 +13,7 @@ use tauri::ipc::Channel;
 use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
+use crate::accessories::{Accessory, Compared, Cut as Taken};
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::display::{Changes, Display};
 use crate::enlarger;
@@ -71,12 +72,21 @@ struct Edit {
     recut: Option<(GrayImage, u8)>,
 }
 
+/// Two pictures of a pose, to cut something out that only one of them has.
+struct Comparison {
+    key: String,
+    compared: Compared,
+    /// What was chosen last.
+    taken: Option<Taken>,
+}
+
 #[derive(Default)]
 pub struct Session {
     library: Mutex<Option<PathBuf>>,
     project: Mutex<Option<Project>>,
     work: Mutex<Option<Work>>,
     edit: Mutex<Option<Edit>>,
+    comparison: Mutex<Option<Comparison>>,
     /// The hair `find_motion` found last, and on which version.
     found: Mutex<Option<(String, GrayImage)>>,
 }
@@ -97,6 +107,7 @@ impl Session {
     fn open(&self, project: Option<Project>) {
         *lock(&self.work) = None;
         *lock(&self.edit) = None;
+        *lock(&self.comparison) = None;
         *lock(&self.found) = None;
         *lock(&self.project) = project;
     }
@@ -520,6 +531,7 @@ pub struct Details {
     /// The cigarette is shown until that is changed in Wallpaper Engine.
     lit: bool,
     items: Vec<Added>,
+    accessories: Vec<Accessory>,
 }
 
 #[tauri::command(async)]
@@ -536,6 +548,7 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
         switchable: v.cigarette()?.is_some() || v.smokes(),
         lit: p.is_lit(&v)?,
         items: v.info.items,
+        accessories: v.info.accessories,
     })
 }
 
@@ -648,6 +661,73 @@ pub fn save_edit(
     session.project()?.edit(&key, new.as_ref(), tip.map(pixel), items, limit)?;
     *edit = None;
     Ok(())
+}
+
+/// The second picture: a version of the same pose, or a file. There may be none.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Second {
+    None,
+    Version(String),
+    File(PathBuf),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Differences {
+    width: u32,
+    height: u32,
+    /// The second picture is as sharp as it can be.
+    sharp: bool,
+}
+
+/// Looks for what only one of two pictures has. They become the pictures `compare/...`.
+#[tauri::command(async)]
+pub fn compare_pictures(key: String, second: Second, session: State<Session>) -> Result<Differences> {
+    let mut comparison = lock(&session.comparison);
+    *comparison = None;
+    let p = session.project()?;
+    let (compared, sharp) = match second {
+        Second::None => (Compared::alone(cutout::open(&p.version(&key)?.picture())?), true),
+        Second::Version(other) => (p.compare_versions(&key, &other)?, true),
+        Second::File(path) => p.compare_file(&key, &path)?,
+    };
+    let (width, height) = compared.picture.dimensions();
+    *comparison = Some(Comparison { key, compared, taken: None });
+    Ok(Differences { width, height, sharp })
+}
+
+/// Cuts out what was chosen: `chosen` is a PNG, white where it is. `drawn`: the version itself shows it, not
+/// the second picture. The results are the pictures `compare/with` and `compare/without`.
+#[tauri::command(async)]
+pub fn try_accessory(chosen: Vec<u8>, drawn: bool, session: State<Session>) -> Result<()> {
+    let mut comparison = lock(&session.comparison);
+    let c = comparison.as_mut().ok_or_else(no_picture)?;
+    let chosen = image::load_from_memory(&chosen)?.into_luma8();
+    c.taken = if c.compared.fits(&chosen) { c.compared.cut(&chosen, drawn) } else { None };
+    if c.taken.is_some() { Ok(()) } else { Err(Problem::new("nothingChosen", "")) }
+}
+
+/// Adds what was tried last to the version. `on`: it is worn at first.
+#[tauri::command(async)]
+pub fn add_accessory(name: String, on: bool, session: State<Session>) -> Result<()> {
+    let mut comparison = lock(&session.comparison);
+    let c = comparison.as_ref().ok_or_else(no_picture)?;
+    let taken = c.taken.as_ref().ok_or_else(|| Problem::new("nothingChosen", ""))?;
+    session.project()?.add_accessory(&c.key, name.trim(), on, taken)?;
+    *comparison = None;
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn close_comparison(session: State<Session>) {
+    *lock(&session.comparison) = None;
+}
+
+/// All of a version, changed. Those that are missing are taken out.
+#[tauri::command(async)]
+pub fn save_accessories(key: String, accessories: Vec<Accessory>, session: State<Session>) -> Result<()> {
+    session.project()?.set_accessories(&key, accessories)
 }
 
 /// Only what was changed.
@@ -823,6 +903,38 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
     }
     if let Some(key) = path.strip_prefix("version/") {
         return file(&session.project()?.version(key)?.picture());
+    }
+    if let Some((what, key)) = path.split_once('/').filter(|(what, _)| ["worn", "bare", "free"].contains(what)) {
+        let v = session.project()?.version(key)?;
+        if v.info.accessories.is_empty() {
+            return file(&v.picture());
+        }
+        return made(match what {
+            "worn" => v.worn()?,
+            "bare" => v.uncovered()?,
+            // Nothing hides the eyes
+            _ => {
+                let covering = v.motion()?.map_or(Ok(Vec::new()), |m| v.covering(&m.eyes))?;
+                v.wearing(cutout::open(&v.picture())?, |a| a.on && !covering.contains(&a.id))?
+            }
+        }.into());
+    }
+    if let Some((id, key)) = path.strip_prefix("accessory/").and_then(|rest| rest.split_once('/')) {
+        let id = id.parse().map_err(|_| no_picture())?;
+        return made(session.project()?.version(key)?.accessory(id)?.alone().into());
+    }
+    if let Some(what) = path.strip_prefix("compare/") {
+        let comparison = lock(&session.comparison);
+        let c = comparison.as_ref().ok_or_else(no_picture)?;
+        let shown = || c.taken.as_ref().map(|t| t.shown(&c.compared.picture)).ok_or_else(no_picture);
+        return match what {
+            "picture" => made(c.compared.picture.clone().into()),
+            "other" => made(c.compared.other.clone().into()),
+            "parts" => made(c.compared.parts.clone().into()),
+            "with" => made(shown()?[0].clone().into()),
+            "without" => made(shown()?[1].clone().into()),
+            _ => Err(no_picture()),
+        };
     }
     if let Some(key) = path.strip_prefix("hair/") {
         return made(session.project()?.version(key)?.hair()?.into());

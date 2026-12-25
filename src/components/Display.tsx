@@ -72,7 +72,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
     try {
       const [{ place, lit, items }, image] = await Promise.all([
         backend.versionDetails(item.key),
-        loadImage(pictureUrl(`version/${item.key}`, ++pictures.current)),
+        loadImage(pictureUrl(`worn/${item.key}`, ++pictures.current)),
       ]);
       if (wanted.current === item.key) setCharacter({ key: item.key, image, place, items: lit ? items : [] });
     } catch (e) {

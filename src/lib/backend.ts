@@ -41,6 +41,23 @@ export interface Item {
   thickness: number;
 }
 
+/** Something a version wears that can be taken off, see accessories.rs. */
+export interface Accessory {
+  id: number;
+  name: string;
+  /** Worn until that is changed in Wallpaper Engine. */
+  on: boolean;
+  /** Left, top, width and height, in pixels of the finished picture. */
+  area: [number, number, number, number];
+  moved: Point;
+  scale: number;
+  /** The picture of the version was drawn with it. */
+  drawn: boolean;
+}
+
+/** What a version is compared with. */
+export type Second = "none" | { version: string } | { file: string };
+
 /** A wallpaper in the list. */
 export interface Wallpaper {
   /** Name of its folder. */
@@ -121,6 +138,7 @@ export interface Details {
   /** The cigarette is shown until that is changed in Wallpaper Engine. */
   lit: boolean;
   items: Item[];
+  accessories: Accessory[];
 }
 
 /** The picture of a version that is being edited; its crop stays as it is. */
@@ -256,6 +274,16 @@ export const backend = {
   recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
     invoke<void>("save_edit", { key, strokes, tip, items }),
+  /** The results are the pictures `compare/picture`, `compare/other` and `compare/parts`. */
+  comparePictures: (key: string, second: Second) =>
+    invoke<{ width: number; height: number; sharp: boolean }>("compare_pictures", { key, second }),
+  /** `chosen` is a PNG, white where it is. `drawn`: the version itself has it. See `compare/with` and `compare/without`. */
+  tryAccessory: (chosen: number[], drawn: boolean) => invoke<void>("try_accessory", { chosen, drawn }),
+  /** Adds what was tried last. */
+  addAccessory: (name: string, on: boolean) => invoke<void>("add_accessory", { name, on }),
+  closeComparison: () => invoke<void>("close_comparison"),
+  /** All of a version; those that are missing are taken out. */
+  saveAccessories: (key: string, accessories: Accessory[]) => invoke<void>("save_accessories", { key, accessories }),
   /** null if it was never set up. */
   motion: (key: string) => invoke<Motion | null>("motion", { key }),
   /** The face with closed eyes, from raw pixels. See `aroundEyes` and `closedEyes` in motion.ts. */
@@ -289,6 +317,8 @@ export const backend = {
 
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
+ * worn/<key> (with what it wears at first), bare/<key> (without all of that), free/<key> (worn, but nothing hides
+ * the eyes), accessory/<id>/<key>, compare/<picture, other, parts, with or without>,
  * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>, font/<file>.
  */
 export function pictureUrl(path: string, revision?: number): string {

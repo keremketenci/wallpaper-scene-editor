@@ -9,7 +9,6 @@ use rten::Model;
 use rten_tensor::{NdTensor, NdTensorView, prelude::*};
 use serde::Serialize;
 
-use crate::cutout;
 use crate::mask;
 use crate::models::Models;
 use crate::motion::{Blink, Eye, Hair, Motion, Part, Point, dot, length, middle, minus};
@@ -985,7 +984,7 @@ pub struct SetUp {
 impl Project {
     /// Where a version moves. Nothing in the wallpaper changes.
     pub fn find_motion(&self, v: &Version, models: &Models) -> Result<Found> {
-        find(&cutout::open(&v.picture())?, models, self.place_of(v)?.scale)
+        find(&v.uncovered()?, models, self.place_of(v)?.scale)
     }
 
     /// Makes every version move that was never set up. One of a pose that was set up already follows

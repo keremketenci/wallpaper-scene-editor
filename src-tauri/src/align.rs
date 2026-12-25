@@ -1,7 +1,7 @@
 //! Finds a part of one picture on another one of the same pose. When an AI draws a pose again, for
 //! example with other clothes, nothing is on exactly the same spot anymore.
 
-use std::cell::OnceCell;
+use std::sync::OnceLock;
 
 use image::imageops::{self, FilterType};
 use image::{GrayImage, Rgba, RgbaImage};
@@ -14,11 +14,15 @@ type Point = [f64; 2];
 const POINTS: usize = 40;
 
 /// Shades of gray, on a gray background. Each picture has half the size of the one before.
-pub struct Shades([OnceCell<GrayImage>; 7]);
+pub struct Shades([OnceLock<GrayImage>; 7]);
 
 impl Shades {
     pub fn new(picture: &RgbaImage) -> Self {
-        let mut flat = RgbaImage::from_pixel(picture.width(), picture.height(), Rgba([110, 110, 110, 255]));
+        Self::on(picture, [110; 3])
+    }
+    /// On another background.
+    pub fn on(picture: &RgbaImage, [r, g, b]: [u8; 3]) -> Self {
+        let mut flat = RgbaImage::from_pixel(picture.width(), picture.height(), Rgba([r, g, b, 255]));
         imageops::overlay(&mut flat, picture, 0, 0);
         let shades = Self(Default::default());
         let _ = shades.0[0].set(imageops::grayscale(&flat));
@@ -122,6 +126,46 @@ pub fn find(old: &Shades, new: &Shades, guess: Alignment, middle: Point, half: f
         }
     }
     (best.0 > 0.55).then(|| around(best.1, best.2))
+}
+
+/// Looks again around a spot that `find` found, down to a part of a pixel. Also returns how alike they are.
+pub fn refine(old: &Shades, new: &Shades, found: Alignment, middle: Point, half: f64) -> Option<(Alignment, f32)> {
+    let (a, b) = (old.coarse(2.0 * half / POINTS as f64), new.coarse(2.0 * half / POINTS as f64 * found.scale));
+    let wanted = square(a, middle, half)?;
+    let like = |[x, y]: Point| square(b, [x, y], half * found.scale).map_or(f32::MIN, |there| likeness(&wanted, &there));
+    let mut at = found.apply(middle);
+    let mut best = like(at);
+    let mut step = 1.0;
+    while step > 0.1 {
+        let around = [[-step, 0.0], [step, 0.0], [0.0, -step], [0.0, step]].map(|d| [at[0] + d[0], at[1] + d[1]]);
+        let next = around.map(|p| (like(p), p)).into_iter().max_by(|x, y| x.0.total_cmp(&y.0))?;
+        if next.0 > best { (best, at) = next } else { step /= 2.0 }
+    }
+    let offset = [0, 1].map(|i| at[i] - middle[i] * found.scale);
+    Some((Alignment { scale: found.scale, offset }, best))
+}
+
+/// How different two whole pictures are if the first one is at `way` on the other one.
+pub fn unlikeness(old: &Shades, new: &Shades, way: Alignment, size: Point) -> f64 {
+    const STEP: f64 = 8.0;
+    let (a, b) = (old.coarse(STEP), new.coarse(STEP * way.scale));
+    let at = |(picture, size): (&GrayImage, f64), p: Point| {
+        let [x, y] = p.map(|n| (n / size).floor());
+        let inside = x >= 0.0 && y >= 0.0 && x < f64::from(picture.width()) && y < f64::from(picture.height());
+        if inside { f64::from(picture.get_pixel(x as u32, y as u32).0[0]) } else { 110.0 }
+    };
+    let (mut sum, mut count) = (0.0, 0.0_f64);
+    let mut y = STEP / 2.0;
+    while y < size[1] {
+        let mut x = STEP / 2.0;
+        while x < size[0] {
+            sum += (at(a, [x, y]) - at(b, way.apply([x, y]))).abs();
+            count += 1.0;
+            x += STEP;
+        }
+        y += STEP;
+    }
+    sum / count.max(1.0)
 }
 
 #[cfg(test)]

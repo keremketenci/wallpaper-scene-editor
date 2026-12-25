@@ -206,7 +206,7 @@ impl Project {
         let v = self.version(&shot.key)?;
         let picture = cutout::open(&v.picture())?;
         let center = cutout::mass_center(&cutout::alpha(&picture)) - f64::from(picture.width()) / 2.0;
-        let complete = items::draw(picture, &v.info.items)?;
+        let complete = items::draw(v.wearing(picture, |a| a.on)?, &v.info.items)?;
         let photo = cutout::photo(&complete, shot.place, shot.color, width.clamp(640, 7680));
         let folder = self.photo_folder();
         fs::create_dir_all(&folder).at(&folder)?;

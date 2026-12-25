@@ -14,6 +14,7 @@ use image::{DynamicImage, GrayImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::accessories::{self, Accessory};
 use crate::change;
 use crate::cutout;
 use crate::items::{self, Item};
@@ -70,6 +71,9 @@ pub struct Info {
     /// Things added to the picture.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<Item>,
+    /// What can be taken off, see `accessories.rs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accessories: Vec<Accessory>,
     #[serde(default)]
     pub source_size: Option<[u32; 2]>,
     #[serde(default)]
@@ -140,7 +144,7 @@ impl Version {
     }
     /// The picture with its items, see `items::draw` for its size.
     pub fn complete(&self) -> Result<RgbaImage> {
-        items::draw(cutout::open(&self.picture())?, &self.info.items)
+        items::draw(self.worn()?, &self.info.items)
     }
     /// Has a cigarette that was added here.
     pub fn smokes(&self) -> bool {
@@ -802,6 +806,7 @@ impl Wallpaper {
         prop["value"] = "".into();
         self.adjustable(&[]);
         let _ = self.motions(&[]);
+        let _ = self.accessories(&[]);
     }
 
     /// Refreshes the "Character" list: names from info.json, sorted by character and pose.
@@ -957,6 +962,10 @@ impl Project {
         w.adjustable(&versions);
         self.renew_motions(w, &versions)?;
         w.motions(&versions)?;
+        w.accessories(&versions)?;
+        if self.wallpaper().join(accessories::EFFECT).exists() {
+            self.put_accessory_effect()?;
+        }
         if self.wallpaper().join(motion::EFFECT).exists() {
             self.put_motion_effect()?;
         }
@@ -1167,6 +1176,7 @@ impl Project {
             size: [new.plain.width(), new.plain.height()],
             tip: new.tip,
             items: new.items.clone(),
+            accessories: Vec::new(),
             source_size: Some(new.source_size),
             crop: Some(new.crop),
             background_limit: new.limit,
@@ -1198,10 +1208,7 @@ impl Project {
         };
         if let Err(problem) = store() {
             // The wallpaper files are written last, so only the new files have to go
-            let _ = self.remove_asset(&v.asset());
-            for mask in motion::MASKS {
-                let _ = self.remove_asset(&(v.asset() + mask));
-            }
+            self.remove_assets(&v);
             let _ = fs::remove_dir_all(&v.folder);
             tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
             return Err(problem);
@@ -1341,10 +1348,16 @@ impl Project {
         tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
         forget_oldest(&removed, false);
         // It is gone from the wallpaper. A file that is still open somewhere only takes up space
+        self.remove_assets(&v);
+        Ok(())
+    }
+
+    /// Everything of a version in the folder of the wallpaper.
+    pub(crate) fn remove_assets(&self, v: &Version) {
+        let _ = self.remove_accessories(&v.asset());
         for part in ["", "_cigarette"].into_iter().chain(motion::MASKS) {
             let _ = self.remove_asset(&(v.asset() + part));
         }
-        Ok(())
     }
 
     /// Position for a new version of an existing pose, so the body does not jump when switching.

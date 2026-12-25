@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cigarette, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { AccessoryList } from "@/components/AccessoryList";
+import { AddAccessory } from "@/components/AddAccessory";
 import { BringBack } from "@/components/BringBack";
 import { useConfirm } from "@/components/Confirm";
 import { enlarger } from "@/components/Enlarger";
@@ -18,12 +20,14 @@ import {
   loadImage,
   pictureUrl,
   problemText,
+  type Accessory,
   type Details,
   type Editing,
   type Place,
   type Removed,
   type Version,
 } from "@/lib/backend";
+import { dressed, loadWardrobe, placeOf, type Wardrobe } from "@/lib/accessories";
 import { cssColor } from "@/lib/color";
 import { useItems } from "@/lib/items";
 import { autoLabel, slug, versionNames } from "@/lib/names";
@@ -39,6 +43,8 @@ interface Selected {
   /** null if the version has no layer in the wallpaper (removed in the editor). */
   details: Details | null;
   image: HTMLImageElement;
+  /** Its picture without what can be taken off, null if there is nothing. */
+  wardrobe: Wardrobe | null;
 }
 
 /** The picture is open for editing. */
@@ -71,6 +77,12 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const [edit, setEdit] = useState<Edit | null>(null);
   const [mode, setMode] = useState<Mode>("place");
   const items = useItems();
+  const [accessories, setAccessories] = useState<Accessory[]>([]);
+  /** The accessory that is moved with the mouse. */
+  const [moving, setMoving] = useState<number | null>(null);
+  /** Looking for another accessory on two pictures. "chosen": there is something to lose. */
+  const [adding, setAdding] = useState<"no" | "open" | "chosen">("no");
+  const grab = useRef<[number, number] | null>(null);
   const [limit, setLimit] = useState(60);
   const [shadow, setShadow] = useState(true);
   const [checkColor, setCheckColor] = useState(false);
@@ -97,7 +109,9 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const itemsChanged =
     edit !== null && JSON.stringify([items.tip, items.items]) !== JSON.stringify([edit.cut.tip, edit.cut.items]);
   const edited = edit !== null && (edit.recut || brush.strokes.length > 0 || itemsChanged);
-  const changed = moved || renamed || versionRenamed || edited;
+  const accessoriesChanged =
+    selected !== null && JSON.stringify(accessories) !== JSON.stringify(selected.details?.accessories ?? []);
+  const changed = moved || renamed || versionRenamed || edited || accessoriesChanged || adding === "chosen";
   guard.current.editing = changed;
 
   const fail = useCallback(
@@ -114,6 +128,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     setCheckColor(false);
     brush.clear();
     items.clear();
+    setAdding("no");
   };
 
   const wanted = useRef("");
@@ -122,14 +137,20 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       wanted.current = item.key;
       let details: Details | null = null;
       try {
-        const image = await loadImage(pictureUrl(`version/${item.key}`, ++pictures.current));
+        const n = ++pictures.current;
+        const image = await loadImage(pictureUrl(`version/${item.key}`, n));
+        let wardrobe: Wardrobe | null = null;
         try {
           details = await backend.versionDetails(item.key);
+          if (details.accessories.length) wardrobe = await loadWardrobe(item.key, details.accessories, n);
         } catch (e) {
           if (wanted.current === item.key) fail(e);
         }
         if (wanted.current !== item.key) return; // another one was clicked meanwhile
-        setSelected({ item, details, image });
+        setSelected({ item, details, image, wardrobe });
+        setAccessories(details?.accessories ?? []);
+        setMoving(null);
+        setAdding("no");
         setVersion(item.version);
         setLabel(item.label);
         setPlace(details?.place ?? null);
@@ -144,7 +165,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   useEffect(() => {
     const item = versions.find((v) => v.key === selectedKey) ?? versions[0];
     const there = selected !== null && versions.some((v) => v.key === selected.item.key);
-    if ((changed || edit) && there) return;
+    if ((changed || edit || adding !== "no") && there) return;
     if (edit) {
       // Its folder is gone
       stopEditing();
@@ -232,6 +253,10 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
         await backend.saveEdit(key, brush.strokes, items.tip, items.items);
         onSaved();
       }
+      if (accessoriesChanged) {
+        await backend.saveAccessories(key, accessories);
+        onSaved();
+      }
       const now =
         moved || renamed || versionRenamed
           ? await backend.changeVersion(
@@ -295,11 +320,53 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       setMessage({ kind: "done", text: t(item.edit ? "bringBack.doneEdit" : "bringBack.done", { name: next?.label }) });
     });
 
+  /** Everything else is saved or dropped first: the new one is saved right away. */
+  const addAccessory = async () => {
+    if (changed) {
+      if (!(await discard())) return;
+      if (selected) await show(selected.item);
+    }
+    setMessage(null);
+    setAdding("open");
+  };
+
   const details = selected?.details;
   const names = selected && versionNames(selected.item, versions.filter((v) => v.id !== selected.item.id));
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const before = useOriginal(edit?.retouched);
-  const image = edit?.retouched.canvas ?? selected?.image ?? null;
+  const wardrobe = selected?.wardrobe;
+  const worn = useMemo(() => wardrobe && dressed(wardrobe, accessories), [wardrobe, accessories]);
+  const image = edit?.retouched.canvas ?? worn ?? selected?.image ?? null;
+  const held = moving === null ? undefined : accessories.find((a) => a.id === moving);
+  if (selected && adding !== "no") {
+    const pose = selected.item.key.replace(/[^/]*$/, "");
+    const leave = async () => {
+      if (adding === "chosen" && !(await discard())) return;
+      setAdding("no");
+      setMessage(null);
+    };
+    return (
+      <div className="flex h-full">
+        <AddAccessory
+          version={selected.item}
+          others={versions.filter((v) => v.id !== selected.item.id && v.key.startsWith(pose))}
+          folder={overview?.root}
+          background={cssColor(overview?.background ?? [21, 33, 31])}
+          busy={busy}
+          onBusy={setBusy}
+          onChanged={(some) => setAdding(some ? "chosen" : "open")}
+          onCancel={() => void leave()}
+          onDone={() => {
+            setAdding("no");
+            onSaved();
+            setMessage({ kind: "done", text: t("accessories.added") });
+            void reload();
+            void show(selected.item);
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <div ref={page} className="flex h-full">
       <VersionList
@@ -312,6 +379,11 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       />
 
       <section className="flex min-w-0 flex-1 flex-col">
+        {held && !edit && (
+          <div className="flex min-h-12 shrink-0 items-center border-b px-3 py-1.5 text-sm">
+            <ZoomTools view={view} hint />
+          </div>
+        )}
         {edit && (
           <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-sm">
             <ToggleGroup
@@ -347,6 +419,30 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               {...(mode === "clean"
                 ? { ...brush.drawing, items: items.items, before }
                 : items.drawing(edit.cut.width, edit.cut.height, busy))}
+            />
+          ) : held && details ? (
+            <PictureView
+              ref={view}
+              image={image}
+              width={details.width}
+              height={details.height}
+              background={color}
+              overlay={(context, at) => {
+                const [left, top, w, h] = placeOf(held);
+                const [[x, y], [right, bottom]] = [at([left, top]), at([left + w, top + h])];
+                context.setLineDash([5, 4]);
+                context.strokeStyle = "#00ff66";
+                context.strokeRect(x, y, right - x, bottom - y);
+                context.setLineDash([]);
+              }}
+              onPress={([x, y]) => (grab.current = busy ? null : [held.moved[0] - x, held.moved[1] - y])}
+              onDrag={([x, y]) => {
+                const from = grab.current;
+                if (!from) return;
+                const next: [number, number] = [Math.round(x + from[0]), Math.round(y + from[1])];
+                setAccessories((all) => all.map((a) => (a.id === held.id ? { ...a, moved: next } : a)));
+              }}
+              onRelease={() => (grab.current = null)}
             />
           ) : (
             <ScreenPreview
@@ -401,6 +497,26 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 onReset={() => setPlace(old ?? null)}
               />
             </section>
+            {details && !edit && (
+              <AccessoryList
+                accessories={accessories}
+                moving={moving}
+                disabled={busy}
+                onChange={setAccessories}
+                onMove={(id) => {
+                  setMoving(id);
+                  const a = accessories.find((a) => a.id === id);
+                  if (!a) return;
+                  if (!a.on) setAccessories(accessories.map((other) => (other === a ? { ...a, on: true } : other)));
+                  const [left, top, w, h] = placeOf(a);
+                  // After the picture is there
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => view.current?.show(left - w, top - h, 3 * w, 3 * h)),
+                  );
+                }}
+                onAdd={() => void addAccessory()}
+              />
+            )}
             {details && (
               <section className="space-y-2">
                 <h2 className="flex items-center gap-1 text-sm font-medium">
@@ -453,7 +569,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 </p>
               </section>
             )}
-            <Button size="lg" disabled={busy || !changed || !label.trim() || !slug(version) || taken} onClick={() => void save()}>
+            <Button size="lg" disabled={busy || !changed || !label.trim() || !slug(version) || taken || accessories.some((a) => !a.name.trim())} onClick={() => void save()}>
               {t("characters.save")}
             </Button>
           </>

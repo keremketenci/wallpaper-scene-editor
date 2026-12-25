@@ -21,6 +21,15 @@ export interface Before {
   names: [before: string, now: string];
 }
 
+/** One of several pictures next to each other. They have the same size and move together. */
+export interface Pane {
+  image: CanvasImageSource;
+  /** What is written above it. */
+  name: string;
+  /** Without the overlay and everything else that is drawn on the picture. */
+  bare?: boolean;
+}
+
 interface PictureViewProps {
   ref?: Ref<PictureViewHandle>;
   image: CanvasImageSource | null;
@@ -31,6 +40,8 @@ interface PictureViewProps {
   /** Left, top, right and bottom of what is visible at first, if that is not only the picture. */
   bounds?: [number, number, number, number];
   before?: Before;
+  /** Shown instead of the image. */
+  panes?: Pane[];
   /** Color behind transparent parts. */
   background: string;
   /** Cross in pixels of the picture. */
@@ -70,12 +81,15 @@ export function PictureView(props: PictureViewProps) {
   const spare = useRef<HTMLCanvasElement[]>([]);
   const told = useRef(0);
 
-  const sides = before?.where === "beside" ? 2 : 1;
+  const panes: Partial<Pane>[] =
+    props.panes ??
+    (before?.where === "beside" ? [{ image: before.image, name: before.names[0], bare: true }, { name: before.names[1] }] : [{}]);
+  const sides = panes.length;
   /** Of one side. */
   const wide = (c: HTMLCanvasElement) => c.clientWidth / sides;
-  /** Where the side starts that the left button was pressed on; a line may go over the middle. */
+  /** Where the side starts that the left button was pressed on; a line may go over the edge. */
   const pressed = useRef<number | null>(null);
-  const sideAt = (c: HTMLCanvasElement, x: number) => (sides === 2 && x >= wide(c) ? wide(c) : 0);
+  const sideAt = (c: HTMLCanvasElement, x: number) => Math.min(sides - 1, Math.max(0, Math.floor(x / wide(c)))) * wide(c);
 
   const fitting = (c: HTMLCanvasElement) =>
     Math.min(wide(c) / (boundsRight - boundsLeft), c.clientHeight / (boundsBottom - boundsTop));
@@ -170,22 +184,21 @@ export function PictureView(props: PictureViewProps) {
         context.fillRect(...whole);
         context.imageSmoothingEnabled = k < 4;
       };
-      if (before && sides === 2) {
-        on(0, () => {
-          paper();
-          context.drawImage(before.image, ...whole);
-          ring();
-          name(before.names[0]);
-        });
-      }
-      on(sides - 1, () => {
+      panes.forEach((pane, index) => on(index, () => {
         paper();
+        const picture = pane.image ?? image;
+        if (pane.bare) {
+          context.drawImage(shrunk(picture, k, spare.current), ...whole);
+          ring();
+          if (pane.name) name(pane.name);
+          return;
+        }
         if (before?.where === "behind") {
           context.globalAlpha = 0.4;
           context.drawImage(before.image, ...whole);
           context.globalAlpha = 1;
         }
-        context.drawImage(shrunk(image, k, spare.current), ...whole);
+        context.drawImage(shrunk(picture, k, spare.current), ...whole);
         if (items?.length) {
           context.save();
           context.translate(left, top);
@@ -218,12 +231,10 @@ export function PictureView(props: PictureViewProps) {
         }
         overlay?.(context, ([px, py]) => [(px - x) * k, (py - y) * k]);
         ring();
-        if (before && sides === 2) name(before.names[1]);
-      });
-      if (sides === 2) {
-        context.fillStyle = "rgb(255 255 255 / 40%)";
-        context.fillRect(side - 0.5, 0, 1, high);
-      }
+        if (pane.name) name(pane.name);
+      }));
+      context.fillStyle = "rgb(255 255 255 / 40%)";
+      for (let i = 1; i < sides; i++) context.fillRect(i * side - 0.5, 0, 1, high);
     },
     () => {
       if (view.current.fitted && canvas.current?.clientWidth) place();
@@ -236,8 +247,14 @@ export function PictureView(props: PictureViewProps) {
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, height]);
+  const lastSides = useRef(sides);
   useEffect(() => {
-    if (canvas.current?.clientWidth && view.current.fitted) place();
+    const c = canvas.current;
+    const v = view.current;
+    if (c?.clientWidth && v.fitted) place();
+    // What was in the middle stays there
+    else if (c) v.x += (c.clientWidth / lastSides.current - wide(c)) / 2 / v.k;
+    lastSides.current = sides;
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boundsLeft, boundsTop, boundsRight, boundsBottom, sides]);

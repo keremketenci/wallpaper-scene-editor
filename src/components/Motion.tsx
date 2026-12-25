@@ -183,7 +183,9 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [mode, setMode] = useState<Mode>("body");
   const [showing, setShowing] = useState<Showing>("points");
-  const [erase, setErase] = useState(false);
+  /** On the hair: move its point, or paint. */
+  const [tool, setTool] = useState<"move" | "paint" | "erase">("paint");
+  const erase = tool === "erase";
   const [similar, setSimilar] = useState(true);
   const [radius, setRadius] = useState(24);
   const [zoom, setZoom] = useState(1);
@@ -234,7 +236,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
         const n = ++pictures.current;
         const [saved, image, hair] = await Promise.all([
           backend.motion(item.key),
-          loadImage(pictureUrl(`version/${item.key}`, n), true),
+          loadImage(pictureUrl(`free/${item.key}`, n), true),
           loadImage(pictureUrl(`hair/${item.key}`, n), true),
         ]);
         if (wanted.current !== item.key) return; // another one was clicked meanwhile
@@ -539,9 +541,11 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
 
   const handles = motion && showing === "points" ? handlesOf(motion, mode, settings.paint, t) : [];
   const painting = mode === "hair" && !!motion?.hair && showing === "points";
+  const brushing = painting && tool !== "move";
 
   const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger, zoom));
-  useBrushKeys(page, painting ? { onSize: onBrushSize, onErase: setErase } : null);
+  const onErase = (next: boolean) => setTool(next ? "erase" : "paint");
+  useBrushKeys(page, painting ? { onSize: onBrushSize, onErase, onMove: () => setTool("move") } : null);
 
   const onYellow = painting && (yellow ?? yellowIsBetter);
   selected?.painted.setPaint(settings.paint);
@@ -602,13 +606,14 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     if (busy || !motion || !selected) return;
     let nearest = NEAR / zoom;
     dragged.current = null;
-    handles.forEach((handle, index) => {
+    // The brush paints everywhere, also on the point
+    (brushing ? [] : handles).forEach((handle, index) => {
       const away = Math.hypot(handle.at[0] - point[0], handle.at[1] - point[1]);
       if (away < nearest) [nearest, dragged.current] = [away, { handle, index }];
     });
     const found = dragged.current as { handle: Handle } | null;
     setGrabbed(found?.handle.name ?? null);
-    if (found || !painting) return;
+    if (found || !brushing) return;
     line.current = { erase, similar, eyes: motion!.eyes, radius: usable(radius, zoom) / zoom, points: [point] };
     selected.painted.draw(line.current, line.current.points);
     view.current?.redraw();
@@ -739,15 +744,16 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                   variant="outline"
                   size="sm"
                   spacing={0}
-                  value={[erase ? "erase" : "paint"]}
-                  onValueChange={([next]) => next && setErase(next === "erase")}
+                  value={[tool]}
+                  onValueChange={([next]) => next && setTool(next as typeof tool)}
                 >
+                  <ToggleGroupItem value="move" title={t("motion.moveHint")}>{t("motion.move")}</ToggleGroupItem>
                   <ToggleGroupItem value="paint">{t("motion.paint")}</ToggleGroupItem>
                   <ToggleGroupItem value="erase">{t("tools.erase")}</ToggleGroupItem>
                 </ToggleGroup>
                 <BrushSize radius={radius} onRadius={setRadius} zoom={zoom} hint={t("motion.brushHint")} />
-                <label className={`flex items-center gap-2 ${erase ? "opacity-50" : ""}`} title={t("motion.similarHint")}>
-                  <Checkbox checked={similar} disabled={erase} onCheckedChange={(on) => setSimilar(on)} />
+                <label className={`flex items-center gap-2 ${tool === "paint" ? "" : "opacity-50"}`} title={t("motion.similarHint")}>
+                  <Checkbox checked={similar} disabled={tool !== "paint"} onCheckedChange={(on) => setSimilar(on)} />
                   {t("motion.similar")}
                 </label>
                 <label className="flex items-center gap-2" title={t("motion.yellowHint")}>
@@ -803,7 +809,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
               room={motion && showing !== "points" ? roomOf(motion) : 0}
               bounds={motion && mode === "body" && showing === "points" ? bounds : undefined}
               background={onYellow ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31])}
-              brush={painting ? { radius: usable(radius, zoom), erase, color: settings.paint } : undefined}
+              brush={brushing ? { radius: usable(radius, zoom), erase, color: settings.paint } : undefined}
               onBrushSize={onBrushSize}
               onZoom={setZoom}
               overlay={overlay}

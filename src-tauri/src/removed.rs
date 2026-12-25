@@ -169,9 +169,7 @@ impl Project {
             self.save(&mut w)
         };
         if let Err(problem) = store() {
-            for part in ["", "_cigarette"].into_iter().chain(crate::motion::MASKS) {
-                let _ = self.remove_asset(&(v.asset() + part));
-            }
+            self.remove_assets(&v);
             if v.picture().exists() {
                 let _ = fs::rename(v.picture(), &moved);
             }

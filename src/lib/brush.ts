@@ -87,10 +87,12 @@ export function isTyping(e: KeyboardEvent): boolean {
 interface BrushKeys {
   onSize: (larger: boolean) => void;
   onErase: (erase: boolean) => void;
+  /** Puts the brush away, where something else can be moved too. */
+  onMove?: () => void;
 }
 
 /**
- * The keys of other paint programs: [ and ] for the size, E to erase and B to paint. Where other
+ * The keys of other paint programs: [ and ] for the size, E to erase, B to paint and V to move. Where other
  * letters are on the keys of [ and ], such as on a Turkish keyboard, these work too. `null`: nothing
  * is painted. They only count while the page is on the screen.
  */
@@ -107,6 +109,7 @@ export function useBrushKeys(page: RefObject<HTMLElement | null>, keys: BrushKey
       else if (is("]", "BracketRight")) now.onSize(true);
       else if (plain && !e.repeat && e.code === "KeyE") now.onErase(true);
       else if (plain && !e.repeat && e.code === "KeyB") now.onErase(false);
+      else if (plain && !e.repeat && e.code === "KeyV" && now.onMove) now.onMove();
       else return;
       e.preventDefault();
     };

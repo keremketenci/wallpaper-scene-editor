@@ -6,12 +6,13 @@
 //! pose. A new version of the same pose takes them over, see `Project::follow_pose`.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use image::{GrayImage, RgbImage, Rgb, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::accessories;
 use crate::align::{self, Shades};
 use crate::cutout;
 use crate::items;
@@ -24,7 +25,7 @@ pub(crate) const EFFECT: &str = "effects/character_motion/effect.json";
 /// The script finds the effect by this name.
 const EFFECT_NAME: &str = "Character motion";
 const FRAGMENT: &str = include_str!("motion/character_motion.frag");
-const VERTEX: &str = include_str!("motion/character_motion.vert");
+pub(crate) const VERTEX: &str = include_str!("motion/character_motion.vert");
 const STATE_JS: &str = include_str!("motion/motion_state.js");
 const MOTION_JS: &str = include_str!("motion/characters_motion.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_position.js");
@@ -126,7 +127,7 @@ pub struct Motion {
 
 /// Where a point of one picture is on another one of the same pose.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Alignment {
+pub struct Alignment {
     pub scale: f64,
     pub offset: Point,
 }
@@ -147,7 +148,7 @@ impl Alignment {
         })
     }
     /// Puts one character on the other, for pictures with other proportions.
-    fn of_shapes(old: &RgbaImage, new: &RgbaImage) -> Option<Self> {
+    pub(crate) fn of_shapes(old: &RgbaImage, new: &RgbaImage) -> Option<Self> {
         let shape = |picture: &RgbaImage| -> Option<[f64; 3]> {
             let filled = || picture.enumerate_pixels().filter(|(_, _, p)| p.0[3] > 128);
             let (top, bottom) = (filled().map(|p| p.1).min()?, filled().map(|p| p.1).max()?);
@@ -460,7 +461,7 @@ impl Version {
                 &saved
             }
         };
-        write(&self.motion_file(), &motion.fitted(&cutout::open(&self.picture())?, hair))
+        write(&self.motion_file(), &motion.fitted(&self.uncovered()?, hair))
     }
     /// What its cigarette is held by.
     fn mouth(&self) -> Result<Option<Point>> {
@@ -479,6 +480,14 @@ impl Version {
     /// The picture in the wallpaper. A cigarette that was cut out of it is a layer of its own.
     fn shown_picture(&self) -> Result<PathBuf> {
         Ok(if self.cigarette()?.is_some() { self.step("5_no-cigarette.png") } else { self.picture() })
+    }
+    /// The finished picture without what can be taken off: so nothing hides the eyes and the hair.
+    pub fn uncovered(&self) -> Result<RgbaImage> {
+        self.bare(cutout::open(&self.picture())?)
+    }
+    /// The empty edge its picture has in the wallpaper.
+    pub(crate) fn room(&self) -> Result<u32> {
+        Ok(self.moving()?.map_or(0, |m| m.room()))
     }
 }
 
@@ -501,13 +510,21 @@ impl Project {
         for mask in MASKS {
             self.remove_asset(&(v.asset() + mask))?;
         }
-        let Some(mut motion) = v.moving()? else { return self.put_asset(&v.asset(), &v.shown_picture()?) };
+        self.put_accessories(v)?;
+        let shown = v.shown_picture()?;
+        let Some(mut motion) = v.moving()? else {
+            return if v.info.accessories.iter().any(|a| a.drawn) {
+                self.put_asset_image(&v.asset(), &v.bare(cutout::open(&shown)?)?)
+            } else {
+                self.put_asset(&v.asset(), &shown)
+            };
+        };
         if motion.is_older() {
             // Saved by an older version of this program
             v.write_motion(motion.clone(), None)?;
             motion = v.moving()?.unwrap_or(motion);
         }
-        let picture = cutout::open(&v.shown_picture()?)?;
+        let picture = v.bare(cutout::open(&shown)?)?;
         let room = motion.room();
         let mut larger = RgbaImage::new(picture.width() + 2 * room, picture.height() + 2 * room);
         image::imageops::replace(&mut larger, &picture, room.into(), room.into());
@@ -535,26 +552,7 @@ impl Project {
 
     /// The effect itself. Written again with every change, so that wallpapers get the newest one.
     pub(crate) fn put_motion_effect(&self) -> Result<()> {
-        let folder = self.wallpaper();
-        let material = "materials/effects/character_motion.json";
-        let shaders = [("shaders/effects/character_motion.frag", FRAGMENT), ("shaders/effects/character_motion.vert", VERTEX)];
-        for file in [EFFECT, material, shaders[0].0] {
-            let parent = folder.join(file).parent().map(PathBuf::from).unwrap_or_default();
-            fs::create_dir_all(&parent).at(&parent)?;
-        }
-        for (file, text) in shaders {
-            let path = folder.join(file);
-            fs::write(&path, text.replace("\r\n", "\n")).at(&path)?;
-        }
-        write(&folder.join(material), &json!({ "passes": [{
-            "blending": "normal", "cullmode": "nocull", "depthtest": "disabled", "depthwrite": "disabled",
-            "shader": "effects/character_motion",
-        }]}))?;
-        write(&folder.join(EFFECT), &json!({
-            "version": 1, "replacementkey": "character_motion", "name": EFFECT_NAME, "description": "",
-            "group": "animate", "passes": [{ "material": material }],
-            "dependencies": [material, shaders[0].0, shaders[1].0],
-        }))
+        put_effect_files(&self.wallpaper(), "character_motion", EFFECT_NAME, FRAGMENT, VERTEX)
     }
     /// After the picture was changed: the face around the eyes may look different now.
     pub(crate) fn refresh_motion(&self, v: &Version) -> Result<()> {
@@ -657,6 +655,10 @@ impl Wallpaper {
                     "legs": motion.legs.strength,
                     "breathing": motion.breathing.strength,
                 });
+            }
+            let covering = v.covering(&motion.eyes)?;
+            if !covering.is_empty() {
+                entry["covered"] = covering.into_iter().map(|id| accessories::setting(v, id)).collect();
             }
             if motion.steady {
                 entry["steady"] = true.into();
@@ -820,6 +822,30 @@ impl Wallpaper {
 /// Every setting of the category "Character Motion", not the category itself.
 pub(crate) fn is_setting(name: &str) -> bool {
     SETTINGS.iter().any(|s| s.0 == name)
+}
+
+/// Writes an effect that this program made: `folder` is its name in the files.
+pub(crate) fn put_effect_files(wallpaper: &Path, folder: &str, name: &str, fragment: &str, vertex: &str) -> Result<()> {
+    let effect = format!("effects/{folder}/effect.json");
+    let material = format!("materials/effects/{folder}.json");
+    let shaders = [(format!("shaders/effects/{folder}.frag"), fragment), (format!("shaders/effects/{folder}.vert"), vertex)];
+    for file in [&effect, &material, &shaders[0].0] {
+        let parent = wallpaper.join(file).parent().map(PathBuf::from).unwrap_or_default();
+        fs::create_dir_all(&parent).at(&parent)?;
+    }
+    for (file, text) in &shaders {
+        let path = wallpaper.join(file);
+        fs::write(&path, text.replace("\r\n", "\n")).at(&path)?;
+    }
+    write(&wallpaper.join(&material), &json!({ "passes": [{
+        "blending": "normal", "cullmode": "nocull", "depthtest": "disabled", "depthwrite": "disabled",
+        "shader": format!("effects/{folder}"),
+    }]}))?;
+    write(&wallpaper.join(effect), &json!({
+        "version": 1, "replacementkey": folder, "name": name, "description": "",
+        "group": "animate", "passes": [{ "material": material }],
+        "dependencies": [material, shaders[0].0, shaders[1].0],
+    }))
 }
 
 /// Everything from this place on moves down by one.

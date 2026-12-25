@@ -10,6 +10,10 @@ export type Original = (typeof ORIGINALS)[number];
 export const PAINTS = ["#22d3ee", "#f472b6", "#a3e635", "#fb923c"] as const;
 export type Paint = (typeof PAINTS)[number];
 
+/** What is shown next to each other while an accessory is cut out. */
+export const VIEWS = ["original", "painting", "result"] as const;
+export type View = (typeof VIEWS)[number];
+
 export interface Settings {
   theme: Theme;
   language: Language;
@@ -24,6 +28,8 @@ export interface Settings {
   /** Show where the points belong on the page Motion. */
   motionGuide: boolean;
   original: Original;
+  /** At least one. */
+  accessoryViews: View[];
   paint: Paint;
 }
 
@@ -53,12 +59,18 @@ function getDefaultSettings(): Settings {
     enlargerSkipped: false,
     motionGuide: true,
     original: "beside",
+    accessoryViews: [...VIEWS],
     paint: PAINTS[0],
   };
 }
 
 function validColumns(n: unknown): n is number {
   return typeof n === "number" && n >= GRID.min && n <= GRID.max && n % GRID.step === 0;
+}
+
+function validViews(views: unknown): View[] | null {
+  const known = Array.isArray(views) ? VIEWS.filter((view) => views.includes(view)) : [];
+  return known.length ? known : null;
 }
 
 export function loadSettings(): Settings {
@@ -80,6 +92,7 @@ export function loadSettings(): Settings {
       gridColumns: validColumns(parsed.gridColumns) ? parsed.gridColumns : defaults.gridColumns,
       enlargerSkipped: parsed.enlargerSkipped === true,
       motionGuide: parsed.motionGuide !== false,
+      accessoryViews: validViews(parsed.accessoryViews) ?? defaults.accessoryViews,
       original: ORIGINALS.includes(parsed.original as Original) ? (parsed.original as Original) : defaults.original,
       paint: PAINTS.includes(parsed.paint as Paint) ? (parsed.paint as Paint) : defaults.paint,
     };

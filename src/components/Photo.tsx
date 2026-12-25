@@ -91,7 +91,7 @@ export function Photo({ saves }: { saves: number }) {
     try {
       const [details, image] = await Promise.all([
         backend.versionDetails(item.key),
-        loadImage(pictureUrl(`version/${item.key}`, ++pictures.current)),
+        loadImage(pictureUrl(`worn/${item.key}`, ++pictures.current)),
       ]);
       if (wanted.current !== item.key) return false; // another one was clicked meanwhile
       setSelected({ item, details, image });

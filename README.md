@@ -21,6 +21,7 @@ A program for Windows that edits Scene wallpapers of [Wallpaper Engine](https://
 - Clean up a cutout by hand with a brush
 - Move and resize characters on a small copy of the screen, with a grid that snaps to the middle
 - Add a cigarette, with smoke at its tip
+- Take off what a character wears, such as a blindfold or a headband, and put it on again with a switch in Wallpaper Engine
 - Make characters move: breathing, a slight sway, hair in the wind and blinking
 - Move and resize characters and cigarettes in Wallpaper Engine too, separately for every picture
 - Let Wallpaper Engine show another character every hour, every day or at every start, or none at all
@@ -109,9 +110,22 @@ On the page **Characters**, click a character on the left to see its poses:
 - **Move or resize**: drag the character or use the mouse wheel. The arrow keys move it by one pixel of the screen, with Shift by ten, so it can go to the side without changing its height. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
 - **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. The old name is free for another picture of the same pose then. **Name in Wallpaper Engine** follows too, unless you typed your own.
 - **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
+- **Accessories**: what can be taken off, see below.
 - **Items**: add, move or remove a cigarette.
 - **Remove**: takes the character out of the wallpaper. The last 30 removed ones are kept.
 - **Bring something back**: the list of both. A removed character returns to its place with its cigarette, its motion and the settings Wallpaper Engine remembers for it. An edited one gets its earlier picture and cigarette again, and the picture of now moves into the list, so you can switch back. All of it is in the folder `characters/_removed`. To keep something forever, copy its folder somewhere else.
+
+### Accessories
+A blindfold, a headband or a mole can get a switch of its own. One picture does not show what is behind a blindfold, so the program compares two:
+1. Have the AI remove just that one thing. **Copy a text for the AI** has a text for it: replace "blindfold" with what you want gone, and give it to the AI together with the picture of the character.
+2. On the page **Characters**, click the character and then **Add an accessory**. Choose the picture from the AI, or another version of the same pose that does not have it, or that has it.
+3. What differs is yellow. Click the parts that belong to the accessory, they become green. If something else is attached to them, or the program missed something, paint by hand: with **Only what differs** it is enough to paint roughly, without it exactly what you paint is taken.
+4. **Result** changes while you paint: this version with the accessory, or without it if this picture has it. **Original**, **Painting** and **Result** can each be shown or hidden, they zoom and move together, and you can paint on all of them.
+5. Give it a name and save it.
+
+For small things such as a mole, **Only this picture** is enough: paint over it, and what is behind it gets the colors around it.
+
+The switch in the list sets whether an accessory is worn at first. The arrows let you drag it on the picture and change its size. Something that lies under the hair was cut along the strands, so it only looks right near its place. Accessories move together with the character, and while something covers the eyes they do not blink. An accessory in front of another one, such as sunglasses on a headband, stays as it is on the two pictures.
 
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
@@ -119,6 +133,7 @@ Do not change a wallpaper here and in the Wallpaper Engine editor at the same ti
 Every picture has its own settings there, shown while it is chosen under **Character**:
 - **Position X**, **Position Y** and **Size**. When the size changes, the top of the picture stays where it is, so a smaller character shows its feet.
 - The category **Cigarette**: on or off (off at first), **position X**, **Y**, **size** and **angle**. A higher angle points further up. Pictures without a cigarette have one too, it starts near the face. If the cigarette is part of the picture, there is only the switch, and it is on at first.
+- The category **Accessories**: a switch for each one the character has.
 
 Positions go from -100 to 100. At the ends, only an edge of the character is left on the screen; at 100, **Position Y** shows the feet, whatever the size. A cigarette reaches every edge of the picture. For small steps, click the handle of the slider and use the arrow keys, or click the number and type it.
 
@@ -148,7 +163,7 @@ To correct something, use **Guide** next to the picture: a drawing shows where e
 
 - **Body**: drag the points to the neck, the chest, the waist and to what stays in place: the feet, the seat, or the lower edge of a picture that is cut off. The line across the chest reaches from side to side: drag its end to make it wider or to tilt it. A spot that is not on the picture, like the waist in a close-up, goes where it would be, below the picture. The body moves along this line and bends at its points. Three more points are only needed for some poses and are turned on and off at **Joints**: **Head** for a neck that leans to one side, **Hips** and **Knees** for legs that can be seen.
 - **Eyes**: turn on **Blinking** and put four points on each open eye: both corners, the highest point of the upper lashes and the lowest point of the eye. The line around the eye should follow both lids. **Close the eyes** shows how it looks closed. The lid gets the color of the skin around the eye. For a face from the side choose **One eye**.
-- **Hair**: turn on **Hair in the wind**, paint over the loose hair and put the point where it starts. If the hair is hard to see, use **Yellow background** or another color of the paint. The further away from it, the more the hair moves. **Only similar colors** keeps a wide brush away from the face and the eyes: keep the middle of the brush on the hair, it learns lighter and darker parts on its way. For a strand in front of an eye, start on that strand, inside of the eye. Ribbons and other loose things can be painted too. Hair in front of an eye stays there when it blinks.
+- **Hair**: turn on **Hair in the wind**, paint over the loose hair and put the point where it starts. **Move point** puts the brush away, so that the point can be dragged. If the hair is hard to see, use **Yellow background** or another color of the paint. The further away from it, the more the hair moves. **Only similar colors** keeps a wide brush away from the face and the eyes: keep the middle of the brush on the hair, it learns lighter and darker parts on its way. For a strand in front of an eye, start on that strand, inside of the eye. Ribbons and other loose things can be painted too. Hair in front of an eye stays there when it blinks.
 
 **Play** shows all of it as it will look in Wallpaper Engine. Every part has its own strength and speed, blinking also the time between two blinks, and the hair how much of its movement are waves.
 
