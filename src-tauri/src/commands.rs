@@ -20,7 +20,8 @@ use crate::find::{SetUp, Unsure};
 use crate::items::{self, Item as Added};
 use crate::library;
 use crate::models::{self, Models};
-use crate::motion::Motion;
+use crate::lids;
+use crate::motion::{Eye, Motion};
 use crate::photos::Shot;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
@@ -707,6 +708,28 @@ pub fn find_motion(key: String, session: State<Session>) -> Result<FoundMotion> 
     let found = p.find_motion(&p.version(&key)?, &Models::load()?)?;
     *lock(&session.found) = Some((key, found.hair));
     Ok(FoundMotion { motion: found.motion, unsure: found.unsure })
+}
+
+#[derive(Deserialize)]
+struct Eyes {
+    area: [u32; 4],
+    eyes: Vec<Eye>,
+}
+
+/// For the preview: what a face looks like with closed eyes, see `lids::close`. Gets and returns raw
+/// pixels, returned after the color and the ends of the lashes of every eye.
+#[tauri::command(async)]
+pub fn closed_eyes(request: tauri::ipc::Request) -> Result<tauri::ipc::Response> {
+    let wrong = || Problem::from(std::io::Error::from(std::io::ErrorKind::InvalidData));
+    let tauri::ipc::InvokeBody::Raw(pixels) = request.body() else { return Err(wrong()) };
+    let eyes = request.headers().get("eyes").and_then(|e| serde_json::from_slice::<Eyes>(e.as_bytes()).ok());
+    let Eyes { area, eyes } = eyes.ok_or_else(wrong)?;
+    let part = RgbaImage::from_raw(area[2], area[3], pixels.clone()).ok_or_else(wrong)?;
+    let (face, lashes) = lids::close(&part, area, &eyes);
+    let numbers = lashes.iter().flat_map(|l| l.color.into_iter().chain(l.ends));
+    let mut bytes: Vec<u8> = numbers.flat_map(|n| (n as f32).to_le_bytes()).collect();
+    bytes.extend_from_slice(&face);
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Makes every version move that was never set up.

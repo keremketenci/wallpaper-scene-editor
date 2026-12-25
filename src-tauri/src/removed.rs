@@ -157,7 +157,7 @@ impl Project {
             self.save(&mut w)
         };
         if let Err(problem) = store() {
-            for part in ["", crate::motion::MASKS[0], crate::motion::MASKS[1], "_cigarette"] {
+            for part in ["", "_cigarette"].into_iter().chain(crate::motion::MASKS) {
                 let _ = self.remove_asset(&(v.asset() + part));
             }
             if v.picture().exists() {

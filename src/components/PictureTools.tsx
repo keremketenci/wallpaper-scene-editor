@@ -3,11 +3,11 @@ import { Maximize, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Before, PictureViewHandle } from "@/components/PictureView";
 import type { Background, Cut, Point, Stroke } from "@/lib/backend";
-import { BRUSH, isTyping, resized, RESTORES, useBrushKeys } from "@/lib/brush";
+import { isTyping, resized, RESTORES, usable, useBrushKeys } from "@/lib/brush";
 import type { Retouched } from "@/lib/retouch";
 import { ORIGINALS, type Original } from "@/lib/settings";
 import { useSettings } from "@/settings/SettingsContext";
-import { Info } from "@/components/Info";
+import { BrushSize } from "@/components/BrushSize";
 import { Button } from "@/shadcn/ui/button";
 import { Checkbox } from "@/shadcn/ui/checkbox";
 import { Slider } from "@/shadcn/ui/slider";
@@ -30,8 +30,9 @@ export function useBrush(
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [erase, setErase] = useState(true);
   const [radius, setRadius] = useState(14);
+  const [zoom, setZoom] = useState(1);
   const line = useRef<Stroke | null>(null);
-  const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger));
+  const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger, zoom));
   useBrushKeys(page, active ? { onSize: onBrushSize, onErase: setErase } : null);
 
   const undo = useCallback(() => {
@@ -68,14 +69,16 @@ export function useBrush(
     setErase,
     radius,
     setRadius,
+    zoom,
     locked,
     /** For the PictureView. */
     drawing: {
-      brush: { radius, erase, color: RESTORES },
+      brush: { radius: usable(radius, zoom), erase, color: RESTORES },
       onBrushSize,
+      onZoom: setZoom,
       onPress: (point: Point, zoom: number) => {
         if (locked || !result) return;
-        line.current = { erase, radius: radius / zoom / result.cut.factor, points: [toSource(point)] };
+        line.current = { erase, radius: usable(radius, zoom) / zoom / result.cut.factor, points: [toSource(point)] };
         result.retouched.draw(line.current, line.current.points);
         view.current?.redraw();
       },
@@ -117,19 +120,7 @@ export function BrushTools({ brush }: { brush: ReturnType<typeof useBrush> }) {
         <ToggleGroupItem value="erase">{t("tools.erase")}</ToggleGroupItem>
         <ToggleGroupItem value="restore">{t("tools.restore")}</ToggleGroupItem>
       </ToggleGroup>
-      <div className="flex items-center gap-2">
-        {t("tools.brush")}
-        <div className="w-20">
-          <Slider
-            aria-label={t("tools.brush")}
-            min={BRUSH.min}
-            max={BRUSH.max}
-            value={[brush.radius]}
-            onValueChange={(v) => brush.setRadius(single(v))}
-          />
-        </div>
-        <Info text={t("tools.brushHint")} below />
-      </div>
+      <BrushSize radius={brush.radius} onRadius={brush.setRadius} zoom={brush.zoom} hint={t("tools.brushHint")} />
       <Button
         variant="outline"
         size="sm"
@@ -158,7 +149,12 @@ export function BrushTools({ brush }: { brush: ReturnType<typeof useBrush> }) {
   );
 }
 
-export function ZoomTools({ view, hint }: { view: View; hint: boolean }) {
+interface ZoomToolsProps {
+  view: RefObject<Pick<PictureViewHandle, "zoom" | "fit"> | null>;
+  hint: boolean;
+}
+
+export function ZoomTools({ view, hint }: ZoomToolsProps) {
   const { t } = useTranslation();
   return (
     <div className="ml-auto flex items-center gap-1" title={t("tools.zoomHint")}>

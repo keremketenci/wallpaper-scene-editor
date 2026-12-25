@@ -9,6 +9,7 @@
 //! cargo run --example cli -- motion <key> <motion.json> <hair.png>
 //!                                                      how it moves, see motion.rs
 //! cargo run --example cli -- find <folder>             where all characters would move, see find.rs
+//! cargo run --example cli -- closed <folder>           the faces with closed eyes for these, see lids.rs
 //! cargo run --example cli -- find-all                  makes all characters move that were never set up
 //! cargo run --example cli -- display <changes.json>    clock, heart and so on, see display.rs
 //! cargo run --example cli -- same-motion <key>         like another version of the same pose
@@ -114,6 +115,21 @@ fn main() -> Any<()> {
             println!("{key} moves");
         }
         // Writes what the finder would do, without changing the wallpaper
+        ["closed", folder] => {
+            // The faces with closed eyes for what "find" wrote, in the form that the preview gets
+            for entry in fs::read_dir(folder)? {
+                let to = entry?.path();
+                let motion = Motion::from_file(serde_json::from_slice(&fs::read(to.join("motion.json"))?)?)?;
+                let hair = image::open(to.join("motion-hair.png"))?.into_luma8();
+                let key = to.file_name().unwrap_or_default().to_string_lossy().replace('_', "/");
+                let own = to.join("p.png");
+                let picture = if own.exists() { own } else { p.version(&key)?.picture() };
+                if let Some((face, lashes)) = motion.closed(&cutout::open(&picture)?, &hair) {
+                    face.save(to.join("face.png"))?;
+                    fs::write(to.join("lashes.json"), serde_json::to_string(&lashes)?)?;
+                }
+            }
+        }
         ["find", folder] => {
             let models = Models::load()?;
             for v in p.versions()? {

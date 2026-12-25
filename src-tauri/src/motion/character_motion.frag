@@ -27,19 +27,15 @@ uniform vec4 u_corners1; // {"material":"corners1","label":"Corners of eye 1","d
 uniform vec4 u_lids1; // {"material":"lids1","label":"Lids of eye 1","default":"0 0 0 0"}
 uniform vec4 u_corners2; // {"material":"corners2","label":"Corners of eye 2","default":"0 0 0 0"}
 uniform vec4 u_lids2; // {"material":"lids2","label":"Lids of eye 2","default":"0 0 0 0"}
-// Skin above and below each eye, each at the left, in the middle and at the right
-uniform vec3 u_above1a; // {"material":"above1a","label":"Skin above eye 1, left","default":"0.8 0.7 0.6"}
-uniform vec3 u_above1b; // {"material":"above1b","label":"Skin above eye 1, middle","default":"0.8 0.7 0.6"}
-uniform vec3 u_above1c; // {"material":"above1c","label":"Skin above eye 1, right","default":"0.8 0.7 0.6"}
-uniform vec3 u_below1a; // {"material":"below1a","label":"Skin below eye 1, left","default":"0.8 0.7 0.6"}
-uniform vec3 u_below1b; // {"material":"below1b","label":"Skin below eye 1, middle","default":"0.8 0.7 0.6"}
-uniform vec3 u_below1c; // {"material":"below1c","label":"Skin below eye 1, right","default":"0.8 0.7 0.6"}
-uniform vec3 u_above2a; // {"material":"above2a","label":"Skin above eye 2, left","default":"0.8 0.7 0.6"}
-uniform vec3 u_above2b; // {"material":"above2b","label":"Skin above eye 2, middle","default":"0.8 0.7 0.6"}
-uniform vec3 u_above2c; // {"material":"above2c","label":"Skin above eye 2, right","default":"0.8 0.7 0.6"}
-uniform vec3 u_below2a; // {"material":"below2a","label":"Skin below eye 2, left","default":"0.8 0.7 0.6"}
-uniform vec3 u_below2b; // {"material":"below2b","label":"Skin below eye 2, middle","default":"0.8 0.7 0.6"}
-uniform vec3 u_below2c; // {"material":"below2c","label":"Skin below eye 2, right","default":"0.8 0.7 0.6"}
+// The face around the eyes without them. Transparent where hair is in front of it
+uniform sampler2D g_Texture2; // {"label":"Face without eyes","default":"util/black"}
+// Left, top, width and height of that part of the picture
+uniform vec4 u_face; // {"material":"face","label":"Place of the face","default":"0 0 1 1"}
+// Color of the lashes, and their upper and lower edge at both corners
+uniform vec3 u_ink1; // {"material":"ink1","label":"Lashes of eye 1","default":"0 0 0"}
+uniform vec4 u_ends1; // {"material":"ends1","label":"Ends of the lashes of eye 1","default":"0 0 0 0"}
+uniform vec3 u_ink2; // {"material":"ink2","label":"Lashes of eye 2","default":"0 0 0"}
+uniform vec4 u_ends2; // {"material":"ends2","label":"Ends of the lashes of eye 2","default":"0 0 0 0"}
 uniform float u_lash; // {"material":"lash","label":"Thickness of the lashes","default":0.38}
 
 // Sway, breathing, hair and the ripples in it: 1 is normal, 0 is none
@@ -63,6 +59,13 @@ vec4 picture(vec2 p) {
 vec2 atMost(vec2 offset, float most) {
 	float part = dot(offset, offset) / (most * most);
 	return offset / pow(1.0 + part * part, 0.25);
+}
+
+// The same for a single value
+float upTo(float x, float most) {
+	float part = x / most;
+	part *= part;
+	return x / pow(1.0 + part * part, 0.25);
 }
 
 float bell(float x) {
@@ -108,6 +111,9 @@ vec2 bodyOffset(vec2 p) {
 	vec2 neck = u_chest.zw;
 	float torso = max(length(neck - waist), 1.0);
 	vec2 step_ = u_step * u_lower;
+	// Lungs get only so large, and a neck bends only so far
+	float air = upTo(body.w, 3.0);
+	float head = upTo(body.z, 3.0);
 
 	// From the feet to the head: leans like something that stands on the floor
 	float knee = length(knees - feet);
@@ -141,16 +147,18 @@ vec2 bodyOffset(vec2 p) {
 	float reach = length(bent);
 	// A neck that leans to one side bends in its own direction. The shoulder on that side stays where it is
 	if (reach > 1.0) turn = smoothstep(-0.2, 1.6, dot(fromNeck, bent) / (reach * reach)) * smoothstep(0.85, 1.15, along);
-	offset += vec2(-fromNeck.y, fromNeck.x) * body.z * 0.033 * turn;
+	// Less further away: a raised elbow or a hand next to the head is not part of it
+	turn /= 1.0 + dot(fromNeck, fromNeck) / (torso * torso * 0.64);
+	offset += vec2(-fromNeck.y, fromNeck.x) * head * 0.04 * turn;
 
 	// Breathing in lifts the shoulders and what is on them and widens the rib cage
 	float lift = smoothstep(0.05, 0.8, along) * mix(1.0, 0.6, smoothstep(0.95, 1.5, along));
-	offset += spine * torso * body.w * 0.029 * lift;
+	offset += spine * torso * air * 0.029 * lift;
 	float out_ = dot(p - chest, u_across);
 	float far = abs(out_) / max(u_width, 1.0);
 	float ribs = bell(dot(p - chest, vec2(u_across.y, -u_across.x)) / torso / 0.32);
 	float wide = min(far, 1.0) * (1.0 - smoothstep(1.0, 2.2, far)) * sign(out_);
-	offset += u_across * u_width * wide * ribs * body.w * 0.024;
+	offset += u_across * u_width * wide * ribs * air * 0.024;
 	return atMost(offset, torso * 0.2);
 }
 
@@ -181,9 +189,9 @@ vec2 hairOffset(vec2 p, vec4 mask) {
 	ripple /= sqrt(1.0 + ripple * ripple / 12.0);
 	float wave = 0.62 * sin(u_wind.z - down * 3.2 + strand * 0.8) + 0.38 * sin(u_wind.w - down * 5.5 + strand * 1.7);
 	float rise = sin(u_wind.z * 0.8 - down * 2.4 + strand + 1.3);
-	vec2 blown = vec2(push * 0.024 + ripple * 0.016 * wave, ripple * 0.005 * rise - abs(push) * 0.006);
+	vec2 blown = vec2(push * 0.025 + ripple * 0.0165 * wave, ripple * 0.005 * rise - abs(push) * 0.006);
 	// The further it is blown, the more it resists. Next to skin early, so that it does not drag it along
-	float most = mix(0.075, 0.03, mask.b);
+	float most = mix(0.062, 0.026, mask.b);
 	return torso * loose * blown / sqrt(1.0 + dot(blown, blown) / (most * most));
 }
 
@@ -194,53 +202,43 @@ float arch(float x, float top) {
 }
 
 // Puts the closed lid over the picture
-vec4 blink(vec4 color, vec2 p, vec4 corners, vec4 lids, vec3 aboveA, vec3 aboveB, vec3 aboveC, vec3 belowA, vec3 belowB, vec3 belowC, float closed) {
+vec4 blink(vec4 color, vec2 p, vec4 corners, vec4 lids, vec4 ends, vec3 ink, float closed) {
 	vec2 line_ = corners.zw - corners.xy;
 	float width = length(line_);
 	if (width < 1.0 || closed <= 0.0) return color;
 	vec2 right = line_ / width;
 	vec2 down = vec2(-right.y, right.x);
 	float x = dot(p - corners.xy, right) / width;
-	if (x <= 0.0 || x >= 1.0) return color;
 	float y = dot(p - corners.xy, down);
+	if (x <= -0.2 || x >= 1.2 || abs(y) > width) return color;
 	vec2 high = lids.xy - corners.xy;
 	vec2 low = lids.zw - corners.xy;
 	float top = dot(high, down) * arch(x, clamp(dot(high, right) / width, 0.2, 0.8));
 	float bottom = dot(low, down) * arch(x, clamp(dot(low, right) / width, 0.2, 0.8));
-	float open = max(bottom - top, 0.001);
-	float whole = max(dot(low - high, down), 1.0);
-	float lash = open * u_lash;
+	float shut = dot(low, down) * arch(x, clamp(dot(low, right) / width, 0.38, 0.62));
 
-	// The lashes slide down and become a little thinner
-	float thin = mix(1.0, 0.72, closed);
-	float edge = mix(top, bottom - lash * thin * 0.62, closed);
-	float below_ = edge + lash * thin;
+	// The lashes slide down and become a little thinner. At the corners they join what is left of them there
+	float lash = max(bottom - top, 0.0) * u_lash * mix(1.0, 0.72, closed);
+	float left_ = 1.0 - smoothstep(0.0, 0.4, x);
+	float right_ = smoothstep(0.6, 1.0, x);
+	float edge = mix(top, shut - lash * 0.62, closed);
+	float upper = edge + ends.x * left_ + ends.z * right_;
+	float lower = edge + lash + ends.y * left_ + ends.w * right_;
 	float soft = 0.8;
 
-	// Skin from above the old lashes to the new ones. Fades in, and towards the corners
-	float reach = max(whole, width * 0.35) * 0.27;
-	float skin = smoothstep(top - reach, top - reach * 0.45, y) * (1.0 - smoothstep(edge - soft, edge + soft, y));
-	skin *= smoothstep(0.0, 0.25, closed) * smoothstep(0.0, 0.06, x) * smoothstep(0.0, 0.06, 1.0 - x);
-	float depth = saturate((y - top + reach) / (whole + reach));
-	float second = smoothstep(0.1, 0.5, x);
-	float third = smoothstep(0.5, 0.9, x);
-	vec3 above = mix(mix(aboveA, aboveB, second), aboveC, third);
-	vec3 below = mix(mix(belowA, belowB, second), belowC, third);
-	// The lid is the skin above the eye, pulled down
-	vec3 lid = mix(above, below, depth * 0.4) * mix(1.0, 0.93, smoothstep(0.35, 1.0, (y - top) / max(edge - top, 1.0)));
-	// Above the eye there is skin already, only single lashes have to go
-	float other = smoothstep(0.03, 0.12, length(color.rgb - lid));
-	color.rgb = mix(color.rgb, lid, skin * max(other, smoothstep(top - soft, top + soft * 2.0, y)));
-
-	vec2 from = p + down * (top + (y - edge) / thin - y);
-	float band = smoothstep(edge - soft, edge + soft, y) * (1.0 - smoothstep(below_ - soft, below_ + soft, y));
-	vec4 lashes = picture(from);
-	float hidden = smoothstep(0.3, 0.7, texSample2D(g_Texture1, from / u_size).g);
-	lashes.rgb = mix(lashes.rgb, vec3(0.05, 0.04, 0.05), hidden);
-	// Nothing of the eye shines through at the lower edge of the lashes
-	float light = dot(lashes.rgb, vec3(0.3, 0.6, 0.1));
-	lashes.rgb = mix(lashes.rgb, vec3(0.05, 0.04, 0.05), closed * smoothstep(0.2, 0.45, light) * smoothstep(0.35, 0.6, (y - edge) / max(lash * thin, 0.001)));
-	color.rgb = mix(color.rgb, lashes.rgb, band * smoothstep(0.0, 0.08, closed));
+	// The skin follows them. In the end nothing of the eye is left, also not below them
+	vec4 lid = texSample2D(g_Texture2, (p - u_face.xy) / u_face.zw);
+	// Hair stays in front of the lashes
+	float front = smoothstep(0.1, 0.9, (1.0 - lid.a) * 2.0);
+	float skin = smoothstep(0.0, 0.2, closed) * (1.0 - smoothstep(upper - soft, upper + soft, y));
+	skin = max(skin, smoothstep(0.8, 1.0, closed));
+	// Rounder towards the lashes
+	float round_ = smoothstep(0.3, 1.0, (y - top) / max(upper - top, 1.0)) * (1.0 - smoothstep(upper, lower + 1.0, y));
+	lid.rgb *= 1.0 - 0.06 * round_ * (1.0 - front);
+	color.rgb = mix(color.rgb, lid.rgb, skin);
+	float band = smoothstep(upper - soft, upper + soft, y) * (1.0 - smoothstep(lower - soft, lower + soft, y));
+	band *= smoothstep(0.0, 1.5, lower - upper) * smoothstep(-0.01, 0.01, x) * smoothstep(-0.01, 0.01, 1.0 - x) * smoothstep(0.0, 0.1, closed) * (1.0 - front);
+	color.rgb = mix(color.rgb, ink, band);
 	return color;
 }
 
@@ -262,11 +260,8 @@ void main() {
 	p -= inside(p, offset);
 	vec4 color = picture(p);
 	if (u_blink > 0.0) {
-		// Hair stays in front of the eyes
-		float front = smoothstep(0.3, 0.7, texSample2D(g_Texture1, p / u_size).g);
-		vec4 eyes = blink(color, p, u_corners1, u_lids1, u_above1a, u_above1b, u_above1c, u_below1a, u_below1b, u_below1c, u_blink);
-		eyes = blink(eyes, p, u_corners2, u_lids2, u_above2a, u_above2b, u_above2c, u_below2a, u_below2b, u_below2c, u_blink);
-		color.rgb = mix(eyes.rgb, color.rgb, front);
+		color = blink(color, p, u_corners1, u_lids1, u_ends1, u_ink1, u_blink);
+		color = blink(color, p, u_corners2, u_lids2, u_ends2, u_ink2, u_blink);
 	}
 	gl_FragColor = color;
 }

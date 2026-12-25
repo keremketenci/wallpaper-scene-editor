@@ -1,8 +1,29 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Point } from "@/lib/backend";
 
+/** Lines thinner than this fill single pixels, so a smaller brush would not paint less. In pixels. */
+const THIN = 1.5;
+
+/** Radius in pixels that paints exactly one of them. Just below the limit, so that the next size is larger. */
+const SINGLE = 0.49 * THIN;
+
 /** Radius of a brush on the screen. */
-export const BRUSH = { min: 1, max: 80 };
+const BRUSH = { min: SINGLE, max: 80 };
+
+/** The smallest brush while the picture is shown `zoom` times as large: one pixel of it. */
+const smallest = (zoom: number) => Math.min(BRUSH.max / 2, Math.max(BRUSH.min, SINGLE * zoom));
+
+/** The brush as it can be used now. The smallest one stays the smallest one when the zoom changes. */
+export const usable = (radius: number, zoom: number) => Math.max(smallest(zoom), radius);
+
+const kept = (radius: number, zoom: number) =>
+  radius <= smallest(zoom) * 1.001 ? BRUSH.min : Math.min(BRUSH.max, radius);
+
+/** Where a brush is on its slider, from 0 to 1. Every step of the mouse wheel is about equally far. */
+export const sizeToPart = (radius: number, zoom: number) =>
+  Math.log(usable(radius, zoom) / smallest(zoom)) / Math.log(BRUSH.max / smallest(zoom));
+export const partToSize = (part: number, zoom: number) =>
+  kept(smallest(zoom) * (BRUSH.max / smallest(zoom)) ** part, zoom);
 
 /** Colors of the ring around the pointer. */
 export const ERASES = "#ef4444";
@@ -22,7 +43,7 @@ export interface Brush {
  * around them; `retouch` in cutout.rs does the same.
  */
 export function drawLine(context: CanvasRenderingContext2D, points: Point[], width: number, style: string | CanvasPattern) {
-  if (width < 1.5) {
+  if (width < THIN) {
     context.fillStyle = style;
     points.forEach((point, i) => {
       const [x, y] = point.map(Math.floor);
@@ -35,6 +56,14 @@ export function drawLine(context: CanvasRenderingContext2D, points: Point[], wid
     });
     return;
   }
+  if (points.every(([x, y]) => x === points[0][0] && y === points[0][1])) {
+    // A line without any length would not be drawn
+    context.fillStyle = style;
+    context.beginPath();
+    context.arc(...points[0], width / 2, 0, 2 * Math.PI);
+    context.fill();
+    return;
+  }
   context.strokeStyle = style;
   context.lineWidth = width;
   context.lineCap = context.lineJoin = "round";
@@ -45,9 +74,9 @@ export function drawLine(context: CanvasRenderingContext2D, points: Point[], wid
 }
 
 /** One step larger or smaller, by about a seventh. */
-export function resized(radius: number, larger: boolean): number {
-  const next = larger ? Math.max(radius + 1, radius * 1.15) : Math.min(radius - 1, radius / 1.15);
-  return Math.min(BRUSH.max, Math.max(BRUSH.min, Math.round(next)));
+export function resized(radius: number, larger: boolean, zoom: number): number {
+  const now = usable(radius, zoom);
+  return kept(larger ? now * 1.15 : now / 1.15, zoom);
 }
 
 /** The key belongs to a text field. Sliders have an input too, but nothing can be typed there. */

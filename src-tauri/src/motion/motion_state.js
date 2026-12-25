@@ -78,8 +78,12 @@ export function createMotion() {
 		const moved = dt > 0 ? (place - hair.before) / dt : 0;
 		hair.before = place;
 		const wind = strength.hair * (0.95 * gust - 0.2 + 0.15 * wave(3.7, 0, hair.time));
-		hair.speed += (7 * (wind - hair.x) - 2.6 * hair.speed - 1.6 * moved * strength.hair) * fast;
-		hair.x += hair.speed * fast;
+		// In small steps, a pendulum gets out of control in large ones
+		const steps = Math.ceil(fast / 0.03);
+		for (let i = 0; i < steps; i++) {
+			hair.speed += (7 * (wind - hair.x) - 2.6 * hair.speed - 1.6 * moved * strength.hair) * fast / steps;
+			hair.x += hair.speed * fast / steps;
+		}
 		// Ripples run faster with more wind
 		hair.slow = (hair.slow + fast * (1.5 + 1.3 * gust)) % (TURN * 5);
 		hair.fast = (hair.fast + fast * (2.5 + 2.4 * gust)) % TURN;
@@ -89,7 +93,8 @@ export function createMotion() {
 			lids.wait -= dt / wanted.blink.pause;
 			lids.time = 0;
 		} else {
-			lids.time += dt * wanted.blink.speed;
+			// Always long enough to be seen, and never as if falling asleep
+			lids.time += dt * Math.min(Math.max(wanted.blink.speed, 0.25), 2.5);
 			closed = lidAt(lids.time, lids.parts);
 			if (lids.time > lids.parts[0] + lids.parts[1] + lids.parts[2]) {
 				// Sometimes twice in a row, sometimes slowly
@@ -124,8 +129,10 @@ function lineOf({ feet, waist, chest, neck, head = neck, knees = feet, hips = wa
  */
 export function bodyOffset([x, y], points, body, step) {
 	const { feet, waist, chest, neck, head: skull = neck, width, across, sway, legs, breathing } = points;
-	const [lean, head] = [body[0] * sway, body[2] * sway];
-	const air = body[3] * breathing;
+	const upTo = (n, most) => n / Math.pow(1 + Math.pow(n / most, 4), 0.25);
+	const lean = body[0] * sway;
+	const head = upTo(body[2] * sway, 3);
+	const air = upTo(body[3] * breathing, 3);
 	const [hip, knee, dip] = [body[1], ...step].map((n) => n * legs);
 	const dot = (ax, ay, bx, by) => ax * bx + ay * by;
 	const bell = (n) => Math.exp(-n * n);
@@ -167,7 +174,8 @@ export function bodyOffset([x, y], points, body, step) {
 	const above = reach > 1
 		? smoothstep(-0.2, 1.6, dot(x - neck[0], y - neck[1], ...bent) / (reach * reach)) * smoothstep(0.85, 1.15, along)
 		: smoothstep(0.98, 1.5, along);
-	const turn = head * 0.033 * above;
+	const beside = Math.pow(x - neck[0], 2) + Math.pow(y - neck[1], 2);
+	const turn = head * 0.04 * above / (1 + beside / (torso * torso * 0.64));
 	const lift = torso * air * 0.029 * smoothstep(0.05, 0.8, along) * (1 - 0.4 * smoothstep(0.95, 1.5, along));
 	const out = dot(x - chest[0], y - chest[1], ...across);
 	const far = Math.abs(out) / Math.max(width, 1);

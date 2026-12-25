@@ -174,7 +174,7 @@ export function outline(eye: Eye): Point[] {
 type Color = [number, number, number];
 type Tones = [Color, Color, Color];
 
-/** The skin above and below an eye, each at three places, the same as `tones_of` in motion.rs. */
+/** The skin above and below an eye, each at three places. */
 function tones(eye: Eye, { width: w, height: h, data }: ImageData): [Tones, Tones] {
   const { a, width, right, down } = axes(eye);
   const spots = (lid: Point, side: number, column: number): Color[] => {
@@ -212,6 +212,45 @@ function tones(eye: Eye, { width: w, height: h, data }: ImageData): [Tones, Tone
     const row = usual(only.flat(), place) ?? skin;
     return only.map((c) => (c.length < 8 ? row : (usual(c, place) ?? row)));
   }) as [Tones, Tones];
+}
+
+/** Left, top, width and height of what changes when the eyes close, the same as `area` in lids.rs. */
+function faceArea(eyes: Eye[], { width, height }: ImageData): [number, number, number, number] {
+  const points = eyes.flatMap((e) => [...e.corners, e.top, e.bottom]);
+  const room = Math.max(...eyes.map((e) => axes(e).width)) * 0.9;
+  const [x, y, right, bottom] = [0, 1, 2, 3].map((i) => {
+    const all = points.map((p) => p[i % 2]);
+    const at = i < 2 ? Math.min(...all) - room : Math.max(...all) + room;
+    return Math.min(i % 2 ? height : width, Math.max(0, Math.round(at)));
+  });
+  return [x, y, Math.max(1, right - x), Math.max(1, bottom - y)];
+}
+
+/** What is needed to fill in the face behind the eyes: the picture around them, without the painted hair. */
+export function aroundEyes(eyes: Eye[], picture: ImageData, painted: Painted) {
+  const area = faceArea(eyes, picture);
+  const [left, top, width, height] = area;
+  const hair = painted.pixels(...area).data;
+  const part = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const from = ((top + y) * picture.width + left) * 4;
+    part.set(picture.data.subarray(from, from + width * 4), y * width * 4);
+  }
+  for (let i = 3; i < part.length; i += 4) part[i] = Math.min(part[i], 255 - hair[i]);
+  return { area, part };
+}
+
+export interface ClosedEyes {
+  area: [number, number, number, number];
+  lashes: { color: number[]; ends: number[] }[];
+  face: ImageData;
+}
+
+/** What `closed_eyes` in commands.rs returns. */
+export function closedEyes(area: ClosedEyes["area"], count: number, bytes: ArrayBuffer): ClosedEyes {
+  const numbers = [...new Float32Array(bytes, 0, count * 7)];
+  const lashes = [...Array(count).keys()].map((i) => ({ color: numbers.slice(i * 7, i * 7 + 3), ends: numbers.slice(i * 7 + 3, i * 7 + 7) }));
+  return { area, lashes, face: new ImageData(new Uint8ClampedArray(bytes, count * 28), area[2], area[3]) };
 }
 
 export interface Line {
@@ -554,6 +593,11 @@ export class Painted {
     return far.length ? Math.round(far[Math.floor(far.length * 0.98)]) : 0;
   }
 
+  /** A part of what is painted; how much of it is in the alpha channel. */
+  pixels(x: number, y: number, width: number, height: number): ImageData {
+    return this.context.getImageData(x, y, width, height);
+  }
+
   /** What the effect reads, the same as `mask` in motion.rs. */
   mask(motion: Motion, picture: ImageData): ImageData {
     const [width, height] = [picture.width, picture.height].map((n) => Math.ceil(n / PART));
@@ -628,7 +672,9 @@ export class MovingPicture {
   private readonly places = new Map<string, WebGLUniformLocation | null>();
   private readonly picture: WebGLTexture;
   private readonly mask: WebGLTexture;
+  private readonly face: WebGLTexture;
   private room = -1;
+  private hasFace = false;
   private next = createMotion();
   /** How strong is told to the shader, see `setUp`. */
   private wanted: Wanted = {
@@ -660,8 +706,10 @@ export class MovingPicture {
     gl.enableVertexAttribArray(place);
     gl.vertexAttribPointer(place, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1i(gl.getUniformLocation(this.program, "g_Texture1"), 1);
+    gl.uniform1i(gl.getUniformLocation(this.program, "g_Texture2"), 2);
     this.picture = this.texture(0);
     this.mask = this.texture(1);
+    this.face = this.texture(2);
   }
 
   private texture(unit: number): WebGLTexture {
@@ -727,18 +775,28 @@ export class MovingPicture {
       const { a, b } = eye ? axes(eye) : { a: [0, 0], b: [0, 0] };
       this.set(`corners${i + 1}`, ...a, ...b);
       this.set(`lids${i + 1}`, ...(eye ? [...eye.top, ...eye.bottom] : [0, 0, 0, 0]));
-      if (!eye) continue;
-      const [above, below] = tones(eye, this.pixels);
-      above.forEach((c, k) => this.set(`above${i + 1}${"abc"[k]}`, ...c));
-      below.forEach((c, k) => this.set(`below${i + 1}${"abc"[k]}`, ...c));
     }
+  }
+
+  /** The face without the eyes, for the same eyes as in `setUp`. */
+  setFace({ area, lashes, face }: ClosedEyes) {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.face);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, face);
+    this.set("face", ...area);
+    this.hasFace = true;
+    lashes.forEach(({ color, ends }, i) => {
+      this.set(`ink${i + 1}`, ...color);
+      this.set(`ends${i + 1}`, ...ends);
+    });
   }
 
   private show({ body, step, wind, blink }: MotionState) {
     this.set("body", ...body);
     this.set("step", ...step);
     this.set("wind", ...wind);
-    this.set("blink", blink);
+    this.set("blink", this.hasFace ? blink : 0);
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4);
   }

@@ -255,6 +255,9 @@ export const backend = {
     invoke<void>("save_edit", { key, strokes, tip, items }),
   /** null if it was never set up. */
   motion: (key: string) => invoke<Motion | null>("motion", { key }),
+  /** The face with closed eyes, from raw pixels. See `aroundEyes` and `closedEyes` in motion.ts. */
+  closedEyes: (area: number[], eyes: Eye[], part: Uint8Array) =>
+    invoke<ArrayBuffer>("closed_eyes", part, { headers: { eyes: JSON.stringify({ area, eyes }) } }),
   /** From another version of the same pose, null if there is none that moves. */
   poseMotion: (key: string) => invoke<Motion | null>("pose_motion", { key }),
   /** Looks for it on the picture. The hair is the picture `found-hair/<key>`. */

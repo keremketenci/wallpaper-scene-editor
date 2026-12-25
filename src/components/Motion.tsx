@@ -3,9 +3,10 @@ import { CircleHelp, Eye as EyeIcon, Pause, Play, Undo2, WandSparkles } from "lu
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
 import { finder } from "@/components/Finder";
+import { BrushSize } from "@/components/BrushSize";
 import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
-import { MotionGuide } from "@/components/MotionGuide";
+import { MotionGuide, numberOf } from "@/components/MotionGuide";
 import { ZoomTools } from "@/components/PictureTools";
 import { PictureView, type PictureViewHandle } from "@/components/PictureView";
 import { VersionList } from "@/components/VersionList";
@@ -20,13 +21,28 @@ import {
   type Unsure,
   type Version,
 } from "@/lib/backend";
-import { BRUSH, isTyping, resized, useBrushKeys } from "@/lib/brush";
+import { isTyping, resized, usable, useBrushKeys } from "@/lib/brush";
 import { cssColor } from "@/lib/color";
 import { CHECK, CHECK_COLOR } from "@/lib/screen";
 import { shrunk } from "@/lib/canvas";
 import { useHistory } from "@/lib/history";
 import { PAINTS } from "@/lib/settings";
-import { chestAxis, guess, guessEye, guessHairTop, guessHead, jointsOf, MovingPicture, outline, Painted, pixelsOf, roomOf, type Line } from "@/lib/motion";
+import {
+  aroundEyes,
+  chestAxis,
+  closedEyes,
+  guess,
+  guessEye,
+  guessHairTop,
+  guessHead,
+  jointsOf,
+  MovingPicture,
+  outline,
+  Painted,
+  pixelsOf,
+  roomOf,
+  type Line,
+} from "@/lib/motion";
 import { useBusy, useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
 import { Button } from "@/shadcn/ui/button";
@@ -50,17 +66,16 @@ interface Selected {
 type Mode = "body" | "eyes" | "hair";
 /** Where a body bends, next to the points that every one needs. */
 type Joint = "head" | "hips" | "knees";
+const JOINTS: Joint[] = ["head", "hips", "knees"];
 type Showing = "points" | "moving" | "closed";
 
 /** A point that can be dragged. */
 interface Handle {
   name: string;
+  /** Which one it is in the guide. */
+  number: number;
   at: Point;
   color: string;
-  /** Not there yet: it can be added by dragging it. */
-  spare?: boolean;
-  /** Not needed for every pose, so it can be taken away again. */
-  remove?: (motion: Movement) => Movement;
   /** Where its name is written, from the point; to the right if missing. */
   side?: Point;
   move: (motion: Movement, to: Point) => Movement;
@@ -77,7 +92,7 @@ function handlesOf(motion: Movement, mode: Mode, paint: string, t: (key: string)
     const { hair } = motion;
     if (!hair) return [];
     const move = (m: Movement, top: Point) => (m.hair ? { ...m, hair: { ...m.hair, top } } : m);
-    return [{ name: t("motion.hairTop"), at: hair.top, color: paint, move }];
+    return [{ name: t("motion.hairTop"), number: numberOf(mode, "hairTop"), at: hair.top, color: paint, move }];
   }
   if (mode === "eyes") {
     return motion.eyes.flatMap((eye, i) => {
@@ -89,39 +104,33 @@ function handlesOf(motion: Movement, mode: Mode, paint: string, t: (key: string)
         ...m,
         eyes: m.eyes.map((e, k) => (k === i ? { ...e, ...part(to) } : e)),
       });
+      const named = (step: string) => ({ name: t(`motion.${step}`), number: numberOf(mode, step), color });
       return [
-        { name: t("motion.corner"), at: eye.corners[0], color, side: left, move: change((to) => ({ corners: [to, eye.corners[1]] })) },
-        { name: t("motion.corner"), at: eye.corners[1], color, side: right, move: change((to) => ({ corners: [eye.corners[0], to] })) },
-        { name: t("motion.lidTop"), at: eye.top, color, side: [0, -1], move: change((top) => ({ top })) },
-        { name: t("motion.lidBottom"), at: eye.bottom, color, side: [0, 1], move: change((bottom) => ({ bottom })) },
+        { ...named("corner"), at: eye.corners[0], side: left, move: change((to) => ({ corners: [to, eye.corners[1]] })) },
+        { ...named("corner"), at: eye.corners[1], side: right, move: change((to) => ({ corners: [eye.corners[0], to] })) },
+        { ...named("lidTop"), at: eye.top, side: [0, -1], move: change((top) => ({ top })) },
+        { ...named("lidBottom"), at: eye.bottom, side: [0, 1], move: change((bottom) => ({ bottom })) },
       ];
     });
   }
   const across = chestAxis(motion);
   const side: Point = [motion.chest[0] + across[0] * motion.width, motion.chest[1] + across[1] * motion.width];
+  const named = (step: string) => ({ name: t(`motion.${step}`), number: numberOf(mode, step), color: BODY });
   const parts = ["neck", "chest", "waist", "feet"] as const;
-  const [knees, hips] = jointsOf(motion);
-  // Someone who sits does not bend the knees
-  const joints = [["head", guessHead(motion)], ["hips", hips], ...(motion.legs.strength > 0 ? [["knees", knees]] : [])] as [Joint, Point][];
   return [
     ...parts.map((part) => ({
-      name: t(`motion.${part}`),
+      ...named(part),
       at: motion[part],
-      color: BODY,
       move: (m: Movement, to: Point) => ({ ...m, [part]: to }),
     })),
-    ...joints.map(([part, usual]) => ({
-      name: t(`motion.${part}`),
-      at: motion[part] ?? usual,
-      color: BODY,
-      spare: !motion[part],
-      move: (m: Movement, to: Point) => ({ ...m, [part]: to }),
-      remove: (m: Movement) => ({ ...m, [part]: null }),
-    })),
+    ...JOINTS.flatMap((part) => {
+      const at = motion[part];
+      const move = (m: Movement, to: Point) => ({ ...m, [part]: to });
+      return at ? [{ ...named(part), at, move }] : [];
+    }),
     {
-      name: t("motion.width"),
+      ...named("width"),
       at: side,
-      color: BODY,
       move: (m, to) => {
         const [x, y] = [to[0] - m.chest[0], to[1] - m.chest[1]];
         const width = Math.hypot(x, y);
@@ -130,6 +139,13 @@ function handlesOf(motion: Movement, mode: Mode, paint: string, t: (key: string)
       },
     },
   ];
+}
+
+/** Adds a joint where it probably is, or takes it away. */
+function withJoint(motion: Movement, part: Joint, on: boolean): Movement {
+  const [knees, hips] = jointsOf(motion);
+  const usual = { head: guessHead(motion), hips, knees };
+  return { ...motion, [part]: on ? usual[part] : null };
 }
 
 /** The line from the feet to the head, with the joints that were placed. */
@@ -170,6 +186,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const [erase, setErase] = useState(false);
   const [similar, setSimilar] = useState(true);
   const [radius, setRadius] = useState(24);
+  const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useBusy("motion");
   const [message, setMessage] = useState<MessageContent | null>(null);
 
@@ -186,8 +203,6 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   /** The name of the point that is dragged. */
   const [grabbed, setGrabbed] = useState<string | null>(null);
   const dragged = useRef<{ handle: Handle; index: number } | null>(null);
-  /** For double clicks. */
-  const clicked = useRef({ name: "", time: 0 });
   const line = useRef<Line | null>(null);
 
   const versions = overview?.versions ?? [];
@@ -275,6 +290,25 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     if (showing === "closed") selected.moving.closeEyes();
     view.current?.redraw();
   }, [selected, motion, showing, lines, hairFrom]);
+
+  // The face behind the eyes is filled in by the backend, as for the wallpaper
+  const eyes = motion?.eyes;
+  const still = showing === "points";
+  const closed = showing === "closed";
+  useEffect(() => {
+    if (!selected || !eyes?.length || still) return;
+    let wanted = true;
+    const { area, part } = aroundEyes(eyes, selected.pixels, selected.painted);
+    backend.closedEyes(area, eyes, part).then((bytes) => {
+      if (!wanted) return;
+      selected.moving.setFace(closedEyes(area, eyes.length, bytes));
+      if (closed) selected.moving.closeEyes();
+      view.current?.redraw();
+    }, fail);
+    return () => {
+      wanted = false;
+    };
+  }, [selected, eyes, still, closed, lines, hairFrom, fail]);
 
   useEffect(() => {
     if (!selected || showing !== "moving" || !active) return;
@@ -500,7 +534,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   const handles = motion && showing === "points" ? handlesOf(motion, mode, settings.paint, t) : [];
   const painting = mode === "hair" && !!motion?.hair && showing === "points";
 
-  const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger));
+  const onBrushSize = (larger: boolean) => setRadius((r) => resized(r, larger, zoom));
   useBrushKeys(page, painting ? { onSize: onBrushSize, onErase: setErase } : null);
 
   const onYellow = painting && (yellow ?? yellowIsBetter);
@@ -534,27 +568,28 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     if (mode !== "body") {
       motion.eyes.forEach((e, i) => path(outline(e), EYES[i], true));
     }
-    context.font = "12px system-ui, sans-serif";
     context.textBaseline = "middle";
-    for (const { at, color, name, spare: missing, side: [dx, dy] = [1, 0] } of handles) {
+    for (const { at, color, name, number, side: [dx, dy] = [1, 0] } of handles) {
       const [x, y] = place(at);
-      context.globalAlpha = missing ? 0.6 : 1;
       context.beginPath();
-      context.arc(x, y, missing ? 4 : 6, 0, 2 * Math.PI);
+      context.arc(x, y, 8, 0, 2 * Math.PI);
       context.fillStyle = color;
       context.fill();
       context.lineWidth = 2;
       context.strokeStyle = "#000";
       context.stroke();
+      context.font = "bold 11px system-ui, sans-serif";
+      context.textAlign = "center";
+      context.fillStyle = "#000";
+      context.fillText(String(number), x, y + 0.5);
+      context.font = "12px system-ui, sans-serif";
       context.lineWidth = 3;
       context.textAlign = dx ? (dx > 0 ? "left" : "right") : "center";
-      const [tx, ty] = [x + dx * 11, y + dy * 16];
-      const text = missing ? `+ ${name}` : name;
-      context.strokeText(text, tx, ty);
+      const [tx, ty] = [x + dx * 13, y + dy * 18];
+      context.strokeText(name, tx, ty);
       context.fillStyle = "#fff";
-      context.fillText(text, tx, ty);
+      context.fillText(name, tx, ty);
     }
-    context.globalAlpha = 1;
   };
 
   const onPress = (point: Point, zoom: number) => {
@@ -567,17 +602,8 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
     });
     const found = dragged.current as { handle: Handle } | null;
     setGrabbed(found?.handle.name ?? null);
-    const now = performance.now();
-    const twice = found && clicked.current.name === found.handle.name && now - clicked.current.time < 400;
-    clicked.current = { name: found?.handle.name ?? "", time: found?.handle.spare ? 0 : now };
-    if (twice && found.handle.remove) {
-      setMotion(found.handle.remove(motion));
-      dragged.current = null;
-      return;
-    }
-    if (found?.handle.spare) setMotion(found.handle.move(motion, found.handle.at));
     if (found || !painting) return;
-    line.current = { erase, similar, eyes: motion!.eyes, radius: radius / zoom, points: [point] };
+    line.current = { erase, similar, eyes: motion!.eyes, radius: usable(radius, zoom) / zoom, points: [point] };
     selected.painted.draw(line.current, line.current.points);
     view.current?.redraw();
   };
@@ -683,6 +709,12 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
               <div className="flex items-center gap-1">
                 {t("motion.joints")}
                 <Info text={t("motion.jointsHint")} below />
+                {JOINTS.map((part) => (
+                  <label key={part} className="ml-2 flex items-center gap-1.5">
+                    <Checkbox checked={!!motion[part]} onCheckedChange={(on) => setMotion(withJoint(motion, part, on))} />
+                    {t(`motion.${part}`)}
+                  </label>
+                ))}
               </div>
             )}
             {mode === "eyes" && motion.eyes.length > 0 && showing !== "moving" && (
@@ -707,19 +739,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
                   <ToggleGroupItem value="paint">{t("motion.paint")}</ToggleGroupItem>
                   <ToggleGroupItem value="erase">{t("tools.erase")}</ToggleGroupItem>
                 </ToggleGroup>
-                <div className="flex items-center gap-2">
-                  {t("tools.brush")}
-                  <div className="w-20">
-                    <Slider
-                      aria-label={t("tools.brush")}
-                      min={BRUSH.min}
-                      max={BRUSH.max}
-                      value={[radius]}
-                      onValueChange={(v) => setRadius(single(v))}
-                    />
-                  </div>
-                  <Info text={t("motion.brushHint")} below />
-                </div>
+                <BrushSize radius={radius} onRadius={setRadius} zoom={zoom} hint={t("motion.brushHint")} />
                 <label className={`flex items-center gap-2 ${erase ? "opacity-50" : ""}`} title={t("motion.similarHint")}>
                   <Checkbox checked={similar} disabled={erase} onCheckedChange={(on) => setSimilar(on)} />
                   {t("motion.similar")}
@@ -777,8 +797,9 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
               room={motion && showing !== "points" ? roomOf(motion) : 0}
               bounds={motion && mode === "body" && showing === "points" ? bounds : undefined}
               background={onYellow ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31])}
-              brush={painting ? { radius, erase, color: settings.paint } : undefined}
+              brush={painting ? { radius: usable(radius, zoom), erase, color: settings.paint } : undefined}
               onBrushSize={onBrushSize}
+              onZoom={setZoom}
               overlay={overlay}
               onPress={onPress}
               onDrag={onDrag}

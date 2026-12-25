@@ -194,22 +194,21 @@ pub fn bounds(m: &GrayImage) -> Option<[i64; 4]> {
     b
 }
 
-/// Keeps the connected white parts for which `keep(area, touches the edge)` is true.
-pub fn keep_parts(m: &GrayImage, keep: impl Fn(usize, bool) -> bool) -> GrayImage {
+/// The connected white parts, each as the places of its pixels.
+pub fn parts(m: &GrayImage) -> Vec<Vec<usize>> {
     let (w, h) = (m.width() as usize, m.height() as usize);
-    let mut out = GrayImage::new(m.width(), m.height());
     let mut seen = vec![false; w * h];
+    let mut all = Vec::new();
     for start in 0..w * h {
         if seen[start] || m.as_raw()[start] == 0 {
             continue;
         }
-        let (mut part, mut next, mut edge) = (vec![start], 0, false);
+        let (mut part, mut next) = (vec![start], 0);
         seen[start] = true;
         while next < part.len() {
             let i = part[next];
             next += 1;
             let (x, y) = (i % w, i / w);
-            edge |= x == 0 || y == 0 || x == w - 1 || y == h - 1;
             let around = [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)];
             for (inside, n) in around {
                 if inside && !seen[n] && m.as_raw()[n] > 0 {
@@ -218,6 +217,17 @@ pub fn keep_parts(m: &GrayImage, keep: impl Fn(usize, bool) -> bool) -> GrayImag
                 }
             }
         }
+        all.push(part);
+    }
+    all
+}
+
+/// Keeps the connected white parts for which `keep(area, touches the edge)` is true.
+pub fn keep_parts(m: &GrayImage, keep: impl Fn(usize, bool) -> bool) -> GrayImage {
+    let (w, h) = (m.width() as usize, m.height() as usize);
+    let mut out = GrayImage::new(m.width(), m.height());
+    for part in parts(m) {
+        let edge = part.iter().any(|i| i % w == 0 || i / w == 0 || i % w == w - 1 || i / w == h - 1);
         if keep(part.len(), edge) {
             part.into_iter().for_each(|i| out.as_mut()[i] = 255);
         }

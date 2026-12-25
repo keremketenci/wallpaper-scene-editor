@@ -45,6 +45,8 @@ interface PictureViewProps {
   brush?: Brush;
   /** Ctrl and the mouse wheel. */
   onBrushSize?: (larger: boolean) => void;
+  /** Called when the picture is shown in another size. */
+  onZoom?: (zoom: number) => void;
   onPress?: (point: Point, zoom: number) => void;
   onDrag?: (point: Point) => void;
   onRelease?: () => void;
@@ -66,6 +68,7 @@ export function PictureView(props: PictureViewProps) {
   const view = useRef({ k: 1, x: 0, y: 0, fitted: true });
   const pointer = useRef<Point | null>(null);
   const spare = useRef<HTMLCanvasElement[]>([]);
+  const told = useRef(0);
 
   const sides = before?.where === "beside" ? 2 : 1;
   /** Of one side. */
@@ -94,6 +97,7 @@ export function PictureView(props: PictureViewProps) {
       const { context, height: high } = startDrawing(canvas.current);
       if (!image) return;
       const { k, x, y } = view.current;
+      if (told.current !== k) props.onZoom?.((told.current = k));
       const side = wide(canvas.current);
       /** Draws into one side only. */
       const on = (index: number, draw: () => void) => {

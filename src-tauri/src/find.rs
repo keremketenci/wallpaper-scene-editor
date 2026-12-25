@@ -530,7 +530,7 @@ fn eye_of(sizes: &Sizes, marks: &[Mark], points: [usize; 6], outer: usize) -> Op
         let u = a[0] + (b[0] - a[0]) * top;
         place(u, line(u) + height)
     };
-    Some(Eye { corners: [place(a[0], a[1]), place(b[0], b[1])], top: at(high, above), bottom: at(low, below), tones: None })
+    Some(Eye { corners: [place(a[0], a[1]), place(b[0], b[1])], top: at(high, above), bottom: at(low, below), lashes: None })
 }
 
 /// How much a point counts that is this far below its lid. Lashes stick out to one side only.
@@ -617,6 +617,94 @@ fn inverse(m: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     };
     let whole = (0..3).map(|k| m[0][k] * part(0, k)).sum::<f64>();
     [0, 1, 2].map(|i| [0, 1, 2].map(|k| part(k, i) / whole))
+}
+
+/// What was taken for hair but lies on it: glasses, a headband, the fingernails of a hand at the head. They may
+/// have the colors of gray hair, and hair can be seen through glasses. But they start somewhere darker than all
+/// the hair and end at a clear edge, or a frame or a finger is around them.
+fn things_on(found: &GrayImage, small: &RgbaImage, size: f64, is_face: impl Fn(u32, u32) -> bool) -> GrayImage {
+    let odd = |n: f64| (n as u32).max(1) * 2 + 1;
+    let (w, h) = found.dimensions();
+    let white = |is: bool| Luma([if is { 255 } else { 0 }]);
+    let solid = |x: u32, y: u32| small.get_pixel(x, y).0[3] > 60;
+    let light = |x: u32, y: u32| {
+        let [r, g, b, _] = small.get_pixel(x, y).0.map(u32::from);
+        (3 * r + 6 * g + b) / 10
+    };
+    let usual = |part: &GrayImage| {
+        let mut all: Vec<u32> = part.enumerate_pixels().filter(|p| p.2.0[0] > 0).map(|(x, y, _)| light(x, y)).collect();
+        all.sort_unstable();
+        all.get(all.len() / 2).copied().unwrap_or(255)
+    };
+    let hair = usual(found);
+    let unit = size * size / 4.0;
+    // Where it surely is one or the other
+    let dark = GrayImage::from_fn(w, h, |x, y| {
+        let (n, is_found) = (light(x, y) * 100, found.get_pixel(x, y).0[0] > 0);
+        white(solid(x, y) && !is_face(x, y) && n < hair * if is_found { 36 } else { 75 })
+    });
+    let wide = odd(size / 110.0);
+    let dark = mask::keep_parts(&mask::shrink(&dark, wide), |area, _| area as f64 > unit * 0.004);
+    let bright = GrayImage::from_fn(w, h, |x, y| white(found.get_pixel(x, y).0[0] > 0 && light(x, y) * 100 > hair * 80));
+    let bright = mask::shrink(&bright, 3);
+    let most = mask::parts(&bright).iter().map(Vec::len).max().unwrap_or(0);
+    let sure = mask::keep_parts(&bright, |area, _| area * 20 > most);
+    // Both spread over everything that is even, and meet at the clearest edges
+    let change = |i: usize, k: usize| {
+        let all = small.as_raw();
+        (0..3).map(|n| all[i * 4 + n].abs_diff(all[k * 4 + n])).max().unwrap_or(0)
+    };
+    let mut kind: Vec<u8> = dark.iter().zip(sure.iter()).map(|(d, s)| if *d > 0 { 2 } else { u8::from(*s > 0) }).collect();
+    let mut open = vec![Vec::new(); 256];
+    (0..kind.len()).filter(|&i| kind[i] > 0).for_each(|i| open[0].push((i, kind[i])));
+    let mut level = 0;
+    while level < 256 {
+        let Some((i, now)) = open[level].pop() else {
+            level += 1;
+            continue;
+        };
+        if kind[i] == 0 {
+            kind[i] = now;
+        } else if kind[i] != now {
+            continue;
+        }
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let near = [(x > 0, -1, 0), (x + 1 < w, 1, 0), (y > 0, 0, -1), (y + 1 < h, 0, 1)];
+        for (_, a, b) in near.into_iter().filter(|n| n.0) {
+            let (x, y) = (x.wrapping_add_signed(a), y.wrapping_add_signed(b));
+            let k = (y * w + x) as usize;
+            if kind[k] == 0 && solid(x, y) && !is_face(x, y) {
+                open[level.max(change(i, k) as usize)].push((k, now));
+            }
+        }
+    }
+    let mut things = GrayImage::from_fn(w, h, |x, y| white(kind[(y * w + x) as usize] == 2));
+
+    // Small pieces that something else than hair is around
+    let rest = mask::shrink(&mask::both(found, &mask::invert(&things)), 3);
+    let parts = mask::parts(&rest);
+    let Some(main) = parts.iter().max_by_key(|p| p.len()) else { return things };
+    let paint = |part: &[usize]| {
+        let mut one = GrayImage::new(w, h);
+        part.iter().for_each(|&i| one.as_mut()[i] = 255);
+        one
+    };
+    let main_part = paint(main);
+    let body = GrayImage::from_fn(w, h, |x, y| white(solid(x, y)));
+    for part in parts.iter().filter(|p| p.len() >= 12 && p.len() < main.len()) {
+        let above = part.iter().filter(|&&i| !is_face(i as u32 % w, i as u32 / w)).count();
+        if above * 2 < part.len() {
+            continue;
+        }
+        let one = paint(part);
+        let next = mask::both(&mask::grow(&one, odd(size / 40.0)), &mask::invert(&mask::grow(&one, 5)));
+        let [all, inside, hair] = [&next, &mask::both(&next, &body), &mask::both(&next, &main_part)].map(|m| mask::white(m) as f64);
+        // A single strand has nothing next to it
+        if inside > all * 0.75 && hair < inside * 0.3 {
+            things = mask::either(&things, &mask::grow(&one, 5));
+        }
+    }
+    things
 }
 
 /// The hair, learned from the strands above the brows. `size` is the size of the face.
@@ -757,6 +845,9 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
     without_face(&mut found);
     let found = mask::both(&found, &solid);
 
+    let things = things_on(&found, &small, size, |x, y| dot(minus([f64::from(x) * 2.0, f64::from(y) * 2.0], brows), down) > 0.0);
+    let found = mask::both(&found, &mask::invert(&things));
+
     // Only what is connected with the head, and large enough
     let room = (size * size / 4.0 * 0.012) as usize;
     let found = mask::keep_parts(&found, |area, _| area > room);
@@ -776,6 +867,7 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
         Luma([if below && of_head.get_pixel(x, y).0[0] == 0 { thick.get_pixel(x, y).0[0] } else { 0 }])
     });
     let other = mask::grow(&mask::keep_parts(&other, |area, _| area > room * 2), thin + 4);
+    let other = mask::either(&other, &things);
     let found = linked(&mask::both(&found, &mask::invert(&other)), gap);
 
     // Thin strands go on from there in more shades than the rest. In something wide it would run into
@@ -984,6 +1076,26 @@ mod tests {
         // Lies: the head would go up and down
         let lies: Vec<Mark> = joints().into_iter().map(|([x, y], sure)| ([y, x], sure)).collect();
         assert_eq!((body(&lies, 1000.0).sway, body(&lies, 1000.0).legs), (0.0, 0.0));
+    }
+
+    #[test]
+    fn glasses_on_the_hair_are_not_hair() {
+        // Gray hair with a dark glass in a brown frame. The hair behind it can be seen in its lower half
+        let glass = |x: u32, y: u32| (80..160).contains(&x) && (40..90).contains(&y);
+        let frame = |x: u32, y: u32| (76..164).contains(&x) && (36..94).contains(&y) && !glass(x, y);
+        let strand = |x: u32| (x / 7 % 3) as u8 * 6;
+        let picture = RgbaImage::from_fn(240, 200, |x, y| {
+            image::Rgba(match () {
+                _ if frame(x, y) => [120, 70, 20, 255],
+                _ if glass(x, y) => [30 + (y - 40) as u8, 28 + (y - 40) as u8, 32 + (y - 40) as u8, 255],
+                _ => [196 + strand(x), 190 + strand(x), 194 + strand(x), 255],
+            })
+        });
+        let found = GrayImage::from_fn(240, 200, |x, y| Luma([if frame(x, y) || (glass(x, y) && y < 60) { 0 } else { 255 }]));
+        let things = things_on(&found, &picture, 300.0, |_, y| y > 180);
+        for (x, y, is) in [(120, 50, true), (120, 85, true), (85, 80, true), (40, 60, false), (120, 120, false), (200, 60, false), (120, 20, false)] {
+            assert_eq!(things.get_pixel(x, y).0[0] > 0, is, "{x} {y}");
+        }
     }
 
     #[test]

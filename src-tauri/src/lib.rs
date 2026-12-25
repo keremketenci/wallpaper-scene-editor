@@ -7,6 +7,7 @@ pub mod enlarger;
 pub mod find;
 pub mod items;
 pub mod library;
+pub mod lids;
 pub mod mask;
 pub mod models;
 pub mod motion;
@@ -80,6 +81,7 @@ pub fn run() {
             commands::photo,
             commands::save_photo,
             commands::motion,
+            commands::closed_eyes,
             commands::pose_motion,
             commands::find_motion,
             commands::find_all_motion,

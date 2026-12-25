@@ -1058,7 +1058,7 @@ impl Project {
     }
 
     /// A picture for an effect: only the texture, it is not a layer.
-    pub(crate) fn put_texture(&self, asset: &str, picture: &RgbImage) -> Result<()> {
+    pub(crate) fn put_texture(&self, asset: &str, picture: &DynamicImage) -> Result<()> {
         let [png, _, texture, built, _] = self.asset_files(asset);
         let folder = png.parent().unwrap_or(&png);
         fs::create_dir_all(folder).at(folder)?;
@@ -1308,7 +1308,7 @@ impl Project {
         tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
         forget_oldest(&removed, false);
         // It is gone from the wallpaper. A file that is still open somewhere only takes up space
-        for part in ["", motion::MASKS[0], motion::MASKS[1], "_cigarette"] {
+        for part in ["", "_cigarette"].into_iter().chain(motion::MASKS) {
             let _ = self.remove_asset(&(v.asset() + part));
         }
         Ok(())

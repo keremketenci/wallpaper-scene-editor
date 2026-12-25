@@ -69,15 +69,17 @@ export function useDrawing(
   return redraw;
 }
 
-/** React cannot stop the page from scrolling on wheel events, a direct listener can. */
-export function useWheel(canvas: RefObject<HTMLCanvasElement | null>, onWheel: (e: WheelEvent) => void) {
+/**
+ * React cannot stop the page from scrolling on wheel events, a direct listener can. It scrolls if
+ * `onWheel` returns false.
+ */
+export function useWheel(canvas: RefObject<HTMLElement | SVGSVGElement | null>, onWheel: (e: WheelEvent) => void | false) {
   const latest = useRef(onWheel);
   latest.current = onWheel;
   useEffect(() => {
     const element = canvas.current;
-    const listener = (e: WheelEvent) => {
-      e.preventDefault();
-      latest.current(e);
+    const listener = (e: Event) => {
+      if (latest.current(e as WheelEvent) !== false) e.preventDefault();
     };
     element?.addEventListener("wheel", listener, { passive: false });
     return () => element?.removeEventListener("wheel", listener);
