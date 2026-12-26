@@ -106,7 +106,7 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
 - **Cigarette**: click the mouth to put it there. Drag it to move it, drag the burning tip to turn and resize it, or use the sliders. Zoom with the mouse wheel, the right mouse button moves the view. The smoke starts at the tip. **Move** opens this again later.
 - **Only smoke**: for pictures that already have a cigarette. Click its burning tip.
 
-The switch sets whether the cigarette is on by default; in Wallpaper Engine it can still be switched on and off. The trash can takes it out, then Wallpaper Engine has no settings for it either. Smoke needs a wallpaper with a smoke layer.
+The switch sets whether the cigarette is on by default; in Wallpaper Engine it can still be switched on and off. The trash can takes it out, then Wallpaper Engine has no settings for it either. **Smoke opacity** sets how strong the smoke is by default; in Wallpaper Engine it is **Cigarette smoke opacity**, for each version on its own. Smoke needs a wallpaper with a smoke layer.
 
 ## Changing existing characters
 On the page **Characters**, click a character on the left to see its poses. Nothing changes in the wallpaper until you save; **Undo** or Ctrl+Z takes back one change after the other. It is the same on **Add a picture**, **Motion**, **Display** and **Photo**.

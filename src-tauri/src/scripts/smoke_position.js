@@ -3,7 +3,7 @@
 // For a cigarette that is a layer of its own also: the end in the mouth, how far its sliders move it
 // to the left, right, down and up, and 1 if it has its own switch. The smoke follows its settings.
 const SMOKE = %s;
-let base, last;
+let base;
 export function init(value) {
 	base = new Vec3(value.x, value.y, value.z);
 }
@@ -14,6 +14,8 @@ export function update(value) {
 	const settings = engine.userProperties;
 	const id = shared.character;
 	const p = SMOKE[id];
+	const opacity = settings['cigarettesmokeopacity' + id];
+	thisLayer.instance.alpha = opacity === undefined ? %opacity : opacity;
 	value.x = p ? p[0] : base.x;
 	value.y = p ? p[1] : base.y;
 	if (p && p.length > 2) {
@@ -31,16 +33,9 @@ export function update(value) {
 	}
 	// No character or no cigarette, no smoke: move it far below the screen. Also while the character fades out and in
 	const on = id !== 'none' && (p && p[8] ? settings['cigaretteshow' + id] : settings.cigarette !== false);
-	if (!on || shared.characterFading) value.y = -5000;
-	// The smoke is one long ribbon: after a jump it would reach across the screen, so start again
-	// The layer above moves with the character
-	const parent = thisLayer.getParent();
-	const x = parent ? parent.origin.x + value.x * parent.scale.x : value.x;
-	const y = parent ? parent.origin.y + value.y * parent.scale.y : value.y;
-	if (last && Math.hypot(x - last.x, y - last.y) > 40) {
-		thisLayer.stop();
-		thisLayer.play();
-	}
-	last = { x, y };
+	// Its own "Cigarette smoke", or the shared one
+	const own = settings['cigarettesmoke' + id];
+	const smoke = (own === undefined ? settings.cigarettesmoke : own) !== false;
+	if (!on || !smoke || shared.characterFading) value.y = -5000;
 	return value;
 }

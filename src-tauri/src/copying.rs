@@ -33,6 +33,8 @@ pub struct Kept {
     accessories: Vec<Accessory>,
     items: Vec<Item>,
     no_cigarette: bool,
+    /// How strong its smoke was, if a cigarette was copied.
+    smoke: Option<f64>,
     motion: [Option<Vec<u8>>; 2],
     pictures: HashMap<OsString, Vec<u8>>,
     /// Its files after that. If they are others now, somebody changed it since.
@@ -106,6 +108,7 @@ impl Project {
                 let mut kept = Kept {
                     id: v.info.id, accessories: v.info.accessories.clone(), motion: before,
                     items: self.items_of(&v)?.into_iter().take(v.info.items.len()).collect(), no_cigarette: v.info.no_cigarette,
+                    smoke: if what == What::Cigarette { Some(self.smoke_opacity(&v)?) } else { None },
                     pictures: pictures(&v)?,
                     after: [const { None }; 3],
                 };
@@ -166,6 +169,9 @@ impl Project {
         }
         if v.info.items != kept.items || v.info.no_cigarette != kept.no_cigarette {
             self.put_others(&v.key, kept.items.clone(), kept.no_cigarette)?;
+        }
+        if let Some(smoke) = kept.smoke {
+            self.set_smoke_opacity(&v.key, smoke)?;
         }
         // Writes the pictures in the wallpaper again, so those that came with the copy can go after it
         self.set_accessories(&v.key, kept.accessories.clone())?;
@@ -271,6 +277,9 @@ mod tests {
         let item = |x: f64, on: bool| Item { kind: CIGARETTE.into(), x, y: 150.0, length: 30.0, angle: 25.0, thickness: 1.0, on };
         let from = add("Original", 0, None, vec![item(100.0, true)]);
         let to = [add("Without", 4, None, vec![]), add("Off", 0, None, vec![item(20.0, false)]), add("Drawn", 0, Some([50, 60]), vec![])];
+        let smoke = |key: &str| p.smoke_opacity(&p.version(key).unwrap()).unwrap();
+        p.set_smoke_opacity(&from, 0.3).unwrap();
+        p.set_smoke_opacity(&to[1], 0.9).unwrap();
         let info = |key: &str| fs::read(p.version(key).unwrap().folder.join("info.json")).unwrap();
         let before = [0, 1, 2].map(|n| info(&to[n]));
 
@@ -284,7 +293,10 @@ mod tests {
         let off = items(&to[1]);
         assert!(off.len() == 1 && !off[0].on && (off[0].x - 100.0).abs() < 1.5, "{off:?}");
 
+        assert_eq!((smoke(&to[0]), smoke(&to[1])), (0.3, 0.3));
+
         p.take_back(&kept).unwrap();
+        assert_eq!(smoke(&to[1]), 0.9);
         assert!([0, 1, 2].map(|n| info(&to[n])) == before && items(&to[0]).is_empty());
         assert!(p.removed().unwrap().is_empty(), "copies are not listed as changed pictures");
         p.put_others(&from, Vec::new(), true).unwrap();

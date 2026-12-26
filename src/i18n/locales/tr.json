@@ -528,6 +528,8 @@
     "size": "Boyut",
     "angle": "Açı",
     "thickness": "Kalınlık",
+    "smokeOpacity": "Duman opaklığı",
+    "smokeOpacityHint": "Dumanın varsayılan olarak ne kadar belirgin olacağı. \"Taşı\" ile yakından görebilirsin. Wallpaper Engine'de \"Accessories\" başlığının altındaki \"Cigarette smoke opacity\" ile değiştirilebilir.",
     "copyHint": "Seçtiğin versiyonlarda da ağza koyar.",
     "copyText": "Sigarayı alacak versiyonları seç. Orada da ağza, aynı boyutta ve açıda konur. Birinde zaten sigara varsa o yere taşınır."
   },

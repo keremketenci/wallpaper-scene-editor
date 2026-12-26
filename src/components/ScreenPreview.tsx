@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Item, Place } from "@/lib/backend";
 import { startDrawing, useDrawing, useWheel } from "@/lib/canvas";
 import { arrangementOf, boxOf } from "@/lib/display";
-import { drawItems, useSprites } from "@/lib/items";
+import { drawItems, drawSmoke, type Smoke, useSprites } from "@/lib/items";
 import { centered, SCREEN_H, SCREEN_W, zoomed } from "@/lib/screen";
 import { useProject } from "@/project/ProjectContext";
 import { useSettings } from "@/settings/SettingsContext";
@@ -17,6 +17,7 @@ interface ScreenPreviewProps {
   place: Place | null;
   /** Drawn over the picture, in its pixels. */
   items?: Item[];
+  smoke?: Smoke | null;
   background: string;
   /** Without the clock and other things on the screen. */
   plain?: boolean;
@@ -42,7 +43,7 @@ const OWN_ARROWS = "input:not([type=checkbox]), textarea, [role=listbox], [role=
  * by one pixel of the screen, with Shift by ten, and never jump.
  */
 export function ScreenPreview(props: ScreenPreviewProps) {
-  const { image, width, height, center, place, items, background, plain = false, onPlace } = props;
+  const { image, width, height, center, place, items, smoke, background, plain = false, onPlace } = props;
   const { t } = useTranslation();
   const { grid, gridColumns } = useSettings().settings;
   const { overview } = useProject();
@@ -91,11 +92,12 @@ export function ScreenPreview(props: ScreenPreviewProps) {
     if (image && place) {
       const [pw, ph] = [width * place.scale, height * place.scale];
       context.drawImage(image, place.x - pw / 2, SCREEN_H - place.y - ph / 2, pw, ph);
-      if (items?.length) {
+      if (items?.length || smoke) {
         context.save();
         context.translate(place.x - pw / 2, SCREEN_H - place.y - ph / 2);
         context.scale(place.scale, place.scale);
-        drawItems(context, items);
+        drawItems(context, items ?? []);
+        if (smoke) drawSmoke(context, smoke);
         context.restore();
       }
     }

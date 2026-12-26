@@ -148,6 +148,26 @@ export function CigaretteCard({ items, picture, smoke, cutOut = false, moving, d
           <Copy /> {t("accessories.copy")}
         </Button>
       )}
+      {smoke && (items.inPicture || cutOut || item?.on) && (
+        <div className="space-y-1.5 px-1 text-sm">
+          <p className="flex items-center justify-between">
+            <span className="flex items-center gap-1">
+              {t("items.smokeOpacity")}
+              <Info text={t("items.smokeOpacityHint")} />
+            </span>
+            <span className="text-muted-foreground tabular-nums">{Math.round(items.smoke * 100)}%</span>
+          </p>
+          <Slider
+            aria-label={t("items.smokeOpacity")}
+            min={5}
+            max={100}
+            step={5}
+            value={[Math.round(items.smoke * 100)]}
+            disabled={disabled}
+            onValueChange={(v) => items.setSmoke((typeof v === "number" ? v : v[0]) / 100)}
+          />
+        </div>
+      )}
       {moving && (
         <div className="space-y-2 px-1 text-sm">
           <p className="text-xs text-muted-foreground">{t(item ? "items.moveHint" : "items.moveSmokeHint")}</p>

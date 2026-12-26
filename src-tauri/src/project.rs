@@ -26,9 +26,11 @@ use crate::templates::{self, Start};
 
 /// Switch of a cigarette that is a layer of its own, followed by the number of the version.
 const OWN: &str = "cigaretteshow";
+/// Switch of the smoke. That of a cigarette with its own switch is also followed by the number.
+const SMOKE: &str = "cigarettesmoke";
 const SMOKE_ID: u64 = 140;
-/// Cigarette tip that belongs to the smoke layer's own origin; other tips are moved relative to it.
-const TIP_TO_SMOKE: (f64, f64) = (998.96, 827.74);
+/// Where the smoke layer is in the template. The smoke starts at the tip; moving the layer in the editor moves it for all.
+const SMOKE_AT: (f64, f64) = (990.471436, 823.885681);
 /// Smoke position for versions without a cigarette.
 const HIDDEN: i64 = -5000;
 const BACKUPS: usize = 30;
@@ -36,6 +38,10 @@ const BACKUPS: usize = 30;
 const REMOVED: usize = 30;
 pub(crate) const REMOVED_TIME: &str = "%Y-%m-%d_%H-%M-%S";
 pub(crate) const BEFORE_EDIT: &str = " before-edit";
+const SMOKE_LOOK: [(&str, &str); 2] = [
+    ("materials/cigarette_smoke.json", include_str!("templates/character-stage/materials/cigarette_smoke.json")),
+    ("particles/cigarette_smoke.json", include_str!("templates/character-stage/particles/cigarette_smoke.json")),
+];
 const SMOKE_JS: &str = include_str!("scripts/smoke_position.js");
 const CIGARETTE_JS: &str = include_str!("scripts/cigarette_visible.js");
 const POSITION_JS: &str = include_str!("scripts/characters_position.js");
@@ -448,6 +454,10 @@ const CIGARETTE_SLIDERS: [Slider; 4] = [
     ("cigaretteangle", "Cigarette angle", -180.0, 180.0, 0.0, 0.5),
 ];
 
+const SMOKE_SLIDERS: [Slider; 1] = [("cigarettesmokeopacity", "Cigarette smoke opacity", 0.05, 1.0, SMOKE_OPACITY, 0.05)];
+/// How strong the smoke is unless something else was chosen. It covers a part of the face.
+pub const SMOKE_OPACITY: f64 = 0.6;
+
 /// Is this one of these settings, and of which version?
 fn slider_of<'a>(sliders: &[Slider], name: &'a str) -> Option<&'a str> {
     sliders.iter().find_map(|s| number_after(s.0, name))
@@ -463,6 +473,10 @@ fn smoke_list(all: Map<String, Value>) -> String {
     entries.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
     let list: Vec<String> = entries.iter().map(|(k, p)| format!("\"{k}\": {}", p.to_string().replace(',', ", "))).collect();
     format!("{{{}}}", list.join(", "))
+}
+
+fn smoke_script(all: Map<String, Value>) -> String {
+    SMOKE_JS.replace("%opacity", &SMOKE_OPACITY.to_string()).replace("%s", &smoke_list(all))
 }
 
 /// The script of a cigarette layer: shown for this version while `switch` is on.
@@ -592,7 +606,7 @@ impl Wallpaper {
         if let Some(p) = position {
             all.insert(value.to_owned(), p);
         }
-        self.objects_mut()[i]["origin"]["script"] = SMOKE_JS.replace("%s", &smoke_list(all)).into();
+        self.objects_mut()[i]["origin"]["script"] = smoke_script(all).into();
     }
 
     /// Moves the picture, its cigarette, its items and its smoke.
@@ -605,12 +619,19 @@ impl Wallpaper {
             put(&mut self.objects_mut()[i], at(x + n / 2.0, y + n / 2.0), p.scale);
         }
         self.place_items(v, p.scale, at);
+        self.place_smoke(v, p);
+        Ok(())
+    }
+
+    /// The smoke of a version whose picture is at this place.
+    fn place_smoke(&mut self, v: &Version, p: Place) {
+        let [w, h] = v.info.size.map(f64::from);
+        let at = |x: f64, y: f64| (p.x + (x - w / 2.0) * p.scale, p.y - (y - h / 2.0) * p.scale);
+        let short = |n: f64| format!("{n:.2}").parse::<f64>().unwrap_or(n);
         let smoke = match (v.burning(), self.smoke()) {
             (Some([x, y]), Some((_, _, base))) => {
-                let (x, y) = at(x, y);
-                let short = |n: f64| format!("{n:.2}").parse::<f64>().unwrap_or(n);
-                let smoke = |(x, y): (f64, f64)| [short(x + base.0 - TIP_TO_SMOKE.0), short(y + base.1 - TIP_TO_SMOKE.1)];
-                let mut numbers = smoke((x, y)).to_vec();
+                let smoke = |(x, y): (f64, f64)| [short(x + base.0 - SMOKE_AT.0), short(y + base.1 - SMOKE_AT.1)];
+                let mut numbers = smoke(at(x, y)).to_vec();
                 if let Some(i) = v.layers().find(|i| i.kind == items::CIGARETTE) {
                     numbers.extend(smoke(at(i.x, i.y)));
                     numbers.extend(way(v, &i, p.scale).map(short));
@@ -621,7 +642,6 @@ impl Wallpaper {
             _ => json!([0, HIDDEN]),
         };
         self.set_smoke(&v.value(), Some(smoke));
-        Ok(())
     }
 
     /// Sets what is shown at first. A new switch gets it when it is made.
@@ -682,6 +702,10 @@ impl Wallpaper {
     fn adjustable(&mut self, versions: &[Version]) {
         self.renew_scripts(versions);
         let places: Vec<_> = versions.iter().filter_map(|v| Some((v, self.place_of(v).ok()?))).collect();
+        // Older versions of this program let it start in the middle of the cigarette
+        for (v, p) in &places {
+            self.place_smoke(v, *p);
+        }
         let short = |n: f64| format!("{n:.2}");
         let top = |(v, p): &(&Version, Place)| {
             let [w, h] = v.info.size.map(|n| f64::from(n) * p.scale);
@@ -713,14 +737,26 @@ impl Wallpaper {
 
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
         let all: Vec<String> = places.iter().map(|(v, _)| v.value()).collect();
+        let smoke = properties.get(SMOKE).map(|s| (order(s), s["value"].clone()));
         let own: Vec<String> = places.iter().filter(|(v, _)| v.own_switch()).map(|(v, _)| v.value()).collect();
         let smoking: Vec<String> =
             places.iter().filter(|(v, _)| v.smokes() || v.spare().is_some()).map(|(v, _)| v.value()).collect();
-        // The shared switch is only for those that were drawn with a cigarette
-        let not_shared: Vec<&str> = places.iter()
-            .filter(|(v, _)| v.own_switch() || !v.part_of_picture())
-            .filter_map(|(v, _)| all.iter().find(|id| **id == v.value()).map(String::as_str))
-            .collect();
+        // The shared switch is only for those that were drawn with a cigarette. Wallpaper Engine always shows
+        // a setting whose condition is longer than 2048 characters, so there must not be one that names them all
+        let (shared, others): (Vec<_>, Vec<_>) = places.iter().partition(|(v, _)| v.part_of_picture() && !v.own_switch());
+        let each = |list: &[&(&Version, Place)]| -> Vec<String> { list.iter().map(|(v, _)| when(versions, &v.value())).collect() };
+        let shared_only = if others.is_empty() {
+            None
+        } else if shared.is_empty() {
+            Some("false".to_owned())
+        } else {
+            let one_of = match each(&shared).as_slice() {
+                [one] => one.clone(),
+                more => format!("({})", more.iter().map(|w| format!("({w})")).collect::<Vec<_>>().join(" || ")),
+            };
+            let none_of = each(&others).iter().map(|w| format!("!({w})")).collect::<Vec<_>>().join(" && ");
+            Some(if none_of.len() < one_of.len() { none_of } else { one_of })
+        };
         let after = Self::last_choice(properties);
         put_sliders(properties, &CHARACTER_SLIDERS, after, &all, versions, |_| None);
         if !smoking.is_empty() && !properties.contains_key("cigarette") {
@@ -733,21 +769,23 @@ impl Wallpaper {
         }
         // All at the same place, only the one of the chosen version is shown
         properties.retain(|name, _| number_after(OWN, name).is_none_or(|id| own.iter().any(|i| i == id)));
-        let others: Vec<String> = not_shared.iter().map(|id| format!("!({})", when(versions, id))).collect();
-        let others = others.join(" && ");
-        if let Some(shared) = properties.get_mut("cigarette").and_then(Value::as_object_mut) {
-            if not_shared.is_empty() {
-                shared.shift_remove("condition");
-            } else {
-                shared.insert("condition".into(), others.clone().into());
+        if let Some(switch) = properties.get_mut("cigarette").and_then(Value::as_object_mut) {
+            match &shared_only {
+                None => drop(switch.shift_remove("condition")),
+                Some(condition) => drop(switch.insert("condition".into(), condition.clone().into())),
             }
         }
         // No cigarette, no smoke
-        if properties.contains_key("cigarette") && properties.contains_key("cigarettesmoke") {
-            let mut on: Vec<String> =
-                own.iter().map(|id| format!("({} && {OWN}{id}.value)", when(versions, id))).collect();
-            on.push(if not_shared.is_empty() { "cigarette.value".into() } else { format!("({others} && cigarette.value)") });
-            properties["cigarettesmoke"]["condition"] = on.join(" || ").into();
+        properties.retain(|name, _| number_after(SMOKE, name).is_none_or(|id| smoke.is_some() && own.iter().any(|i| i == id)));
+        if properties.contains_key("cigarette") && let Some((_, first)) = &smoke {
+            let shared_only = shared_only.map(|only| only + " && ").unwrap_or_default();
+            properties[SMOKE]["condition"] = format!("{shared_only}cigarette.value").into();
+            for id in &own {
+                let switch = properties.entry(format!("{SMOKE}{id}")).or_insert_with(|| json!({
+                    "condition": "", "index": 0, "order": 0, "text": "Cigarette smoke", "type": "bool", "value": first,
+                }));
+                switch["condition"] = format!("{} && {OWN}{id}.value", when(versions, id)).into();
+            }
         }
         let after = properties.get("cigarette").map_or(0, order);
         put_sliders(properties, &CIGARETTE_SLIDERS, after, &smoking, versions, |id| {
@@ -763,6 +801,19 @@ impl Wallpaper {
                 own["condition"] = when(versions, &v.value()).into();
             }
         }
+        // They moved together with the shared one
+        if let Some(at) = properties.get(SMOKE).map(order) {
+            for (_, own) in properties.iter_mut().filter(|(name, _)| number_after(SMOKE, name).is_some()) {
+                own["order"] = at.into();
+            }
+            let burning: Vec<String> = places.iter().filter(|(v, _)| v.burning().is_some()).map(|(v, _)| v.value()).collect();
+            put_sliders(properties, &SMOKE_SLIDERS, at, &burning, versions, |id| {
+                Some(match own.iter().any(|i| i == id) {
+                    true => format!("{OWN}{id}.value && {SMOKE}{id}"),
+                    false => format!("cigarette.value && {SMOKE}"),
+                })
+            });
+        }
     }
 
     /// The place below the lists and the sliders of the characters.
@@ -774,7 +825,12 @@ impl Wallpaper {
     /// Older versions of this program wrote other scripts for the smoke and the cigarettes.
     fn renew_scripts(&mut self, versions: &[Version]) {
         if let Some((i, all, _)) = self.smoke() {
-            self.objects_mut()[i]["origin"]["script"] = SMOKE_JS.replace("%s", &smoke_list(all)).into();
+            let layer = &mut self.objects_mut()[i];
+            layer["origin"]["script"] = smoke_script(all).into();
+            // The script knows which switch counts
+            if layer["visible"]["user"] == SMOKE {
+                layer["visible"] = true.into();
+            }
         }
         for v in versions {
             for layer in self.objects_mut() {
@@ -970,6 +1026,7 @@ impl Project {
         if let Some(textures) = w.textures() {
             write(&named, &textures)?;
         }
+        self.attach_smoke(w)?;
         write(&self.scene(), &w.packed())?;
         let done = write(&self.settings(), &w.project);
         if done.is_err() {
@@ -978,6 +1035,57 @@ impl Project {
             let _ = named_before.map_or_else(|| fs::remove_file(&named), |before| fs::write(&named, before));
         }
         done
+    }
+
+    /// In wallpapers from before version 2.1.1 the smoke stayed where it was on the screen while the character
+    /// moved on. Now it belongs to its layer, whose scale then also counts for what was in pixels of the screen.
+    /// It also covered the face and could hardly be seen at the tip: unless it was changed, it gets the new look.
+    fn attach_smoke(&self, w: &Wallpaper) -> Result<()> {
+        let Some((i, ..)) = w.smoke() else { return Ok(()) };
+        let layer = &w.objects()[i];
+        let scale = layer["scale"].as_str().and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok());
+        let (Some(file), Some(scale)) = (layer["particle"].as_str(), scale) else { return Ok(()) };
+        let path = self.wallpaper().join(file);
+        if !path.exists() || scale <= 0.0 {
+            return Ok(());
+        }
+        let mut smoke = read(&path)?;
+        let flags = smoke["flags"].as_u64().unwrap_or(0);
+        if flags & 1 == 0 {
+            return Ok(());
+        }
+        let is = |name: &str, values: [f64; 2]| {
+            let part = smoke["initializer"].as_array().into_iter().flatten().find(|p| p["name"] == name);
+            part.is_some_and(|p| ["min", "max"].map(|k| p[k].as_f64()) == values.map(Some))
+        };
+        if file == SMOKE_LOOK[1].0 && is("sizerandom", [45.0, 85.0]) && is("lifetimerandom", [1.3, 1.3]) {
+            return SMOKE_LOOK.iter().try_for_each(|(file, look)| {
+                let path = self.wallpaper().join(file);
+                fs::write(&path, look).at(&path)
+            });
+        }
+        smoke["flags"] = (flags & !1).into();
+        let larger = |n: f64| json!((n / scale).round() as i64);
+        for (list, name, keys) in [
+            ("initializer", "sizerandom", ["min", "max"]),
+            ("operator", "movement", ["gravity", ""]),
+            ("operator", "controlpointattract", ["scale", "threshold"]),
+        ] {
+            for part in smoke[list].as_array_mut().into_iter().flatten().filter(|p| p["name"] == name) {
+                for key in keys {
+                    let new = match &part[key] {
+                        Value::Number(n) => larger(n.as_f64().unwrap_or(0.0)),
+                        Value::String(all) => {
+                            let all = all.split_whitespace().filter_map(|n| n.parse().ok()).map(larger);
+                            all.map(|n| n.to_string()).collect::<Vec<_>>().join(" ").into()
+                        }
+                        _ => continue,
+                    };
+                    part[key] = new;
+                }
+            }
+        }
+        write(&path, &smoke)
     }
 
     /// Color behind the character in the wallpaper.
@@ -1048,6 +1156,24 @@ impl Project {
     pub fn items_of(&self, v: &Version) -> Result<Vec<Item>> {
         let lit = v.own_switch() && self.load()?.project["general"]["properties"][v.switch()]["value"] == true;
         Ok(v.layers().map(|i| Item { on: if i.kind == items::CIGARETTE { lit } else { i.on }, ..i }).collect())
+    }
+
+    /// How strong the smoke of a version is at first.
+    pub fn smoke_opacity(&self, v: &Version) -> Result<f64> {
+        let setting = format!("{}{}", SMOKE_SLIDERS[0].0, v.value());
+        Ok(self.load()?.project["general"]["properties"][setting]["value"].as_f64().unwrap_or(SMOKE_OPACITY))
+    }
+    /// Does nothing without smoke.
+    pub fn set_smoke_opacity(&self, key: &str, opacity: f64) -> Result<()> {
+        let mut w = self.load()?;
+        let (name, _, min, max, ..) = SMOKE_SLIDERS[0];
+        let setting = format!("{name}{}", self.version(key)?.value());
+        let opacity = (opacity.clamp(min, max) * 100.0).round() / 100.0;
+        match w.project["general"]["properties"].get_mut(setting) {
+            Some(setting) if setting["value"].as_f64() != Some(opacity) => setting["value"] = opacity.into(),
+            _ => return Ok(()),
+        }
+        self.save(&mut w)
     }
 
     /// Picture, material, texture settings, built texture and model of an asset.
@@ -1503,7 +1629,7 @@ mod tests {
         assert!(w.project["general"]["properties"]["cigaretteshow2"].is_null());
         assert_eq!(
             w.project["general"]["properties"]["cigarette"]["condition"],
-            "!removecharacter.value && !(charactername.value == 'alice') && !(charactername.value == 'bob')",
+            "!removecharacter.value && false",
         );
         let from_older = |key: &str| {
             let mut v = p.version(key).unwrap();
@@ -1535,7 +1661,7 @@ mod tests {
         assert!(setting(&w, "cigaretteshow1")["value"] == true && setting(&w, "cigaretteshow2")["value"] == false);
         assert_eq!(
             setting(&w, "cigarette")["condition"],
-            "!removecharacter.value && !(charactername.value == 'alice') && !(charactername.value == 'bob')",
+            "!removecharacter.value && false",
         );
         assert_eq!(setting(&w, "cigaretteposx1")["condition"], "!removecharacter.value && charactername.value == 'alice' && cigaretteshow1.value");
         assert_eq!(setting(&w, "cigaretteposx2")["condition"], "!removecharacter.value && charactername.value == 'bob' && cigaretteshow2.value");
@@ -1598,11 +1724,29 @@ mod tests {
         let w = p.load().unwrap();
         assert_eq!(layers(&w).len(), 4);
         assert!(setting(&w, "cigaretteshow1").is_null() && shown(&w, 3).contains("SETTING = 'cigaretteshow2'"));
-        assert_eq!(setting(&w, "cigarette")["condition"], "!removecharacter.value && !(charactername.value == 'bob')");
+        assert_eq!(setting(&w, "cigarette")["condition"], "!removecharacter.value && charactername.value == 'alice'");
         assert_eq!(
             setting(&w, "cigarettesmoke")["condition"],
-            "!removecharacter.value && ((charactername.value == 'bob' && cigaretteshow2.value) || (!(charactername.value == 'bob') && cigarette.value))",
+            "!removecharacter.value && charactername.value == 'alice' && cigarette.value",
         );
+        let smoke = setting(&w, "cigarettesmoke2");
+        assert_eq!(smoke["condition"], "!removecharacter.value && charactername.value == 'bob' && cigaretteshow2.value");
+        assert!(smoke["value"] == true && smoke["order"] == setting(&w, "cigarettesmoke")["order"]);
+        // How strong it is: right below, and what was chosen stays
+        let opacity = setting(&w, "cigarettesmokeopacity2");
+        assert_eq!(
+            opacity["condition"],
+            "!removecharacter.value && charactername.value == 'bob' && cigaretteshow2.value && cigarettesmoke2.value",
+        );
+        assert!(opacity["value"] == SMOKE_OPACITY && order(&opacity) == order(&smoke) + 1);
+        assert_eq!(
+            setting(&w, "cigarettesmokeopacity1")["condition"],
+            "!removecharacter.value && charactername.value == 'alice' && cigarette.value && cigarettesmoke.value",
+        );
+        p.set_smoke_opacity(&bob.key, 0.35).unwrap();
+        p.edit(&bob.key, None, None, vec![Item { x: 45.0, ..cigarette.clone() }], None).unwrap();
+        assert_eq!(p.smoke_opacity(&p.version(&bob.key).unwrap()).unwrap(), 0.35);
+        assert_eq!(p.smoke_opacity(&p.version(&alice.key).unwrap()).unwrap(), SMOKE_OPACITY);
         p.remove(&alice.key).unwrap();
         let mut w = p.load().unwrap();
         assert_eq!(layers(&w), ["Characters", "bob/standing_original", "bob/standing_original_cigarette"]);
@@ -1617,6 +1761,58 @@ mod tests {
         write(&p.scene(), &w.scene).unwrap();
         p.change(&bob.key, Some("Bobby"), None).unwrap();
         assert_eq!(layers(&p.load().unwrap()).len(), 3);
+    }
+    /// With many characters Wallpaper Engine must still read every condition, and the smoke moves with them.
+    #[test]
+    fn every_cigarette_has_its_own_smoke_setting() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        // As before version 2.1.1
+        let particle = p.wallpaper().join("particles/cigarette_smoke.json");
+        let new = read(&particle).unwrap();
+        assert_eq!(new["flags"], 0);
+        let mut old = new.clone();
+        old["flags"] = 1.into();
+        for (at, values) in [(0, [1.3, 1.3]), (1, [45.0, 85.0])] {
+            old["initializer"][at]["min"] = values[0].into();
+            old["initializer"][at]["max"] = values[1].into();
+        }
+        write(&particle, &old).unwrap();
+
+        let source = top.path().join("picture.png");
+        RgbImage::new(10, 20).save(&source).unwrap();
+        let (plain, alpha) = (RgbImage::new(10, 20), GrayImage::from_pixel(10, 20, image::Luma([255])));
+        let cigarette = Item { kind: items::CIGARETTE.into(), x: 5.0, y: 4.0, length: 3.0, angle: 0.0, thickness: 1.0, on: false };
+        for n in 1..=25 {
+            let character = format!("A character with a long name {n}");
+            p.add(&NewVersion {
+                character: &character, pose: "Standing", version: "Original", label: &character, source: &source,
+                source_size: [10, 20], enlarged: None, plain: &plain, alpha: &alpha, crop: [0, 0, 10, 20],
+                tip: None, items: vec![cigarette.clone()], limit: None, place: Place { x: 900.0, y: 500.0, scale: 2.0 },
+            })
+            .unwrap();
+        }
+        assert_eq!(read(&particle).unwrap(), new);
+        // What was changed in the editor stays the same size on the screen
+        old["initializer"][1]["max"] = 103.into();
+        write(&particle, &old).unwrap();
+        let mut w = p.load().unwrap();
+        p.save(&mut w).unwrap();
+        let changed = read(&particle).unwrap();
+        assert_eq!((&changed["flags"], &changed["initializer"][1]["max"]), (&json!(0), &json!(250)));
+        assert_eq!(changed["initializer"][0], old["initializer"][0]);
+        let settings = w.project["general"]["properties"].as_object().unwrap();
+        for (name, setting) in settings {
+            let condition = setting["condition"].as_str().unwrap_or("");
+            assert!(condition.len() < 1000 && condition.matches(".value").count() < 20, "{name}: {condition}");
+        }
+        assert_eq!(settings.keys().filter(|name| number_after(SMOKE, name).is_some()).count(), 25);
+        // From the tip of the cigarette, and its mouth
+        let (at, positions, _) = w.smoke().unwrap();
+        assert_eq!(positions["1"].as_array().unwrap()[..4], [json!(906.0), json!(512.0), json!(900.0), json!(512.0)]);
+        assert_eq!(w.objects()[at]["visible"], true);
     }
     /// A file that is in use must not leave half of a change behind, and a number is never used again.
     #[test]

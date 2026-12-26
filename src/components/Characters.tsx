@@ -110,7 +110,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const history = useHistory(
     {
       place, version, label, accessories,
-      items: items.items, tip: items.tip, inPicture: items.inPicture, strokes: brush.strokes,
+      items: items.items, tip: items.tip, inPicture: items.inPicture, smoke: items.smoke,
+      strokes: brush.strokes,
     },
     (old) => {
       setPlace(old.place);
@@ -141,7 +142,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     );
   const itemsChanged =
     !!selected?.details &&
-    JSON.stringify([items.tip, items.items]) !== JSON.stringify([selected.details.tip, selected.details.items]);
+    JSON.stringify([items.tip, items.items, items.smoke]) !==
+      JSON.stringify([selected.details.tip, selected.details.items, selected.details.smoke]);
   const edited = edit !== null && (edit.recut || brush.strokes.length > 0);
   const accessoriesChanged =
     selected !== null && JSON.stringify(accessories) !== JSON.stringify(selected.details?.accessories ?? []);
@@ -184,7 +186,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
         history.opened(false);
         setSelected({ item, details, image, wardrobe });
         setAccessories(details?.accessories ?? []);
-        items.load(details?.items ?? NO_ITEMS, details?.tip ?? null);
+        items.load(details?.items ?? NO_ITEMS, details?.tip ?? null, details?.smoke);
         setMoving(null);
         setAdding("no");
         setVersion(item.version);
@@ -288,10 +290,10 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       const { key } = selected.item;
       setMessage({ kind: "busy", text: t("characters.saving") });
       if (edited) {
-        await backend.saveEdit(key, brush.strokes, items.tip, items.items);
+        await backend.saveEdit(key, brush.strokes, items.tip, items.items, items.smoke);
         onSaved();
       } else if (itemsChanged) {
-        await backend.saveItems(key, items.tip, items.items);
+        await backend.saveItems(key, items.tip, items.items, items.smoke);
         onSaved();
       }
       if (accessoriesChanged) {
@@ -414,6 +416,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const wardrobe = selected?.wardrobe;
   const worn = useMemo(() => wardrobe && dressed(wardrobe, accessories), [wardrobe, accessories]);
   const image = edit?.retouched.canvas ?? worn ?? selected?.image ?? null;
+  const smoke = overview?.smoke ? items.wisp(place?.scale) : null;
   const smoking = moving === "cigarette" && items.there && !edit;
   const held = moving === null ? undefined : accessories.find((a) => a.id === moving);
   if (selected && adding !== "no") {
@@ -492,6 +495,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               background={color}
               {...brush.drawing}
               items={items.items}
+              smoke={smoke}
               before={before}
             />
           ) : smoking && details ? (
@@ -502,6 +506,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               height={details.height}
               background={color}
               {...items.drawing(details.width, details.height, busy)}
+              smoke={smoke}
             />
           ) : held && details ? (
             <PictureView
@@ -535,6 +540,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               center={edit?.cut.center ?? details?.center ?? 0}
               place={place}
               items={items.items}
+              smoke={smoke}
               background={color}
               onPlace={(p) => !busy && setPlace(p)}
             />

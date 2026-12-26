@@ -33,6 +33,37 @@ export function useSprites(): number {
   return count;
 }
 
+/** How strong smoke is unless something else was chosen, like `SMOKE_OPACITY` in project.rs. */
+const SMOKE_OPACITY = 0.6;
+
+/** Smoke in a preview, in pixels of the character's picture. */
+export interface Smoke {
+  at: Point;
+  /** How many of them one pixel of the screen has. */
+  pixel: number;
+  opacity: number;
+}
+
+/** Draws about what the smoke in Wallpaper Engine looks like; there it moves. */
+export function drawSmoke(context: CanvasRenderingContext2D, { at: [x, y], pixel, opacity }: Smoke) {
+  const [height, steps] = [33 * pixel, 24];
+  context.save();
+  context.translate(x, y);
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    const half = (3 + 4 * t) * pixel;
+    const middle = Math.sin(t * 2.5) * 2 * pixel;
+    const across = context.createLinearGradient(middle - half, 0, middle + half, 0);
+    const strength = opacity * 0.8 * (1 - t);
+    across.addColorStop(0, "rgb(200 204 207 / 0)");
+    across.addColorStop(0.5, `rgb(200 204 207 / ${strength})`);
+    across.addColorStop(1, "rgb(200 204 207 / 0)");
+    context.fillStyle = across;
+    context.fillRect(middle - half, -height * (t + 1 / steps), 2 * half, height / steps);
+  }
+  context.restore();
+}
+
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
 /** The other end, for a cigarette the burning tip. */
@@ -104,12 +135,15 @@ export function useItems() {
   /** Where smoke starts if the cigarette is part of the picture. */
   const [tip, setTip] = useState<Point | null>(null);
   const [inPicture, setInPicture] = useState(false);
+  /** How strong the smoke is at first. */
+  const [smoke, setSmoke] = useState(SMOKE_OPACITY);
   // Not a state: the mouse can move before React renders again
   const grab = useRef<Grab | null>(null);
 
-  const load = (next: Item[], nextTip: Point | null) => {
+  const load = (next: Item[], nextTip: Point | null, nextSmoke = SMOKE_OPACITY) => {
     setItems(next);
     setTip(nextTip);
+    setSmoke(nextSmoke);
     setInPicture(nextTip !== null);
     grab.current = null;
   };
@@ -119,12 +153,20 @@ export function useItems() {
     items,
     tip,
     inPicture,
+    smoke,
+    setSmoke,
+    /** For the previews. `scale` is the size of the picture on the screen. */
+    wisp: (scale: number | undefined): Smoke | null => {
+      const item = items.find((i) => i.on && SPRITES[i.kind]);
+      const at = inPicture ? tip : item && tipOf(item);
+      return at && scale ? { at, pixel: 1 / scale, opacity: smoke } : null;
+    },
     /** There is something to move. */
     there: inPicture || items.some((i) => i.on && SPRITES[i.kind]),
     load,
     clear: () => load(NO_ITEMS, null),
-    restore: (old: { items: Item[]; tip: Point | null; inPicture: boolean }) => {
-      load(old.items, old.tip);
+    restore: (old: { items: Item[]; tip: Point | null; inPicture: boolean; smoke: number }) => {
+      load(old.items, old.tip, old.smoke);
       setInPicture(old.inPicture);
     },
     change,

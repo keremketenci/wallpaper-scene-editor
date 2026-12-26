@@ -537,7 +537,8 @@ fn pixel(at: [f64; 2]) -> [i64; 2] {
 /// Puts the cutout into the wallpaper. The tip and the items are in its pixels. Returns the key of the new version.
 #[tauri::command(async)]
 pub fn add_version(
-    names: Names, tip: Option<[f64; 2]>, items: Vec<Added>, strokes: Vec<Stroke>, place: Place, session: State<Session>,
+    names: Names, tip: Option<[f64; 2]>, items: Vec<Added>, smoke: f64, strokes: Vec<Stroke>, place: Place,
+    session: State<Session>,
 ) -> Result<String> {
     let mut work = lock(&session.work);
     let p = session.project()?;
@@ -562,6 +563,7 @@ pub fn add_version(
         limit: w.limit,
         place,
     })?;
+    p.set_smoke_opacity(&v.key, smoke)?;
     let source = w.path.clone();
     *work = None;
     // Its copy is in the version's folder now. If it cannot be deleted, it only stays in the inbox
@@ -582,6 +584,8 @@ pub struct Details {
     /// Where smoke starts if the cigarette is part of the picture. In pixels of the finished picture.
     tip: Option<[i64; 2]>,
     items: Vec<Added>,
+    /// How strong the smoke is at first, up to 1.
+    smoke: f64,
     accessories: Vec<Accessory>,
 }
 
@@ -598,6 +602,7 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
         cut_out: v.cigarette()?.is_some(),
         tip: v.info.tip,
         items: p.items_of(&v)?,
+        smoke: p.smoke_opacity(&v)?,
         accessories: v.info.accessories,
     })
 }
@@ -689,7 +694,7 @@ pub fn recut(limit: u8, shadow: bool, session: State<Session>) -> Result<Shape> 
 /// Stores the edited picture, the start of its smoke and its items (pixels of the finished picture).
 #[tauri::command(async)]
 pub fn save_edit(
-    key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, items: Vec<Added>, session: State<Session>,
+    key: String, strokes: Vec<Stroke>, tip: Option<[f64; 2]>, items: Vec<Added>, smoke: f64, session: State<Session>,
 ) -> Result<()> {
     let mut edit = lock(&session.edit);
     let e = edit.as_ref().filter(|e| e.key == key).ok_or_else(no_picture)?;
@@ -703,15 +708,21 @@ pub fn save_edit(
         cutout::with_alpha(start, &alpha, &e.part.plain)
     });
     let limit = e.recut.as_ref().map(|(_, limit)| *limit);
-    session.project()?.edit(&key, new.as_ref(), tip.map(pixel), items, limit)?;
+    let p = session.project()?;
+    p.edit(&key, new.as_ref(), tip.map(pixel), items, limit)?;
+    p.set_smoke_opacity(&key, smoke)?;
     *edit = None;
     Ok(())
 }
 
 /// The start of the smoke and the items of a version, without a new picture.
 #[tauri::command(async)]
-pub fn save_items(key: String, tip: Option<[f64; 2]>, items: Vec<Added>, session: State<Session>) -> Result<()> {
-    session.project()?.set_items(&key, tip.map(pixel), items)
+pub fn save_items(
+    key: String, tip: Option<[f64; 2]>, items: Vec<Added>, smoke: f64, session: State<Session>,
+) -> Result<()> {
+    let p = session.project()?;
+    p.set_items(&key, tip.map(pixel), items)?;
+    p.set_smoke_opacity(&key, smoke)
 }
 
 /// The second picture: a version of the same pose, or a file.

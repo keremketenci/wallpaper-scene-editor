@@ -53,6 +53,7 @@ impl Project {
         items.retain(|i| i.kind != CIGARETTE);
         items.insert(0, Item { x, y, length: item.length * field.way.scale, on, ..item });
         self.put_others(&v.key, items, false)?;
+        self.set_smoke_opacity(&v.key, self.smoke_opacity(from)?)?;
         Ok(true)
     }
 

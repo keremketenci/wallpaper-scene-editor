@@ -172,6 +172,8 @@ export interface Details extends Shape {
   /** Where smoke starts if the cigarette is part of the picture. In pixels of the finished picture. */
   tip: Point | null;
   items: Item[];
+  /** How strong the smoke is at first, up to 1. */
+  smoke: number;
   accessories: Accessory[];
 }
 
@@ -311,17 +313,18 @@ export const backend = {
     invoke<Cut>("cut", { size, limit, shadow, sharpen }),
   suggestPlace: (character: string, pose: string, size: Size) =>
     invoke<Place>("suggest_place", { character, pose, size }),
-  addVersion: (names: Names, tip: Point | null, items: Item[], strokes: Stroke[], place: Place) =>
-    invoke<string>("add_version", { names, tip, items, strokes, place }),
+  addVersion: (names: Names, tip: Point | null, items: Item[], smoke: number, strokes: Stroke[], place: Place) =>
+    invoke<string>("add_version", { names, tip, items, smoke, strokes, place }),
   versionDetails: (key: string) => invoke<Details>("version_details", { key }),
   /** null stays as it is. Returns the key, which follows the name of the version. */
   changeVersion: (key: string, version: string | null, label: string | null, place: Place | null) =>
     invoke<string>("change_version", { key, version, label, place }),
   editVersion: (key: string) => invoke<Editing>("edit_version", { key }),
   recut: (limit: number, shadow: boolean) => invoke<Shape>("recut", { limit, shadow }),
-  saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
-    invoke<void>("save_edit", { key, strokes, tip, items }),
-  saveItems: (key: string, tip: Point | null, items: Item[]) => invoke<void>("save_items", { key, tip, items }),
+  saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[], smoke: number) =>
+    invoke<void>("save_edit", { key, strokes, tip, items, smoke }),
+  saveItems: (key: string, tip: Point | null, items: Item[], smoke: number) =>
+    invoke<void>("save_items", { key, tip, items, smoke }),
   /** The results are the pictures `compare/picture` and `compare/other`, with `compare/things` and `compare/other-things`. */
   comparePictures: (key: string, second: Second) =>
     inOrder(() => invoke<{ width: number; height: number; sharp: boolean }>("compare_pictures", { key, second })),

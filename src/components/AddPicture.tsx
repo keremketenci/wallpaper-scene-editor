@@ -85,7 +85,10 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
   const page = useRef<HTMLDivElement>(null);
   const brush = useBrush(result, busy, view, result !== null && mode === "clean", page);
   const history = useHistory(
-    { place, items: items.items, tip: items.tip, inPicture: items.inPicture, strokes: brush.strokes },
+    {
+      place, items: items.items, tip: items.tip, inPicture: items.inPicture, smoke: items.smoke,
+      strokes: brush.strokes,
+    },
     (old) => {
       setPlace(old.place);
       items.restore(old);
@@ -284,7 +287,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
     if (!place) return;
     let key: string | null = null;
     await run(t("add.adding"), async () => {
-      key = await backend.addVersion(spelled, items.tip, items.items, brush.strokes, place);
+      key = await backend.addVersion(spelled, items.tip, items.items, items.smoke, brush.strokes, place);
       drop();
       setSource(null);
       setNames({ ...spelled, pose: "", version: "Original" });
@@ -296,6 +299,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
 
   const cleaning = result !== null && mode === "clean";
   const adding = result !== null && mode === "items";
+  const smoke = overview?.smoke ? items.wisp(place?.scale) : null;
   const before = useOriginal(result?.retouched);
   const color = checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const similar = versions.filter((v) => slug(v.character) === slug(names.character));
@@ -359,6 +363,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               center={result.cut.center}
               place={place}
               items={items.items}
+              smoke={smoke}
               background={color}
               onPlace={(p) => !busy && setPlace(p)}
             />
@@ -371,6 +376,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               width={result.cut.width}
               height={result.cut.height}
               background={color}
+              smoke={smoke}
               {...(cleaning
                 ? { ...brush.drawing, items: items.items, before }
                 : items.drawing(result.cut.width, result.cut.height, busy))}

@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, type PointerEvent, type Ref } f
 import { ERASES, type Brush } from "@/lib/brush";
 import { shrunk, startDrawing, useDrawing, useWheel } from "@/lib/canvas";
 import type { Item, Point } from "@/lib/backend";
-import { drawItems, tipOf, useSprites } from "@/lib/items";
+import { drawItems, drawSmoke, type Smoke, tipOf, useSprites } from "@/lib/items";
 
 export interface PictureViewHandle {
   zoom: (factor: number) => void;
@@ -48,6 +48,7 @@ interface PictureViewProps {
   marker?: Point | null;
   /** Drawn over the picture, in its pixels. */
   items?: Item[];
+  smoke?: Smoke | null;
   /** Show where the items can be turned. */
   handles?: boolean;
   /** Draws more on top; `place` gives the spot of a point of the picture. */
@@ -72,7 +73,7 @@ const MAX_ZOOM = 24;
  * view. The left button is reported in pixels of the picture.
  */
 export function PictureView(props: PictureViewProps) {
-  const { image, width, height, room = 0, before, background, marker, items, handles, overlay, brush } = props;
+  const { image, width, height, room = 0, before, background, marker, items, smoke, handles, overlay, brush } = props;
   const { onPress, onDrag, onRelease } = props;
   const [boundsLeft, boundsTop, boundsRight, boundsBottom] = props.bounds ?? [0, 0, width, height];
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -201,11 +202,12 @@ export function PictureView(props: PictureViewProps) {
           context.globalAlpha = 1;
         }
         context.drawImage(shrunk(picture, k, spare.current), ...whole);
-        if (items?.length) {
+        if (items?.length || smoke) {
           context.save();
           context.translate(left, top);
           context.scale(k, k);
-          drawItems(context, items);
+          drawItems(context, items ?? []);
+          if (smoke) drawSmoke(context, smoke);
           context.restore();
         }
         const line = (path: () => void) => {

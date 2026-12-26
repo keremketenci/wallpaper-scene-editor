@@ -528,6 +528,8 @@
     "size": "Size",
     "angle": "Angle",
     "thickness": "Thickness",
+    "smokeOpacity": "Smoke opacity",
+    "smokeOpacityHint": "How strong the smoke is by default. \"Move\" shows it up close. In Wallpaper Engine it can be changed with \"Cigarette smoke opacity\" under \"Accessories\".",
     "copyHint": "Puts it into the mouth of the versions you choose.",
     "copyText": "Choose the versions that get it. It goes into the mouth there, with the same size and angle. If one has a cigarette already, it moves to that spot."
   },
