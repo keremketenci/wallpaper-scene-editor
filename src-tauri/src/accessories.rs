@@ -917,8 +917,7 @@ mod tests {
         serde_json::from_str(&fs::read_to_string(p.wallpaper().join(name)).unwrap()).unwrap()
     }
     fn effects(p: &Project) -> Vec<serde_json::Value> {
-        let scene = file(p, "scene.json");
-        scene["objects"].as_array().unwrap().iter()
+        p.load().unwrap().objects().iter()
             .flat_map(|o| o["effects"].as_array().cloned().unwrap_or_default())
             .filter(|e| e["file"] == EFFECT).collect()
     }

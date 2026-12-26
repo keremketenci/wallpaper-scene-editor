@@ -274,7 +274,23 @@ fn follow(scene: &mut Value, setting: &str, value: &Value) {
     }
 }
 
+/// Moving parts in front of the character or behind it, also while no picture is loaded.
+const ORDER: [&str; 2] = [
+    "\tconst pictures = thisScene.getLayer('Characters').getChildren().filter((l) => l.name !== 'Cigarette Smoke');\n\
+     \tif (!pictures.length) return;\n",
+    "\t// The pictures are loaded right in front of the group they belong to\n\
+     \tconst group = thisScene.getLayer('Characters');\n\
+     \tconst pictures = [group].concat(group.getChildren().filter((l) => l.name !== 'Cigarette Smoke'));\n",
+];
+
 impl Wallpaper {
+    pub(crate) fn renew_order(&mut self) {
+        for layer in self.objects_mut() {
+            let Some(script) = layer["origin"]["script"].as_str().filter(|s| s.contains(ORDER[0])) else { continue };
+            layer["origin"]["script"] = script.replace(ORDER[0], ORDER[1]).into();
+        }
+    }
+
     fn part(&mut self, layer: &str) -> Option<&mut Value> {
         self.objects_mut().iter_mut().find(|o| o["name"] == layer)
     }

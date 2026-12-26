@@ -18,6 +18,7 @@ use crate::accessories::{self, Accessory};
 use crate::cutout;
 use crate::choose::{self, when};
 use crate::items::{self, Item};
+use crate::loading;
 use crate::motion::{self, Alignment};
 use crate::problem::{At, Problem, Result};
 use crate::removed::{Instead, PLACE, Stood};
@@ -415,7 +416,7 @@ fn put(layer: &mut Value, (x, y): (f64, f64), scale: f64) {
 }
 
 /// The layer of a picture, its cigarette or its items.
-fn is_character(layer: &Value) -> bool {
+pub(crate) fn is_character(layer: &Value) -> bool {
     layer["visible"]["user"]["name"] == choose::OLD
         || layer["image"].as_str().is_some_and(|i| i.starts_with("models/characters/") || i.starts_with("models/items/"))
 }
@@ -525,11 +526,15 @@ pub(crate) struct Wallpaper {
 
 impl Wallpaper {
     pub(crate) fn read(scene: &Path, project: &Path) -> Result<Self> {
-        let w = Self { scene: read(scene)?, project: read(project)? };
+        let mut w = Self { scene: read(scene)?, project: read(project)? };
         let good = w.scene["objects"].is_array()
             && w.has_characters();
         let folder = scene.parent().unwrap_or(scene);
-        if good { Ok(w) } else { Err(Problem::new("notThisWallpaper", folder.display())) }
+        if !good {
+            return Err(Problem::new("notThisWallpaper", folder.display()));
+        }
+        w.unpack();
+        Ok(w)
     }
     pub(crate) fn objects(&self) -> &Vec<Value> {
         self.scene["objects"].as_array().expect("checked when loading")
@@ -866,8 +871,8 @@ impl Project {
             Start::Copy(from) => {
                 let preview = read(&from.settings())?["preview"].as_str().map(PathBuf::from);
                 let characters = ["materials", "models"].map(|f| Path::new(f).join("characters"));
-                // Made when it was published, with its characters
-                let package = [PathBuf::from("scene.pkg")];
+                // Made for the characters, and when it was published with them
+                let package = [PathBuf::from("scene.pkg"), PathBuf::from(loading::TEXTURES)];
                 let keep = |path: &Path| !characters.iter().chain(&preview).chain(&package).any(|p| p == path);
                 copy_folder(&from.wallpaper(), &p.wallpaper(), &keep)?;
                 from.load()?
@@ -887,7 +892,7 @@ impl Project {
                 settings.shift_remove(key);
             }
         }
-        write(&p.scene(), &w.scene)?;
+        write(&p.scene(), &w.packed())?;
         write(&p.settings(), &w.project)
     }
     /// Name of the wallpaper in Wallpaper Engine.
@@ -949,6 +954,7 @@ impl Project {
         w.changes(&versions);
         w.background_category();
         w.nobody();
+        w.renew_order();
         let backups = self.root.join("backups");
         let folder = backups.join(now("%Y-%m-%d_%H-%M-%S-%6f"));
         fs::create_dir_all(&folder).at(&folder)?;
@@ -959,11 +965,17 @@ impl Project {
         for (_, folder) in &old[..old.len().saturating_sub(BACKUPS)] {
             fs::remove_dir_all(folder).at(folder)?;
         }
-        write(&self.scene(), &w.scene)?;
+        let named = self.wallpaper().join(loading::TEXTURES);
+        let named_before = fs::read(&named).ok();
+        if let Some(textures) = w.textures() {
+            write(&named, &textures)?;
+        }
+        write(&self.scene(), &w.packed())?;
         let done = write(&self.settings(), &w.project);
         if done.is_err() {
             // Both or none
             let _ = fs::copy(folder.join("scene.json"), self.scene());
+            let _ = named_before.map_or_else(|| fs::remove_file(&named), |before| fs::write(&named, before));
         }
         done
     }

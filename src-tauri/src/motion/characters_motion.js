@@ -7,14 +7,20 @@
 const CHARACTERS = %s;
 const EFFECT = 'Character motion';
 const next = createMotion();
-let characters = [];
-export function init() {
+// Another one is loaded when another version is shown, see characters_change.js
+let materials = [], known;
+function findMaterials() {
+	known = shared.charactersLoaded;
+	materials = [];
 	for (const layer of thisLayer.getChildren()) {
+		// The one before is hidden, but still there until the end of this frame
+		if (!layer.visible) continue;
 		const effect = layer.getEffect && layer.getEffect(EFFECT);
-		if (effect) characters.push({ layer, material: effect.getMaterial(0) });
+		if (effect) materials.push(effect.getMaterial(0));
 	}
 }
 export function update(value) {
+	if (known !== shared.charactersLoaded) findMaterials();
 	const settings = engine.userProperties;
 	const { speeds = {}, mouth, steady, covered = [] } = CHARACTERS[shared.character] || {};
 	const on = settings.charactermotion !== false;
@@ -33,8 +39,7 @@ export function update(value) {
 	});
 	// Behind a blindfold nobody sees it, and the lids would be drawn over it
 	const hidden = covered.some((name) => settings[name] !== false);
-	for (const { layer, material } of characters) {
-		if (!layer.visible) continue;
+	for (const material of materials) {
 		material.body = new Vec4(...now.body);
 		material.step = new Vec2(...now.step);
 		material.wind = new Vec4(...now.wind);
