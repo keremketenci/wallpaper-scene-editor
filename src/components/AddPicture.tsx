@@ -416,8 +416,9 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
               <NameField
                 label={t("add.pose")}
                 value={names.pose}
-                known={poses}
-                more={{ label: t("add.otherPoses"), names: otherPoses }}
+                // A new character has no poses yet, so those of the others are listed right away
+                known={poses.length ? poses : otherPoses}
+                more={poses.length ? { label: t("add.otherPoses"), names: otherPoses } : undefined}
                 onChange={(pose) => setNames((n) => ({ ...n, pose }))}
               />
               <NameField
@@ -472,8 +473,7 @@ export function AddPicture({ onAdded, onDropped }: AddPictureProps) {
             <Step number={4} title={t("add.stepCheck")} info={t("place.hint")}>
               <PlaceButtons
                 place={busy ? null : place}
-                width={result.cut.width}
-                center={result.cut.center}
+                picture={result.cut}
                 onPlace={setPlace}
                 onReset={() =>
                   backend.suggestPlace(spelled.character, spelled.pose, size).then(setPlace, fail)

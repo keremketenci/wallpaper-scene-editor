@@ -270,16 +270,35 @@ fn green_mask(im: &RgbImage, limit: u8) -> GrayImage {
 }
 
 /// Background = close to one color, and connected to the image edge or a real gap
-/// (between arm and body, not a speck).
-fn flat_mask(im: &RgbImage, color: [u8; 3], limit: u8) -> GrayImage {
+/// (between arm and body, not a speck). `source` is the picture that was enlarged, and its part.
+fn flat_mask(im: &RgbImage, source: (&RgbImage, [i64; 4]), color: [u8; 3], limit: u8) -> GrayImage {
     let m = mask::select(im, |r, g, b| {
         r.abs_diff(color[0]).max(g.abs_diff(color[1])).max(b.abs_diff(color[2])) <= limit
     });
     let m = mask::median(&m, 5);
     let k = (round(im.width().max(im.height()) as f64 / 700.0) as u32).max(1);
     let small = mask::above(&mask::average_gray(&m, (im.width() / k, im.height() / k)), 200);
-    let keep = mask::keep_parts(&small, |area, edge| edge || area >= 40);
+    let colors = part_of(source.0, source.0.width(), source.1, small.dimensions());
+    let keep = real_gaps(&colors, color, &small);
     mask::both(&m, &mask::enlarge(&mask::grow(&keep, 5), im.dimensions()))
+}
+
+/// What is connected to the image edge, and the gaps in between: there the color is as even as at the
+/// edge. White clothes in front of a light background are shaded, they only come close to it.
+/// `colors` is not the enlarged picture, Real-ESRGAN changes them a little in narrow gaps.
+fn real_gaps(colors: &RgbImage, color: [u8; 3], close: &GrayImage) -> GrayImage {
+    let off = |i: usize| (0..3).map(|c| colors.as_raw()[i * 3 + c].abs_diff(color[c])).max().unwrap_or(0);
+    let mut keep = mask::keep_parts(close, |_, edge| edge);
+    let mut edge: Vec<u8> = keep.as_raw().iter().enumerate().filter(|(_, m)| **m > 0).map(|(i, _)| off(i)).collect();
+    edge.sort_unstable();
+    let even = edge.get(edge.len() * 9 / 10).map_or(u8::MAX, |n| n.saturating_add(4));
+    for part in mask::parts(close) {
+        let same = part.iter().filter(|i| off(**i) <= even).count();
+        if keep.as_raw()[part[0]] == 0 && part.len() >= 40 && same * 2 >= part.len() {
+            part.into_iter().for_each(|i| keep.as_mut()[i] = 255);
+        }
+    }
+    keep
 }
 
 /// The nearly black shadow on a dark green floor: too dark for `green_mask`, but still never
@@ -296,8 +315,8 @@ fn shadow_mask(im: &RgbImage, color: [u8; 3]) -> GrayImage {
     mask::both(&black, &mask::enlarge(&mask::grow(&reach, 5), im.dimensions()))
 }
 
-fn background_mask(im: &RgbImage, bg: &Background, limit: u8) -> GrayImage {
-    if bg.kind == Kind::Green { green_mask(im, limit) } else { flat_mask(im, bg.color, limit) }
+fn background_mask(im: &RgbImage, source: (&RgbImage, [i64; 4]), bg: &Background, limit: u8) -> GrayImage {
+    if bg.kind == Kind::Green { green_mask(im, limit) } else { flat_mask(im, source, bg.color, limit) }
 }
 
 /// Clears loose leftovers (outlines of sheets, specks).
@@ -312,7 +331,9 @@ fn solid(im: &RgbaImage, bg: &Background, limit: u8) -> GrayImage {
     if bg.kind == Kind::Clear {
         return mask::above(&alpha(im), 128);
     }
-    mask::shrink(&mask::invert(&background_mask(&rgb(im), bg, limit)), 5)
+    let colors = rgb(im);
+    let all = [0, 0, im.width().into(), im.height().into()];
+    mask::shrink(&mask::invert(&background_mask(&colors, (&colors, all), bg, limit)), 5)
 }
 
 /// Is the character cut off at the sides (close-up) or at the bottom?
@@ -439,7 +460,7 @@ pub fn cut(src: &RgbaImage, bg: &Background, part: &Cropped, limit: u8, shadow: 
             mask::lanczos_gray(&alpha(src), [x0, y0, x1 - x0, y1 - y0], part.plain.dimensions())
         }
         _ => {
-            let mut m = background_mask(&part.plain, bg, limit);
+            let mut m = background_mask(&part.plain, (&rgb(src), part.crop), bg, limit);
             if shadow && bg.kind == Kind::Green {
                 m = mask::median(&mask::either(&m, &shadow_mask(&part.plain, bg.color)), 5);
             }
@@ -511,16 +532,21 @@ pub fn mass_center(alpha: &GrayImage) -> f64 {
     columns.iter().enumerate().map(|(i, v)| i as f64 * *v as f64).sum::<f64>() / sum.max(1.0)
 }
 
+/// What can be seen of a finished picture: left, top, right and bottom of it.
+pub fn seen(alpha: &GrayImage) -> [i64; 4] {
+    mask::bounds(&mask::above(alpha, 128)).unwrap_or([0, 0, i64::from(alpha.width()), i64::from(alpha.height())])
+}
+
 /// Where a finished picture goes on the screen.
 pub fn auto_place(alpha: &GrayImage, size: Size) -> Place {
     let (w, h) = (alpha.width() as f64, alpha.height() as f64);
-    let [x0, y0, x1, y1] = mask::bounds(&mask::above(alpha, 128)).unwrap_or([0, 0, w as i64, h as i64]).map(|v| v as f64);
+    let [x0, y0, x1, y1] = seen(alpha).map(|v| v as f64);
     if size == Size::Fill {
         let scale = SCREEN.0 * BLEED / w;
         return Place { x: SCREEN.0 / 2.0, y: SCREEN.1 - 20.0 + (y0 - h / 2.0) * scale, scale };
     }
-    // Legs end just below the screen
-    let (mut height, mut top) = if size == Size::Legs { (1065.0, 25.0) } else { (1000.0, 40.0) };
+    // The whole body reaches from the upper to the lower edge, legs end just below the screen
+    let (mut height, mut top) = if size == Size::Legs { (1065.0, 25.0) } else { (SCREEN.1, 0.0) };
     if size == Size::Full && (x1 - x0) * height / (y1 - y0) > 1400.0 {
         // Wide poses: limit the width, centre vertically
         height = 1400.0 * (y1 - y0) / (x1 - x0);
@@ -611,6 +637,28 @@ mod tests {
         assert_ne!(kind(of(&|x, y| on(x, y, none)), Some(false)), Kind::Clear);
     }
 
+    #[test]
+    fn light_clothes_stay_and_gaps_do_not() {
+        // A dark figure on a light gray, with a shirt that is nearly the same and a gap beside the arm
+        let within = |x: u32, y: u32, [a, b, c, d]: [u32; 4]| (a..c).contains(&x) && (b..d).contains(&y);
+        let im = RgbaImage::from_fn(700, 900, |x, y| {
+            let color = match () {
+                () if within(x, y, [250, 300, 420, 480]) => { let n = 214 + (x / 9 + y / 9) as u8 % 16; [n, n, n + 4] }
+                () if within(x, y, [460, 300, 500, 500]) => [236, 240, 238],
+                () if within(x, y, [200, 100, 540, 800]) => [90, 60, 70],
+                () => [236, 240, 238],
+            };
+            image::Rgba([color[0], color[1], color[2], 255])
+        });
+        let (im, bg) = behind(im, None);
+        assert_eq!(bg.kind, Kind::Flat);
+        let part = Cropped { plain: without_alpha(&im), crop: [0, 0, 700, 900], factor: 1.0 };
+        let alpha = cut(&im, &bg, &part, bg.default_limit(), true).unwrap();
+        let shown = |x: u32, y: u32| alpha.get_pixel(x, y)[0];
+        assert_eq!([shown(330, 390), shown(270, 320), shown(230, 700)], [255; 3]);
+        assert_eq!([shown(480, 400), shown(50, 400)], [0; 2]);
+    }
+
     /// Every step for pictures nobody expects: they may be refused, but must not crash.
     #[test]
     fn odd_pictures_do_no_harm() {
@@ -651,6 +699,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_whole_body_fills_the_height_of_the_screen() {
+        let mut alpha = GrayImage::new(300, 1000);
+        for (x, y) in (100..250).flat_map(|x| (20..980).map(move |y| (x, y))) {
+            alpha.put_pixel(x, y, image::Luma([255]));
+        }
+        let place = auto_place(&alpha, Size::Full);
+        let top = place.y + (500.0 - 20.0) * place.scale;
+        let bottom = place.y - (980.0 - 500.0) * place.scale;
+        assert!((top - SCREEN.1).abs() < 1.5 && bottom.abs() < 1.5, "{place:?}");
     }
 
     #[test]

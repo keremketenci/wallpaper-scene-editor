@@ -119,9 +119,10 @@
     "leave": "Leave anyway"
   },
   "place": {
-    "hint": "Drag the character to move it, mouse wheel for the size. Arrow keys move it in small steps, with Shift in bigger ones.",
+    "hint": "Drag the character to move it, mouse wheel for the size. Arrow keys move it in small steps, with Shift in bigger ones. \"Fit\" shows all of the character, as large as possible.",
     "smaller": "Smaller",
     "bigger": "Bigger",
+    "fit": "Fit",
     "center": "Center",
     "reset": "Reset",
     "grid": "Grid, snaps to the middle",
@@ -180,6 +181,16 @@
     "isTransparent": "transparent",
     "notTransparent": "not transparent",
     "transparentHint": "The program looks at the picture and chooses. If it is wrong, choose the other one, also after cutting out. \"Transparent\": nothing is behind the character, the picture is used as it is. \"Not transparent\": there is a background, and it is removed. What is left can be erased with \"Clean up by hand\" above the picture."
+  },
+  "default": {
+    "title": "Default",
+    "hint": "The default character is there when somebody uses the wallpaper for the first time. The other characters can each start with one of their versions, which appears when they are picked in the list. What was already picked in Wallpaper Engine stays; \"Reset\" below the settings there brings back the defaults.",
+    "start": "Default character",
+    "first": "{{name}} starts with this version",
+    "makeStart": "Make it the default character",
+    "makeFirst": "Start {{name}} with this version",
+    "startDone": "\"{{name}}\" is the default now. If you already picked another character in Wallpaper Engine, yours stays.",
+    "firstDone": "{{character}} starts with \"{{name}}\" now."
   },
   "characters": {
     "version": "Name of the version",

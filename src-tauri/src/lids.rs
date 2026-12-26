@@ -174,6 +174,48 @@ impl<'a> Window<'a> {
         }
     }
 
+    /// Thin strands that hang down across the whole open eye. They stay there when it closes.
+    fn across(&self) -> Vec<bool> {
+        let (width, ..) = self.eye.axes();
+        let [w, count] = [self.size[0], self.free.len()];
+        // How far above the upper lid, and how far below the lower one
+        let away = |i: usize| {
+            let [x, y] = self.places[i];
+            [self.eye.depth(self.eye.top, x) - y, y - self.eye.depth(self.eye.bottom, x)].map(|n| n / width)
+        };
+        let painted = |i: usize| {
+            let [above, below] = away(i);
+            !self.free[i] && (0.08..0.92).contains(&self.places[i][0]) && above < 0.12 && below < 0.1
+        };
+        let mut seen: Vec<bool> = (0..count).map(|i| !painted(i)).collect();
+        let mut across = vec![false; count];
+        for first in 0..count {
+            if seen[first] {
+                continue;
+            }
+            seen[first] = true;
+            let mut spot = vec![first];
+            let mut next = 0;
+            while let Some(&i) = spot.get(next) {
+                next += 1;
+                let near = [(i % w > 0).then(|| i - 1), (i % w + 1 < w).then_some(i + 1), i.checked_sub(w), Some(i + w)];
+                for k in near.into_iter().flatten().filter(|&k| k < count) {
+                    if !seen[k] {
+                        seen[k] = true;
+                        spot.push(k);
+                    }
+                }
+            }
+            let ends = [0, 1].map(|n| spot.iter().map(|&i| away(i)[n]).fold(f64::MIN, f64::max));
+            let last = spot.iter().map(|i| i / w).max().unwrap_or(0);
+            let rows = last + 1 - first / w; // It starts at its first row
+            if ends[0] > 0.08 && ends[1] > 0.05 && (spot.len() as f64) < rows as f64 * width * 0.12 {
+                spot.into_iter().for_each(|i| across[i] = true);
+            }
+        }
+        across
+    }
+
     /// Everything within a distance of the marked pixels.
     fn grown(&self, marked: &[bool], reach: f64) -> Vec<bool> {
         let [w, h] = self.size;
@@ -232,12 +274,19 @@ impl<'a> Window<'a> {
         strands.sort_by(|a, b| light(*a).total_cmp(&light(*b)));
         let usual_hair = usual(&strands, 0.5).unwrap_or(ink);
         let dark = light(ink) + (light(usual_hair) - light(ink)) * 0.5;
+        // Beside a thin strand some of the face is painted too, and some of the eye. That is not hair
+        let crossing = self.across();
+        let across: Vec<bool> = (0..count).map(|i| crossing[i] && !looks[i]).collect();
+        let most = light(usual_hair).max(light(ink)) + 0.08;
         // Hair, together with the thin line around it. Lashes over hair are often painted as hair too, and the
         // line is often left out
-        let bright: Vec<bool> = (0..count).map(|i| !self.free[i] && light(self.colors[i]) > dark).collect();
+        let bright: Vec<bool> = (0..count).map(|i| !self.free[i] && !crossing[i] && light(self.colors[i]) > dark).collect();
         let lined = self.grown(&bright, (width * 0.02).max(1.0));
         let is_hair: Vec<bool> = (0..count)
             .map(|i| {
+                if across[i] {
+                    return true;
+                }
                 let [x, y] = self.places[i];
                 let lash = (-0.1..1.1).contains(&x) && y > top(x) - width * 0.1 && y < bottom(x) + width * 0.05;
                 match light(self.colors[i]) > dark {
@@ -309,11 +358,11 @@ impl<'a> Window<'a> {
         let lash: Vec<bool> = (0..count).map(|i| gone[i] && light(self.colors[i]) < dark).collect();
         let lash = self.grown(&lash, (width * 0.012).max(1.0));
         let gone: Vec<bool> =
-            self.grown(&gone, (width * 0.02).max(1.0)).iter().enumerate().map(|(i, g)| *g && (free[i] || lash[i])).collect();
+            self.grown(&gone, (width * 0.02).max(1.0)).iter().enumerate().map(|(i, g)| *g && !across[i] && (free[i] || lash[i])).collect();
 
         // The line around the hair is drawn again next to it, a half would leave single dark dots
         let next = self.grown(&gone, (width * 0.035).max(2.0));
-        let line: Vec<bool> = (0..count).map(|i| !gone[i] && next[i] && is_hair[i] && !bright[i] && self.places[i][1] > top(self.places[i][0]) - width * 0.2).collect();
+        let line: Vec<bool> = (0..count).map(|i| !gone[i] && !across[i] && next[i] && is_hair[i] && !bright[i] && self.places[i][1] > top(self.places[i][0]) - width * 0.2).collect();
         let gone: Vec<bool> = gone.iter().zip(&line).map(|(g, l)| *g || *l).collect();
 
         // The skin that can be trusted: no lines, nor the soft edge around them
@@ -366,7 +415,12 @@ impl<'a> Window<'a> {
             let [x, y] = self.places[i];
             let at = [(self.inside[0] + i % w) as u32, (self.inside[1] + i / w) as u32];
             let pixel = face.get_pixel_mut(at[0], at[1]);
+            let shines = across[i] && light(self.colors[i]) > most;
+            let own = |n: usize| if shines { (usual_hair[n] + ink[n]) / 2.0 } else { self.colors[i][n] };
             if !near_gone[i] {
+                if shines {
+                    (0..3).for_each(|n| pixel.0[n] = (own(n) * 255.0).round().clamp(0.0, 255.0) as u8);
+                }
                 // The other eye may be in this window too: nothing of it is put back
                 if !self.free[i] && (-0.3..1.3).contains(&x) {
                     pixel.0[3] = 128;
@@ -385,14 +439,14 @@ impl<'a> Window<'a> {
             let fold = 1.0 - smoothstep(0.4, 1.6, (y - top(x)).abs() / (width * 0.009).max(0.7));
             let fold = fold * smoothstep(0.1, 0.4, x) * smoothstep(0.05, 0.3, 1.0 - x) * (1.0 - covers) * 0.4;
             let color = [0, 1, 2].map(|n| {
-                let c = f64::from(self.colors[i][n]);
+                let c = f64::from(own(n));
                 let skin = f64::from(filled[i][n]) * (1.0 - fold) + f64::from(tone[n] * 0.5 + ink[n] * 0.2) * fold;
                 let hair = if gone[i] { f64::from(hair[i][n]) } else { c };
                 let behind = skin * (1.0 - covers) + hair * covers;
                 let c = c + (behind + (f64::from(ink[n]) - behind) * outline * 0.85 - c) * part;
                 (c * 255.0).round().clamp(0.0, 255.0) as u8
             });
-            let front = ((255.0 - covers * 127.0).round() as u8).min(pixel.0[3]);
+            let front = if across[i] { 128 } else { ((255.0 - covers * 127.0).round() as u8).min(pixel.0[3]) };
             *pixel = Rgba([color[0], color[1], color[2], front]);
         }
 
@@ -712,5 +766,39 @@ mod tests {
         };
         assert!(is_hair(110, 52) && !is_hair(110, 78) && !is_hair(98, 66) && !is_hair(122, 66));
         assert!(is_hair(62, 90) && is_hair(62, 60) && !is_hair(80, 80) && !is_hair(140, 80));
+    }
+
+    #[test]
+    fn a_thin_strand_across_the_eye_stays_when_it_closes() {
+        let eye = Eye { corners: [[60.0, 80.0], [160.0, 80.0]], top: [110.0, 60.0], bottom: [110.0, 100.0], lashes: None };
+        let size = [220, 180];
+        // As dark as the lashes; a painted patch of lashes at the side is not a strand
+        let picture = |strand: bool| {
+            RgbaImage::from_fn(size[0], size[1], |x, y| {
+                let along = (f64::from(x) - 60.0) / 100.0;
+                let from_top = f64::from(y) - 80.0 - eye.depth(eye.top, along);
+                let is_eye = (0.0..=1.0).contains(&along) && from_top > 0.0 && f64::from(y) < 80.0 + eye.depth(eye.bottom, along);
+                Rgba(match () {
+                    _ if strand && (108..112).contains(&x) && y < 130 => [30, 20, 18, 0],
+                    _ if y < 30 => [120, 80, 60, 0],
+                    _ if is_eye && from_top < 10.0 => [20, 12, 14, if (130..145).contains(&x) { 0 } else { 255 }],
+                    _ if is_eye => [40, 90, 220, 255],
+                    _ => [232, 186, 172, 255],
+                })
+            })
+        };
+        let area = area(std::slice::from_ref(&eye), size);
+        let closed = |strand: bool| {
+            let part = image::imageops::crop_imm(&picture(strand), area[0], area[1], area[2], area[3]).to_image();
+            let (face, _) = close(&part, area, std::slice::from_ref(&eye));
+            move |x: u32, y: u32| face.get_pixel(x - area[0], y - area[1]).0
+        };
+        let (with, without) = (closed(true), closed(false));
+        for y in [55, 62, 70, 80, 90, 98, 105] {
+            assert_eq!(with(110, y), [30, 20, 18, 128], "{y}");
+        }
+        for (x, y) in [(100, 80), (120, 80), (135, 72), (90, 75)] {
+            assert!(with(x, y)[0] > 200 && without(x, y)[0] > 200, "{x} {y}: {:?} {:?}", with(x, y), without(x, y));
+        }
     }
 }

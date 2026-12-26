@@ -119,9 +119,10 @@
     "leave": "Yine de çık"
   },
   "place": {
-    "hint": "Taşımak için karakteri sürükle, boyutu için fare tekerleğini çevir. Yön tuşları küçük adımlarla, Shift ile daha büyük adımlarla taşır.",
+    "hint": "Taşımak için karakteri sürükle, boyutu için fare tekerleğini çevir. Yön tuşları küçük adımlarla, Shift ile daha büyük adımlarla taşır. \"Sığdır\" karakterin tamamını olabildiğince büyük gösterir.",
     "smaller": "Küçült",
     "bigger": "Büyüt",
+    "fit": "Sığdır",
     "center": "Ortala",
     "reset": "Sıfırla",
     "grid": "Izgara, ortaya yapışır",
@@ -180,6 +181,16 @@
     "isTransparent": "saydam",
     "notTransparent": "saydam değil",
     "transparentHint": "Program görsele bakıp seçer. Yanlışsa ötekini seç, kestikten sonra da olur. \"Saydam\": karakterin arkasında bir şey yok, görsel olduğu gibi kullanılır. \"Saydam değil\": arka plan var ve silinir. Kalan yerleri görselin üstündeki \"Elle temizle\" ile silebilirsin."
+  },
+  "default": {
+    "title": "Varsayılan",
+    "hint": "Varsayılan karakter, wallpaper'ı ilk kez kullanan birinin gördüğü karakterdir. Diğer karakterlerin de hangi versiyonla başlayacağını seçebilirsin, listeden seçildiklerinde o gelir. Wallpaper Engine'de daha önce seçilmiş olan değişmez, oradaki ayarların altındaki \"Reset\" varsayılanlara döndürür.",
+    "start": "Varsayılan karakter",
+    "first": "{{name}} bu versiyonla başlar",
+    "makeStart": "Varsayılan karakter yap",
+    "makeFirst": "{{name}} bu versiyonla başlasın",
+    "startDone": "Varsayılan artık \"{{name}}\". Wallpaper Engine'de daha önce başka bir karakter seçtiysen seninki değişmez.",
+    "firstDone": "{{character}} artık \"{{name}}\" ile başlar."
   },
   "characters": {
     "version": "Versiyonun adı",

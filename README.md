@@ -87,13 +87,13 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
    | Version | What is different from other pictures of the same pose | `Original`, `Red dress` |
 
    A new version with the same proportions is placed on exactly the same spot, so the character does not jump when you switch.
-   The list of poses only has those of this character. The switch at its end adds the poses of all others. The list of versions has the names used for other characters too, so that you can pick `White bikini` again instead of typing it.
-3. Check the size. It is recognized from the picture and only decides where the character starts on the screen: with the whole body visible, with the legs running out at the bottom, or as wide as the screen. The character is cut out equally well with each.
+   The list of poses only has those of this character. The switch at its end adds the poses of all others; a new character has none yet, so they are listed right away. The list of versions has the names used for other characters too, so that you can pick `White bikini` again instead of typing it.
+3. Check the size. It is recognized from the picture and only decides where the character starts on the screen: with the whole body from the upper to the lower edge, with the legs running out at the bottom, or as wide as the screen. The character is cut out equally well with each.
 4. Press **Cut out** (about 15 seconds). For a picture that is already transparent the button is called **Continue**: nothing is cut out, it is only enlarged with AI if it is small. That can be switched off. You see the wallpaper the way it will look.
 
    The program recognizes whether a picture is transparent. If it is wrong, choose **transparent** or **not transparent** right above the button, before or after cutting out.
 5. Check and adjust:
-   - Drag the character to move it, use the mouse wheel for the size.
+   - Drag the character to move it, use the mouse wheel for the size. **Fit** makes it as large as possible with all of it on the screen, in the middle.
    - **Yellow background** shows leftovers of the old background.
    - Many leftovers: move **Remove background** to the right. Holes in the character: to the left.
    - **Remove shadows on the floor** clears the dark shadow under the character. Untick it if it takes away black clothes or hair.
@@ -115,6 +115,7 @@ On the page **Characters**, click a character on the left to see its poses. Noth
 - **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
 - **Accessories**: what can be taken off, see below.
 - **Cigarette**: among the accessories. Add, move or remove it, or have it off by default, see above.
+- **Default**: **Make it the default character** decides who is there when somebody uses the wallpaper for the first time. It has a filled star in the list. **Start … with this version** does the same for one character: that version appears when the character is picked in Wallpaper Engine, and has an empty star. What was already picked there stays; "Reset" below its settings brings back the defaults.
 - **Remove**: takes the character out of the wallpaper. The last 30 removed ones are kept.
 - **Bring something back**: the list of both. A removed character returns to its place with its cigarette, its motion and the settings Wallpaper Engine remembers for it. An edited one gets its earlier picture and cigarette again, and the picture of now moves into the list, so you can switch back. All of it is in the folder `characters/_removed`. To keep something forever, copy its folder somewhere else.
 

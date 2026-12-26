@@ -739,21 +739,37 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
         other.extend(line.filter_map(color));
     }
     let skin = Colors::of(&other);
+    // What is next to the hair and may have a color like it: the shadow under the chin, and clothes
+    let around = |p: Point, wide: f64| -> Vec<[f32; 3]> {
+        let part = |n: i32| f64::from(n) / 29.0 - 0.5;
+        (0..900).filter_map(|i| color([p[0] + part(i % 30) * wide * size, p[1] + part(i / 30) * wide * size])).collect()
+    };
+    let mut others = vec![spots(chin, 0.3, 0.04, 0.22).filter_map(color).collect()];
+    for side in SHOULDERS.map(|s| joints[s]).into_iter().filter(|j| j.1 > SURE) {
+        others.push(around(side.0, 0.3));
+        others.push(around(between(side.0, joints[NECK].0, 0.4), 0.3));
+    }
     // Strands over the forehead. Skin between them does not count
     let strands: Vec<[f32; 3]> = spots(brows, 0.85, -0.42, -0.1)
         .filter_map(color)
         .filter(|c| skin.as_ref().is_none_or(|s| s.away(Colors::tint(*c)) > 9.0))
         .collect();
     let mut hair = Colors::of(&strands)?;
+    // Hair may hang there too
+    let others: Vec<Colors> = others.iter().filter_map(|c| Colors::of(c)).filter(|o| hair.away(o.middle) > 4.0).collect();
+    // `sure`: how much closer it may be to them and still count
+    let is_hair = |hair: &Colors, [x, y]: [u32; 2], limit: f64, sure: f64| {
+        let c = Colors::tint([0, 1, 2].map(|i| f32::from(small.get_pixel(x, y).0[i])));
+        let away = hair.away(c);
+        let low = dot(minus([f64::from(x) * 2.0, f64::from(y) * 2.0], brows), down) > 0.0;
+        let all = |others: &[Colors]| others.iter().all(|o| away < o.away(c) * sure);
+        away < limit && skin.as_ref().is_none_or(|s| away < s.away(c)) && (!low || all(&others))
+    };
     let select = |hair: &Colors, limit: f64| {
         GrayImage::from_fn(w, h, |x, y| {
             let p = small.get_pixel(x, y).0;
             let near = length(minus([f64::from(x) * 2.0, f64::from(y) * 2.0], face)) < size * 3.2;
-            let is = near && p[3] > 60 && {
-                let c = Colors::tint([0, 1, 2].map(|i| f32::from(p[i])));
-                let away = hair.away(c);
-                away < limit && skin.as_ref().is_none_or(|s| away < s.away(c))
-            };
+            let is = near && p[3] > 60 && is_hair(hair, [x, y], limit, 2.5);
             Luma([if is { 255 } else { 0 }])
         })
     };
@@ -804,7 +820,7 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
     };
     let mouth = center(&MOUTH);
     let reach = MOUTH.iter().map(|&i| length(minus(marks[i].0, mouth))).fold(size * 0.08, f64::max) * 1.35;
-    let around = |i: usize| {
+    let around_mouth = |i: usize| {
         let turn = i as f64 / 12.0 * std::f64::consts::TAU;
         [mouth[0] + reach * turn.cos(), mouth[1] + reach * 0.85 * turn.sin()]
     };
@@ -838,7 +854,28 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
             clear(found, &[eye.corners[0], eye.top, eye.corners[1], bottom], true);
             clear(found, &eye.lids(1.15)[0], false);
         }
-        clear(found, &std::array::from_fn::<Point, 12, _>(around), true);
+        clear(found, &std::array::from_fn::<Point, 12, _>(around_mouth), true);
+        // Brows with skin above and below them. Under the hair they cannot be told apart
+        for brow in [&BROWS[..3], &BROWS[3..]] {
+            for i in 0..=120 {
+                let part = f64::from(i) / 40.0 - 0.5;
+                let k = (part.floor().max(0.0) as usize).min(1);
+                let p = between(marks[brow[k]].0, marks[brow[k + 1]].0, part - k as f64);
+                let at = |n: f64| [0, 1].map(|i| ((p[i] + down[i] * n * size) / 2.0).max(0.0) as u32);
+                let is = |[x, y]: [u32; 2]| found.get_pixel_checked(x, y).is_some_and(|p| p.0[0] > 0);
+                let high = (0..30).map(|n| f64::from(n) / 30.0 * 0.12 - 0.06);
+                if is(at(-0.075)) || is(at(0.075)) {
+                    continue;
+                }
+                for [x, y] in high.map(at).filter(|&p| is(p)).collect::<Vec<_>>() {
+                    for (x, y) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+                        if x < w && y < h {
+                            found.put_pixel(x, y, Luma([0]));
+                        }
+                    }
+                }
+            }
+        }
         *found = mask::either(found, &in_front);
     };
     without_face(&mut found);
@@ -874,10 +911,8 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
     let strands = |limit: f64, dark: u32| {
         let mut found = GrayImage::from_fn(w, h, |x, y| {
             let p = small.get_pixel(x, y).0;
-            let c = Colors::tint([0, 1, 2].map(|i| f32::from(p[i])));
             let light = p[..3].iter().map(|n| u32::from(*n)).sum::<u32>() / 3;
-            let away = hair.away(c);
-            let is = p[3] > 60 && light > dark && away < limit && skin.as_ref().is_none_or(|s| away < s.away(c));
+            let is = p[3] > 60 && light > dark && is_hair(&hair, [x, y], limit, 4.0);
             Luma([if is && other.get_pixel(x, y).0[0] == 0 { 255 } else { 0 }])
         });
         without_face(&mut found);

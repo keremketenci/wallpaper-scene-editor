@@ -56,12 +56,19 @@ function screenWidth(): number {
   return WIDTHS.find((w) => w >= needed - 2) ?? WIDTHS[WIDTHS.length - 1];
 }
 
+interface PhotoProps {
+  /** What was added or picked last on the other pages. This page shows it too when it is opened. */
+  selectedKey: string | null;
+  /** Counts up when a picture was changed. */
+  saves: number;
+  active: boolean;
+}
+
 /**
  * Makes a still picture of the wallpaper for the Windows desktop, and changes saved ones. Never
  * changes the wallpaper.
- * `saves` counts up when a picture was changed.
  */
-export function Photo({ saves }: { saves: number }) {
+export function Photo({ selectedKey, saves, active }: PhotoProps) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const { overview, revision } = useProject();
@@ -145,6 +152,20 @@ export function Photo({ saves }: { saves: number }) {
     void listPhotos();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision]);
+
+  // Not while something here is unfinished
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!active || selectedKey === followed.current) return;
+    const next = versions.find((v) => v.key === selectedKey);
+    if (!next) return;
+    followed.current = selectedKey;
+    if (moved || photo || busy || next.key === wanted.current) return;
+    setMessage(null);
+    setFile(null);
+    void show(next, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision, active, selectedKey]);
 
   const mayLeave = async () =>
     !changed ||
@@ -257,8 +278,7 @@ export function Photo({ saves }: { saves: number }) {
             </h2>
             <PlaceButtons
               place={busy ? null : place}
-              width={selected?.details.width ?? 0}
-              center={selected?.details.center ?? 0}
+              picture={selected?.details}
               onPlace={setPlace}
               onReset={() => setPlace(old ?? null)}
             />

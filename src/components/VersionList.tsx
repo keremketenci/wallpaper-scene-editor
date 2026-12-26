@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Star } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { pictureUrl, type Version } from "@/lib/backend";
 
 /** Groups in the order of the list, which the backend already sorted. */
@@ -7,6 +8,15 @@ function group<T>(list: T[], key: (item: T) => string): [string, T[]][] {
   const groups = new Map<string, T[]>();
   for (const item of list) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
   return [...groups];
+}
+
+/** A star: filled for the default character, empty for the version another one starts with. */
+function Default({ text, filled = false }: { text: string; filled?: boolean }) {
+  return (
+    <span title={text} className="shrink-0">
+      <Star className={`size-3.5 ${filled ? "fill-current text-amber-500" : "text-muted-foreground"}`} aria-label={text} />
+    </span>
+  );
 }
 
 interface VersionListProps {
@@ -22,6 +32,7 @@ interface VersionListProps {
 
 /** The characters of the wallpaper. A click on one shows or hides its poses and versions. */
 export function VersionList({ label, versions, current, disabled, revision, onPick }: VersionListProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState<string[]>([]);
   return (
     <nav className="w-72 shrink-0 overflow-y-auto border-r p-3" aria-label={label}>
@@ -38,6 +49,7 @@ export function VersionList({ label, versions, current, disabled, revision, onPi
             >
               <ChevronRight className={`size-4 shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
               <span className="min-w-0 flex-1 truncate">{character}</span>
+              {all.some((v) => v.start) && <Default text={t("default.start")} filled />}
               {chosen && !isOpen && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
               <span className="text-xs font-normal text-muted-foreground tabular-nums">{all.length}</span>
             </button>
@@ -62,7 +74,12 @@ export function VersionList({ label, versions, current, disabled, revision, onPi
                           className="max-h-full max-w-full"
                         />
                       </span>
-                      {item.version}
+                      <span className="min-w-0 flex-1 truncate">{item.version}</span>
+                      {item.start ? (
+                        <Default text={t("default.start")} filled />
+                      ) : (
+                        item.first && all.length > 1 && <Default text={t("default.first", { name: character })} />
+                      )}
                     </button>
                   ))}
                 </div>

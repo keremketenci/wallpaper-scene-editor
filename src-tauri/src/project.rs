@@ -20,7 +20,7 @@ use crate::choose::{self, when};
 use crate::items::{self, Item};
 use crate::motion::{self, Alignment};
 use crate::problem::{At, Problem, Result};
-use crate::removed::PLACE;
+use crate::removed::{Instead, PLACE, Stood};
 use crate::templates::{self, Start};
 
 /// Switch of a cigarette that is a layer of its own, followed by the number of the version.
@@ -1022,6 +1022,13 @@ impl Project {
     pub fn version(&self, key: &str) -> Result<Version> {
         self.versions()?.into_iter().find(|v| v.key == key).ok_or_else(|| Problem::new("gone", key))
     }
+    /// See `Wallpaper::make_default`.
+    pub fn make_default(&self, key: &str, start: bool) -> Result<()> {
+        let v = self.version(key)?;
+        let mut w = self.load()?;
+        w.make_default(&self.versions()?, &v, start);
+        self.save(&mut w)
+    }
     pub fn place_of(&self, v: &Version) -> Result<Place> {
         self.load()?.place_of(v)
     }
@@ -1318,11 +1325,13 @@ impl Project {
     /// Takes a version out of the wallpaper. Its folder is moved to `characters/_removed`.
     pub fn remove(&self, key: &str) -> Result<()> {
         let v = self.version(key)?;
-        if self.versions()?.len() < 2 {
+        let versions = self.versions()?;
+        if versions.len() < 2 {
             return Err(Problem::new("lastPicture", &v.info.label));
         }
         let mut w = self.load()?;
         let place = w.place_of(&v);
+        let was = w.shown_first(&versions, &v);
         w.objects_mut().retain(|o| !Wallpaper::is_item(o, &v));
         let mut layers: Vec<usize> = w.layer(&v).into_iter().chain(w.cigarette_layer(&v)).collect();
         layers.sort_unstable_by(|a, b| b.cmp(a));
@@ -1340,7 +1349,9 @@ impl Project {
         }
         if let Ok(place) = place {
             // For bringing it back; without it the place is looked up in the backups
-            let _ = write(&to.join(PLACE), &place);
+            let left: Vec<Version> = versions.into_iter().filter(|other| other.key != v.key).collect();
+            let first = Instead { character: was[0].then(|| w.shown_for(&left, &v)).flatten(), start: was[1].then(|| w.shown_at_start(&left)).flatten() };
+            let _ = write(&to.join(PLACE), &Stood { place, first });
         }
         tidy(v.folder.parent().unwrap_or(&v.folder), &self.characters());
         forget_oldest(&removed, false);

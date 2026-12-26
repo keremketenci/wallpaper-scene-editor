@@ -170,8 +170,16 @@ function boundsOf(pixels?: ImageData, motion?: Movement | null): Bounds {
   return [left, top, right, bottom];
 }
 
-/** Makes characters breathe, blink and move their hair. `saves` counts up when a picture was changed. */
-export function Motion({ saves, active }: { saves: number; active: boolean }) {
+interface MotionProps {
+  /** What was added or picked last on the other pages. This page shows it too when it is opened. */
+  selectedKey: string | null;
+  /** Counts up when a picture was changed. */
+  saves: number;
+  active: boolean;
+}
+
+/** Makes characters breathe, blink and move their hair. */
+export function Motion({ selectedKey, saves, active }: MotionProps) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const { overview, revision, reload, guard } = useProject();
@@ -270,8 +278,18 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
   // Only while the page is open: large pictures take a moment. Unsaved work stays
   const shown = useRef(-1);
   const saving = useRef(false);
+  const followed = useRef<string | null>(null);
   useEffect(() => {
-    if (!active || shown.current === revision) return;
+    if (!active) return;
+    const next = selectedKey === followed.current ? undefined : versions.find((v) => v.key === selectedKey);
+    if (next) followed.current = selectedKey;
+    if (next && !changed && !busy && next.id !== selected?.item.id) {
+      shown.current = revision;
+      setMessage(null);
+      void show(next);
+      return;
+    }
+    if (shown.current === revision) return;
     shown.current = revision;
     // It may have another name since then, or its old name may belong to another one
     const mine = selected?.item.key === wanted.current ? selected.item : null;
@@ -290,7 +308,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
       setLines([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revision, active]);
+  }, [revision, active, selectedKey]);
 
   // The effect gets its settings again after every change
   useEffect(() => {
@@ -771,7 +789,7 @@ export function Motion({ saves, active }: { saves: number; active: boolean }) {
           </div>
         )}
         <div className="flex min-h-0 flex-1">
-          {motion && settings.motionGuide && showing === "points" && (
+          {motion && settings.motionGuide && showing !== "moving" && (
             <MotionGuide
               mode={mode}
               paint={settings.paint}

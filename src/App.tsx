@@ -115,13 +115,13 @@ function Editor() {
           />
         </TabsContent>
         <TabsContent value="motion" keepMounted className="h-full data-hidden:hidden">
-          <Motion saves={saves} active={tab === "motion"} />
+          <Motion selectedKey={selected} saves={saves} active={tab === "motion"} />
         </TabsContent>
         <TabsContent value="display" keepMounted className="h-full data-hidden:hidden">
           <Display saves={saves} active={tab === "display"} />
         </TabsContent>
         <TabsContent value="photo" keepMounted className="h-full data-hidden:hidden">
-          <Photo saves={saves} />
+          <Photo selectedKey={selected} saves={saves} active={tab === "photo"} />
         </TabsContent>
       </main>
     </Tabs>

@@ -319,12 +319,22 @@ class Likeness {
     this.skin = skin.map((c) => new Shade(c[0] * 255, c[1] * 255, c[2] * 255)).filter((c) => c.away(first) > 0.15);
   }
 
+  /** The middle one of the colors there, so neither a line next to it nor a bright spot counts. */
   private under([px, py]: Point): Shade {
     const x = Math.min(this.width - 1, Math.max(0, Math.floor(px)));
     const y = Math.min(this.height - 1, Math.max(0, Math.floor(py)));
-    const { data } = this.pictures[1];
-    const at = (y * this.width + x) * 4;
-    return new Shade(data[at], data[at + 1], data[at + 2]);
+    const reach = Math.max(1, Math.round(Math.min(this.radius * 0.6, this.height / 350)));
+    const [{ data }, blurred] = this.pictures;
+    const found: [number, number][] = [];
+    for (let j = Math.max(0, y - reach); j <= Math.min(this.height - 1, y + reach); j++) {
+      for (let i = Math.max(0, x - reach); i <= Math.min(this.width - 1, x + reach); i++) {
+        const at = (j * this.width + i) * 4;
+        if (data[at + 3] > 127 && Math.hypot(i - x, j - y) <= reach) found.push([data[at] + data[at + 1] + data[at + 2], at]);
+      }
+    }
+    found.sort((a, b) => a[0] - b[0]);
+    const [from, at] = found.length ? [data, found[found.length >> 1][1]] : [blurred.data, (y * this.width + x) * 4];
+    return new Shade(from[at], from[at + 1], from[at + 2]);
   }
 
   private nearest(all: Shade[], c: Shade): number {
@@ -346,7 +356,9 @@ class Likeness {
       const c = this.under(point);
       const away = this.nearest(this.wanted, c);
       const known = away <= 0.12 || this.nearest(this.skin, c) < Math.min(away * 1.3, 0.25);
-      const close = away < 0.35 && this.nearest(this.starts, c) < 0.9;
+      // The dark lines between the strands would make black clothes hair as well
+      const dark = this.starts.every((start) => c.light < start.light * 0.3);
+      const close = !dark && away < 0.35 && this.nearest(this.starts, c) < 0.9;
       if (known || close) this.other = null;
       else if (this.other && last && c.away(this.other.shade) < 0.25) {
         this.other.way += Math.hypot(...minus(point, last));
@@ -377,14 +389,28 @@ class Likeness {
     return result;
   }
 
-  /** The color of a pixel alone, from 0 to 1. */
-  private color(pixel: number): number {
+  /** The color of a pixel in one of the pictures, from 0 to 1. */
+  private like(pixel: number, { data } = this.pictures[0]): number {
     const at = pixel * 4;
-    let best = 0;
-    for (const { data } of this.pictures) {
-      if (data[at + 3] >= 40) best = Math.max(best, this.judge(data[at], data[at + 1], data[at + 2]) % SHINE);
-    }
-    return best / 100;
+    return data[at + 3] < 40 ? 0 : (this.judge(data[at], data[at + 1], data[at + 2]) % SHINE) / 100;
+  }
+
+  /** The color of a pixel or of what is around it, from 0 to 1. */
+  private color(pixel: number): number {
+    return Math.max(this.like(pixel), this.like(pixel, this.pictures[1]));
+  }
+
+  /** On a thin line between two strands: hair is on both sides of it. */
+  private between(x: number, y: number): boolean {
+    const hair = (dx: number, dy: number) => {
+      for (const far of [2, 4, 6]) {
+        const [i, j] = [Math.round(x + dx * this.edge * far), Math.round(y + dy * this.edge * far)];
+        const inside = i >= 0 && j >= 0 && i < this.width && j < this.height;
+        if (inside && this.like(j * this.width + i) > 0.5) return true;
+      }
+      return false;
+    };
+    return AROUND.slice(0, 4).some(([dx, dy]) => hair(dx, dy) && hair(-dx, -dy));
   }
 
   /** A bright spot on the hair, which looks like skin: hair is on almost all sides of it. */
@@ -409,18 +435,22 @@ class Likeness {
   }
 
   private find(x: number, y: number): number {
-    const own = this.color(y * this.width + x);
-    if (own > 0.9) return own;
     const { data } = this.pictures[0];
     const at = (y * this.width + x) * 4;
-    if (data[at + 3] < 40) return own;
+    // Next to the hair, not on it. The effect takes the empty space along by itself
+    if (data[at + 3] < 40) return 0;
+    let own = this.like(y * this.width + x);
+    if (own > 0.9) return own;
+    const around = this.color(y * this.width + x);
+    if (around > own && this.between(x, y)) own = around;
+    if (own > 0.9) return own;
     if (this.judge(data[at], data[at + 1], data[at + 2]) >= SHINE && this.surrounded(x, y)) return 1;
     if (data[at] + data[at + 1] + data[at + 2] > 270) return own;
     // The dark line around a strand belongs to it
     let best = own;
     for (let j = Math.max(0, y - this.edge); j <= Math.min(this.height - 1, y + this.edge); j++) {
       for (let i = Math.max(0, x - this.edge); i <= Math.min(this.width - 1, x + this.edge); i++) {
-        best = Math.max(best, this.color(j * this.width + i));
+        best = Math.max(best, this.like(j * this.width + i));
       }
     }
     return best;

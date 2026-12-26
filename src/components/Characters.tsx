@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { FolderOpen, Pencil, Star, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AccessoryList } from "@/components/AccessoryList";
 import { AddAccessory } from "@/components/AddAccessory";
@@ -260,8 +260,8 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       const next = { limit, shadow, ...change };
       setShadow(next.shadow);
       setMessage({ kind: "busy", text: t("characters.cutting") });
-      const center = await backend.recut(next.limit, next.shadow);
-      await draw({ ...edit.cut, center }, true);
+      const shape = await backend.recut(next.limit, next.shadow);
+      await draw({ ...edit.cut, ...shape }, true);
       setMessage({ kind: "info", text: t("characters.recutHint") });
     });
 
@@ -324,11 +324,22 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       await backend.removeVersion(key);
       stopEditing();
       setSelected(null);
-      onSelect(null);
+      // First the new list: the next one is picked from it, never the one that is gone
       await reload();
+      onSelect(null);
       setMessage({ kind: "done", text: t("characters.removed", { name }) });
     });
   };
+
+  /** Right away, whatever is being changed here stays open. */
+  const makeDefault = (start: boolean) =>
+    work(async () => {
+      if (!selected) return;
+      const { key, label, version, character } = selected.item;
+      await backend.makeDefault(key, start);
+      await reload();
+      setMessage({ kind: "done", text: t(start ? "default.startDone" : "default.firstDone", { name: start ? label : version, character }) });
+    });
 
   /** Unfinished work here would be lost. */
   const mayBringBack = async () => {
@@ -362,6 +373,9 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   };
 
   const details = selected?.details;
+  /** As it is in the wallpaper now, `selected` stays the same while something is being changed. */
+  const now = versions.find((v) => v.key === selected?.item.key);
+  const alone = versions.filter((v) => v.character === now?.character).length < 2;
   const names = selected && versionNames(selected.item, versions.filter((v) => v.id !== selected.item.id));
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const before = useOriginal(edit?.retouched);
@@ -529,6 +543,40 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 onChange={(e) => setLabel(e.target.value)}
               />
             </section>
+            {details && now && (
+              <section className="space-y-2">
+                <h2 className="flex items-center gap-1 text-sm font-medium">
+                  {t("default.title")}
+                  <Info text={t("default.hint")} />
+                </h2>
+                {now.start ? (
+                  <p className="flex items-center gap-2 text-sm">
+                    <Star className="size-4 shrink-0 fill-current text-amber-500" /> {t("default.start")}
+                  </p>
+                ) : (
+                  <>
+                    <Button variant="outline" className="w-full" disabled={busy} onClick={() => void makeDefault(true)}>
+                      <Star /> {t("default.makeStart")}
+                    </Button>
+                    {!alone &&
+                      (now.first ? (
+                        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                          <Star className="size-4 shrink-0" /> {t("default.first", { name: now.character })}
+                        </p>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          className="h-auto min-h-8 w-full py-1.5 whitespace-normal"
+                          disabled={busy}
+                          onClick={() => void makeDefault(false)}
+                        >
+                          {t("default.makeFirst", { name: now.character })}
+                        </Button>
+                      ))}
+                  </>
+                )}
+              </section>
+            )}
             <section className="space-y-2">
               <h2 className="flex items-center gap-1 text-sm font-medium">
                 {t("characters.position")}
@@ -536,8 +584,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
               </h2>
               <PlaceButtons
                 place={busy ? null : place}
-                width={details?.width ?? 0}
-                center={edit?.cut.center ?? details?.center ?? 0}
+                picture={edit?.cut ?? details}
                 onPlace={setPlace}
                 onReset={() => setPlace(old ?? null)}
               />

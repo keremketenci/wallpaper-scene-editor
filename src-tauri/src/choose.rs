@@ -108,6 +108,46 @@ impl Wallpaper {
         Some(all.find(|v| *self.choice(&version_setting(v)) == v.value()).unwrap_or(pose))
     }
 
+    /// The numbers of the versions that appear when their character is picked, one for each character.
+    pub(crate) fn defaults(&self, versions: &[Version]) -> Vec<String> {
+        let characters = first_of(versions.iter(), same_character);
+        let first = |who: &Version| {
+            let own: Vec<Version> = versions.iter().filter(|v| same_character(v, who)).cloned().collect();
+            self.chosen(&own).map(Version::value)
+        };
+        characters.into_iter().filter_map(first).collect()
+    }
+
+    /// The number of the version that appears when the character of `v` is picked.
+    pub(crate) fn shown_for(&self, versions: &[Version], v: &Version) -> Option<String> {
+        let own: Vec<Version> = versions.iter().filter(|other| same_character(other, v)).cloned().collect();
+        self.chosen(&own).map(Version::value)
+    }
+
+    /// The number of the version that is shown when the wallpaper is used for the first time.
+    pub(crate) fn shown_at_start(&self, versions: &[Version]) -> Option<String> {
+        self.chosen(versions).map(Version::value)
+    }
+
+    /// Whether it is the one for its character, and the one at the start.
+    pub(crate) fn shown_first(&self, versions: &[Version], v: &Version) -> [bool; 2] {
+        [self.shown_for(versions, v), self.shown_at_start(versions)].map(|n| n == Some(v.value()))
+    }
+
+    /// Shows this version when its character is picked, with `start` also this character when the wallpaper
+    /// is used for the first time.
+    pub(crate) fn make_default(&mut self, versions: &[Version], v: &Version, start: bool) {
+        // An older wallpaper has one list for all
+        self.choices(versions);
+        let mut values = vec![(pose_setting(v), json!(parts(v)[1])), (version_setting(v), json!(v.value()))];
+        if start {
+            values.extend([(WHO.to_owned(), json!(parts(v)[0])), (REMOVE.to_owned(), json!(false))]);
+        }
+        for (name, value) in values {
+            self.project["general"]["properties"][name]["value"] = value;
+        }
+    }
+
     /// For the script: the setting with the poses of every character, and for each pose the setting with its
     /// versions and their numbers.
     pub(crate) fn choice_table(versions: &[Version]) -> Value {
@@ -300,6 +340,23 @@ mod tests {
         p.save(&mut w).unwrap();
         assert_eq!((shown(), list("version_lara_croft__standing").1), (vec!["lara-croft/standing_red-dress".to_owned()], "3".into()));
         let now = settings();
+
+        // The default character, and the version each one starts with
+        let versions = p.versions().unwrap();
+        let defaults = || {
+            let w = p.load().unwrap();
+            (w.chosen(&versions).map(Version::value).unwrap(), w.defaults(&versions))
+        };
+        assert_eq!(defaults(), ("3".into(), vec!["4".to_owned(), "3".to_owned()]));
+        p.make_default("lara-croft/on-her-knees/original", false).unwrap();
+        assert_eq!(defaults(), ("2".into(), vec!["4".to_owned(), "2".to_owned()]));
+        assert_eq!(list("version_lara_croft__standing").1, "3");
+        p.make_default("bob/standing/original", true).unwrap();
+        assert_eq!((defaults(), shown()), (("4".into(), vec!["4".to_owned(), "2".to_owned()]), vec!["bob/standing_original".to_owned()]));
+        p.make_default("lara-croft/standing/original", false).unwrap();
+        assert_eq!((defaults(), shown()), (("4".into(), vec!["4".to_owned(), "1".to_owned()]), vec!["bob/standing_original".to_owned()]));
+        p.make_default("lara-croft/standing/red-dress", true).unwrap();
+        assert_eq!(settings(), now);
 
         // The one list of older versions, bound to the layers
         let versions = p.versions().unwrap();

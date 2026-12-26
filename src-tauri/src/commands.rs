@@ -282,6 +282,10 @@ pub struct Item {
     version: String,
     /// It moves or was set up to move.
     motion: bool,
+    /// The default character.
+    start: bool,
+    /// Shown when its character is picked.
+    first: bool,
 }
 
 #[derive(Serialize)]
@@ -301,8 +305,14 @@ pub struct Overview {
 #[tauri::command(async)]
 pub fn overview(session: State<Session>) -> Result<Overview> {
     let p = session.project()?;
-    let versions = p.versions()?.into_iter().map(|v| Item {
+    let versions = p.versions()?;
+    let w = p.load()?;
+    let start = w.chosen(&versions).map(|v| v.info.id);
+    let defaults = w.defaults(&versions);
+    let versions = versions.into_iter().map(|v| Item {
         id: v.info.id,
+        start: start == Some(v.info.id),
+        first: defaults.contains(&v.info.id.to_string()),
         motion: v.was_set_up(),
         key: v.key,
         label: v.info.label,
@@ -416,14 +426,29 @@ fn opened(path: PathBuf, clear: Option<bool>) -> Result<(Work, Picture)> {
     Ok((work, picture))
 }
 
+/// What the buttons for the place of a picture need to know about it.
+#[derive(Serialize)]
+pub struct Shape {
+    /// Column of the centre of visual mass.
+    center: f64,
+    /// What can be seen: left, top, right and bottom.
+    seen: [i64; 4],
+}
+
+impl Shape {
+    fn of(alpha: &GrayImage) -> Self {
+        Self { center: cutout::mass_center(alpha), seen: cutout::seen(alpha) }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Cut {
     width: u32,
     height: u32,
     crop: [i64; 4],
     factor: f64,
-    /// Column of the centre of visual mass.
-    center: f64,
+    #[serde(flatten)]
+    shape: Shape,
     how: Enlarged,
 }
 
@@ -473,7 +498,7 @@ pub fn cut(size: Size, limit: u8, shadow: bool, sharpen: bool, session: State<Se
         height: alpha.height(),
         crop,
         factor: part.factor,
-        center: cutout::mass_center(&alpha),
+        shape: Shape::of(&alpha),
         how: w.how,
     };
     w.cutout = Some(alpha);
@@ -545,7 +570,8 @@ pub fn add_version(
 pub struct Details {
     width: u32,
     height: u32,
-    center: f64,
+    #[serde(flatten)]
+    shape: Shape,
     place: Place,
     /// The picture was drawn with a cigarette, which was cut out of it.
     cut_out: bool,
@@ -563,7 +589,7 @@ pub fn version_details(key: String, session: State<Session>) -> Result<Details> 
     Ok(Details {
         width,
         height,
-        center: cutout::mass_center(&cutout::alpha_of(&v.picture())?),
+        shape: Shape::of(&cutout::alpha_of(&v.picture())?),
         place: p.place_of(&v)?,
         cut_out: v.cigarette()?.is_some(),
         tip: v.info.tip,
@@ -637,7 +663,7 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
         _ => None,
     };
     let editing = Editing {
-        cut: Cut { width, height, crop, factor: part.factor, center: cutout::mass_center(&cutout::alpha(&picture)), how: Enlarged::Sharp },
+        cut: Cut { width, height, crop, factor: part.factor, shape: Shape::of(&cutout::alpha(&picture)), how: Enlarged::Sharp },
         background: background.kind,
         limit: v.info.background_limit.unwrap_or(background.default_limit()),
     };
@@ -645,15 +671,15 @@ pub fn edit_version(key: String, session: State<Session>) -> Result<Editing> {
     Ok(editing)
 }
 
-/// Removes the background of the edited picture again. Returns the new centre of visual mass.
+/// Removes the background of the edited picture again. Returns its new shape.
 #[tauri::command(async)]
-pub fn recut(limit: u8, shadow: bool, session: State<Session>) -> Result<f64> {
+pub fn recut(limit: u8, shadow: bool, session: State<Session>) -> Result<Shape> {
     let mut edit = lock(&session.edit);
     let e = edit.as_mut().ok_or_else(no_picture)?;
     let alpha = cutout::cut(&e.source, &e.background, &e.part, limit, shadow)?;
-    let center = cutout::mass_center(&alpha);
+    let shape = Shape::of(&alpha);
     e.recut = Some((alpha, limit));
-    Ok(center)
+    Ok(shape)
 }
 
 /// Stores the edited picture, the start of its smoke and its items (pixels of the finished picture).
@@ -792,6 +818,12 @@ pub fn add_accessory(name: String, on: bool, id: Option<u32>, session: State<Ses
 pub fn close_comparison(session: State<Session>) {
     *lock(&session.comparison) = None;
     *lock(&session.painted) = None;
+}
+
+/// Shown when its character is picked in Wallpaper Engine. `start`: also the character that is there at first.
+#[tauri::command(async)]
+pub fn make_default(key: String, start: bool, session: State<Session>) -> Result<()> {
+    session.project()?.make_default(&key, start)
 }
 
 /// All of a version, changed. Those that are missing are taken out.

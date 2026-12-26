@@ -27,6 +27,10 @@ export interface Version {
   version: string;
   /** It moves or was set up to move. */
   motion: boolean;
+  /** The default character: it is there when the wallpaper is used for the first time. */
+  start: boolean;
+  /** Shown when its character is picked. */
+  first: boolean;
 }
 
 /** Something added to a character, in pixels of its finished picture, see items.rs. */
@@ -142,20 +146,26 @@ export interface Picture {
   small: boolean;
 }
 
-export interface Cut {
+/** What the buttons for the place of a picture need to know about it. */
+export interface Shape {
+  /** Column of the centre of visual mass. */
+  center: number;
+  /** What can be seen: left, top, right and bottom. */
+  seen: [number, number, number, number];
+}
+
+export interface Cut extends Shape {
   width: number;
   height: number;
   crop: [number, number, number, number];
   factor: number;
-  center: number;
   /** Sharp with Real-ESRGAN; softer if that is missing or does not work here; plain if not wanted. */
   how: "sharp" | "missing" | "failed" | "plain";
 }
 
-export interface Details {
+export interface Details extends Shape {
   width: number;
   height: number;
-  center: number;
   place: Place;
   /** The picture was drawn with a cigarette that is a layer of its own in the wallpaper. */
   cutOut: boolean;
@@ -305,7 +315,7 @@ export const backend = {
   changeVersion: (key: string, version: string | null, label: string | null, place: Place | null) =>
     invoke<string>("change_version", { key, version, label, place }),
   editVersion: (key: string) => invoke<Editing>("edit_version", { key }),
-  recut: (limit: number, shadow: boolean) => invoke<number>("recut", { limit, shadow }),
+  recut: (limit: number, shadow: boolean) => invoke<Shape>("recut", { limit, shadow }),
   saveEdit: (key: string, strokes: Stroke[], tip: Point | null, items: Item[]) =>
     invoke<void>("save_edit", { key, strokes, tip, items }),
   saveItems: (key: string, tip: Point | null, items: Item[]) => invoke<void>("save_items", { key, tip, items }),
@@ -322,6 +332,7 @@ export const backend = {
   addAccessory: (name: string, on: boolean, id: number | null) => invoke<void>("add_accessory", { name, on, id }),
   closeComparison: () => inOrder(() => invoke<void>("close_comparison")),
   /** All of a version; those that are missing are taken out. */
+  makeDefault: (key: string, start: boolean) => invoke<void>("make_default", { key, start }),
   saveAccessories: (key: string, accessories: Accessory[]) => invoke<void>("save_accessories", { key, accessories }),
   /** null if it was never set up. */
   motion: (key: string) => invoke<Motion | null>("motion", { key }),

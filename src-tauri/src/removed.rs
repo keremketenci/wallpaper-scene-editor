@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDateTime, TimeZone};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cutout::{self, Background, Kind};
 use crate::problem::{At, Problem, Result};
@@ -13,6 +13,23 @@ use crate::project::{BEFORE_EDIT, Place, Project, REMOVED_TIME, Version, Wallpap
 
 /// Where a removed character stood, in its folder.
 pub(crate) const PLACE: &str = "place.json";
+
+/// What is written there.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Stood {
+    #[serde(flatten)]
+    pub place: Place,
+    #[serde(default)]
+    pub first: Instead,
+}
+
+/// If the removed version was the default one: the numbers of those that are shown instead since then, for its
+/// character and at the start.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Instead {
+    pub character: Option<String>,
+    pub start: Option<String>,
+}
 
 /// Something that can be brought back.
 #[derive(Debug, Serialize)]
@@ -128,6 +145,7 @@ impl Project {
     fn put_back(&self, mut v: Version) -> Result<String> {
         let versions = self.versions()?;
         let place = self.old_place(&v)?;
+        let first = read(&v.folder.join(PLACE)).ok().and_then(|p| serde_json::from_value::<Stood>(p).ok()).map_or_else(Instead::default, |s| s.first);
         let (from, old_info, old_picture) = (v.folder.clone(), v.info.clone(), v.picture());
 
         // Its folder, its name in the list or its number may be used by another one by now
@@ -165,6 +183,13 @@ impl Project {
             v.save()?;
             let (mut w, _) = self.put_pictures(&v)?;
             w.place(&v, place)?;
+            // It is the default one again, unless another one was picked meanwhile
+            let still = |now: Option<String>, then: &Option<String>| now.is_some() && now == *then;
+            let character = still(w.shown_for(&versions, &v), &first.character);
+            let start = still(w.shown_at_start(&versions), &first.start);
+            if character || start {
+                w.make_default(&self.versions()?, &v, start);
+            }
             self.save(&mut w)
         };
         if let Err(problem) = store() {
@@ -339,5 +364,48 @@ mod tests {
         assert!(all() == before);
         p.restore(&name).unwrap();
         assert_eq!(p.versions().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_default_one_is_the_default_again() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::Empty).unwrap();
+        let p = Project::open(&root).unwrap();
+        let source = top.path().join("picture.png");
+        RgbaImage::from_pixel(10, 20, Rgba([200, 100, 50, 255])).save(&source).unwrap();
+        let (plain, alpha) = (RgbImage::new(10, 20), GrayImage::from_pixel(10, 20, image::Luma([255])));
+        let add = |character: &str, version: &str| {
+            let label = format!("{character} {version}");
+            p.add(&NewVersion {
+                character, pose: "Standing", version, label: &label, source: &source,
+                source_size: [10, 20], enlarged: None, plain: &plain, alpha: &alpha, crop: [0, 0, 10, 20],
+                tip: None, items: Vec::new(), limit: None, place: Place { x: 900.0, y: 500.0, scale: 2.0 },
+            })
+            .unwrap()
+            .key
+        };
+        let [blue, red, bob] = [("Alice", "Blue"), ("Alice", "Red"), ("Bob", "Original")].map(|(c, v)| add(c, v));
+        let first = |key: &str| p.load().unwrap().shown_first(&p.versions().unwrap(), &p.version(key).unwrap());
+        p.make_default(&red, true).unwrap();
+        assert_eq!([first(&blue), first(&red), first(&bob)], [[false, false], [true, true], [true, false]]);
+
+        // Another one takes its place until it is back
+        let back = || p.restore(&p.removed().unwrap().remove(0).name).unwrap();
+        p.remove(&red).unwrap();
+        assert!(first(&blue)[0]);
+        assert_eq!(back(), red);
+        assert_eq!(first(&red), [true, true]);
+
+        // Picked meanwhile: that stays
+        p.remove(&red).unwrap();
+        p.make_default(&bob, true).unwrap();
+        back();
+        assert_eq!([first(&red), first(&bob)], [[true, false], [true, true]]);
+
+        // One that was not the default one does not become it
+        p.remove(&blue).unwrap();
+        back();
+        assert_eq!([first(&blue), first(&red)], [[false, false], [true, false]]);
     }
 }

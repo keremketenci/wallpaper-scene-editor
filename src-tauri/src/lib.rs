@@ -77,6 +77,7 @@ pub fn run() {
             commands::add_version,
             commands::version_details,
             commands::change_version,
+            commands::make_default,
             commands::edit_version,
             commands::recut,
             commands::save_edit,
