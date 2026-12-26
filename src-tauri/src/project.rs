@@ -164,7 +164,7 @@ impl Version {
         })
     }
     /// The picture was drawn with a cigarette.
-    fn part_of_picture(&self) -> bool {
+    pub(crate) fn part_of_picture(&self) -> bool {
         self.info.tip.is_some() || self.folder.join("cigarette.json").exists()
     }
     /// After the start of the smoke or the items changed: without both there is no cigarette at all.
@@ -1259,6 +1259,19 @@ impl Project {
             let _ = v.save();
         }
         done
+    }
+
+    /// Gives a version other items, without keeping the state before.
+    pub(crate) fn put_others(&self, key: &str, items: Vec<Item>, no_cigarette: bool) -> Result<()> {
+        let mut v = self.version(key)?;
+        let place = self.place_of(&v)?;
+        (v.info.items, v.info.no_cigarette) = (items, no_cigarette);
+        v.save()?;
+        self.put_items(&v)?;
+        let mut w = self.load()?;
+        w.place(&v, place)?;
+        w.switch_items(&v);
+        self.save(&mut w)
     }
 
     /// `change` writes the pictures and changes the info of a version, and tells whether there is a

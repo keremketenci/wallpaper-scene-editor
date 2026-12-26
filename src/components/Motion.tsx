@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleHelp, Eye as EyeIcon, Pause, Play, WandSparkles } from "lucide-react";
+import { CircleHelp, Copy, Eye as EyeIcon, Pause, Play, Undo2, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/Confirm";
+import { CopyDialog, copyTargets } from "@/components/CopyDialog";
 import { finder } from "@/components/Finder";
 import { BrushSize } from "@/components/BrushSize";
 import { Info } from "@/components/Info";
@@ -27,6 +28,7 @@ import { resized, usable, useBrushKeys } from "@/lib/brush";
 import { cssColor } from "@/lib/color";
 import { CHECK, CHECK_COLOR } from "@/lib/screen";
 import { shrunk } from "@/lib/canvas";
+import { useCopy } from "@/lib/copy";
 import { useHistory, useUndoKey } from "@/lib/history";
 import { PAINTS } from "@/lib/settings";
 import {
@@ -201,6 +203,9 @@ export function Motion({ selectedKey, saves, active }: MotionProps) {
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useBusy("motion");
   const [message, setMessage] = useState<MessageContent | null>(null);
+  const { copy, takeBack, canTakeBack } = useCopy("motion", setMessage);
+  /** Asking for the versions. */
+  const [copying, setCopying] = useState(false);
 
   const [bounds, setBounds] = useState<Bounds>([0, 0, 1, 1]);
 
@@ -521,8 +526,10 @@ export function Motion({ selectedKey, saves, active }: MotionProps) {
     setBusy(false);
   };
 
-  const save = async () => {
-    if (!selected || !wish) return;
+  /** Returns what was saved, null if that did not work. */
+  const save = async (): Promise<Movement | null> => {
+    if (!selected || !wish) return null;
+    let saved: Movement | null = null;
     setBusy(true);
     setMessage({ kind: "busy", text: t("characters.saving") });
     try {
@@ -532,6 +539,7 @@ export function Motion({ selectedKey, saves, active }: MotionProps) {
       // Without any painted hair there is nothing to move
       const next = { ...wish, hair: hair && length ? { ...hair, length } : null };
       await backend.saveMotion(item.key, next, await painted.file());
+      saved = next;
       saving.current = true;
       opened(true);
       setLines([]);
@@ -546,7 +554,37 @@ export function Motion({ selectedKey, saves, active }: MotionProps) {
     }
     saving.current = false;
     setBusy(false);
+    return saved;
   };
+
+  /** Only the body, the eyes or the hair, whichever is open. */
+  const copyTo = async (to: string[]) => {
+    setCopying(false);
+    if (!selected) return;
+    const from = changed ? await save() : wish;
+    // Hair without anything painted is not saved
+    if (!from || (mode === "hair" && !from.hair)) return;
+    setBusy(true);
+    saving.current = true;
+    try {
+      await copy(selected.item.key, mode, t(`motion.${mode}`), to);
+    } catch (e) {
+      fail(e);
+    }
+    saving.current = false;
+    setBusy(false);
+  };
+  const takeCopyBack = async () => {
+    setBusy(true);
+    try {
+      await takeBack();
+    } catch (e) {
+      fail(e);
+    }
+    setBusy(false);
+  };
+  const targets = selected ? copyTargets(selected.item, versions) : [];
+  const canCopy = mode === "body" || (mode === "eyes" ? !!motion?.eyes.length : !!motion?.hair);
 
   const handles = motion && showing === "points" ? handlesOf(motion, mode, settings.paint, t) : [];
   const painting = mode === "hair" && !!motion?.hair && showing === "points";
@@ -840,6 +878,14 @@ export function Motion({ selectedKey, saves, active }: MotionProps) {
                   <WandSparkles /> {t(`motion.find.${mode}`)}
                 </Button>
               )}
+              {motion && targets.length > 0 && (
+                <div className="flex items-center gap-1">
+                  <Button variant="outline" size="sm" disabled={busy || !canCopy} onClick={() => setCopying(true)}>
+                    <Copy /> {t(`motion.copy.${mode}`)}
+                  </Button>
+                  <Info text={t("motion.copyHint")} />
+                </div>
+              )}
               {!motion && canFind && never > 0 && (
                 <Button variant="outline" size="sm" disabled={busy || changed} onClick={() => void findAll()}>
                   <WandSparkles /> {t("motion.all", { count: never })}
@@ -929,8 +975,25 @@ export function Motion({ selectedKey, saves, active }: MotionProps) {
             {t("characters.save")}
           </Button>
           <Message message={message} />
+          {canTakeBack && (
+            <Button variant="outline" disabled={busy || changed} onClick={() => void takeCopyBack()}>
+              <Undo2 /> {t("copy.takeBack")}
+            </Button>
+          )}
         </div>
       </aside>
+      {copying && (
+        <CopyDialog
+          title={t(`motion.copyTitle.${mode}`)}
+          character={selected?.item.character ?? ""}
+          text={t("motion.copyText", { name: selected?.item.version })}
+          targets={targets}
+          unsaved={changed}
+          revision={saves}
+          onCancel={() => setCopying(false)}
+          onCopy={(keys) => void copyTo(keys)}
+        />
+      )}
     </div>
   );
 }

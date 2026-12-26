@@ -3,6 +3,7 @@
 //! differ is cut out of both. The wallpaper has the picture without all of them, and each one is an effect
 //! that puts it on again, before the character moves, so that it bends together with the hair and the face.
 
+mod copy;
 mod effect;
 mod redo;
 mod second;
@@ -324,7 +325,19 @@ const MOST_PARTS: usize = 250;
 /// background if the other picture still has one that cannot be told from black lines.
 pub fn compare(picture: RgbaImage, other: &RgbaImage, ways: &[Alignment], dark: Option<[u8; 3]>) -> Compared {
     let back = dark.unwrap_or([110; 3]);
-    let (a, b) = (Shades::on(&picture, back), Shades::on(other, back));
+    let mut other = field(&picture, other, ways, back).redraw(picture.dimensions(), other);
+    let parts = differences(&picture, &other, back);
+    if dark.is_some() {
+        for (to, from) in other.pixels_mut().zip(picture.pixels()) {
+            to[3] = from[3];
+        }
+    }
+    Compared::of(picture, other, parts)
+}
+
+/// `back`: the color of the background that both get.
+fn field(picture: &RgbaImage, other: &RgbaImage, ways: &[Alignment], back: [u8; 3]) -> Field {
+    let (a, b) = (Shades::on(picture, back), Shades::on(other, back));
     let whole = Alignment { scale: f64::from(other.height()) / f64::from(picture.height()), offset: [0.0; 2] };
     let mut ways: Vec<_> = ways.to_vec();
     if ways.is_empty() {
@@ -333,14 +346,7 @@ pub fn compare(picture: RgbaImage, other: &RgbaImage, ways: &[Alignment], dark: 
     let size = [picture.width(), picture.height()].map(f64::from);
     let unlike = |way: &Alignment| align::unlikeness(&a, &b, *way, size);
     let way = ways.into_iter().min_by(|x, y| unlike(x).total_cmp(&unlike(y))).unwrap_or(whole);
-    let mut other = moved(&picture, other, &a, &b, way);
-    let parts = differences(&picture, &other, back);
-    if dark.is_some() {
-        for (to, from) in other.pixels_mut().zip(picture.pixels()) {
-            to[3] = from[3];
-        }
-    }
-    Compared::of(picture, other, parts)
+    Field::new(picture, &a, &b, way)
 }
 
 /// Spots with the way that each one went. Other clothes also look alike somewhere, but not all at the place
@@ -389,48 +395,64 @@ fn between(good: &[(Point, Point)], p: Point) -> Point {
     [0, 1].map(|i| way[i] + (p[i] - middle[i]) * grows)
 }
 
-/// Redraws `other` so that everything is where it is on the picture. An AI moves every part a little.
-fn moved(picture: &RgbaImage, other: &RgbaImage, a: &Shades, b: &Shades, way: Alignment) -> RgbaImage {
-    let [w, h] = [picture.width(), picture.height()].map(f64::from);
-    let (nx, ny) = ((w / GRID).ceil() as usize + 1, (h / GRID).ceil() as usize + 1);
-    let spots: Vec<Point> = (0..nx * ny).map(|i| [(i % nx) as f64 * GRID, (i / nx) as f64 * GRID]).collect();
-    let reach = h * 0.03;
-    let filled = |p: Point| {
-        let inside = |d: Point| {
-            let [x, y] = [p[0] + d[0], p[1] + d[1]];
-            x >= 0.0 && y >= 0.0 && x < w && y < h && picture.get_pixel(x as u32, y as u32)[3] > 128
-        };
-        [[0.0, 0.0], [-60.0, 0.0], [60.0, 0.0], [0.0, -60.0], [0.0, 60.0]].into_iter().any(inside)
-    };
-    let found: Vec<Option<Point>> = spots
-        .par_iter()
-        .map(|p| {
-            let there = align::find(a, b, way, *p, HALF, reach, 0.04).filter(|_| filled(*p))?;
-            let (there, like) = align::refine(a, b, there, *p, HALF)?;
-            let (to, from) = (there.apply(*p), way.apply(*p));
-            (like > 0.8).then(|| [to[0] - from[0], to[1] - from[1]])
-        })
-        .collect();
-    let good = agreeing(&spots.iter().zip(&found).filter_map(|(p, way)| Some((*p, (*way)?))).collect::<Vec<_>>());
-    let field: Vec<Point> = spots.iter().map(|p| between(&good, *p)).collect();
+/// Where everything on a picture is on another one. An AI moves every part a little.
+struct Field {
+    way: Alignment,
+    /// How much further it is at the points of a grid, `across` in a row.
+    more: Vec<Point>,
+    across: usize,
+}
 
-    let mut out = RgbaImage::new(picture.width(), picture.height());
-    out.par_chunks_mut(picture.width() as usize * 4).enumerate().for_each(|(y, row)| {
-        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let p = [x as f64 + 0.5, y as f64 + 0.5];
-            let [gx, gy] = p.map(|n| n / GRID);
-            let (ix, iy) = (gx as usize, gy as usize);
-            let (fx, fy) = (gx - ix as f64, gy - iy as f64);
-            let at = |x: usize, y: usize| field[y.min(ny - 1) * nx + x.min(nx - 1)];
-            let more = [0, 1].map(|i| {
-                (at(ix, iy)[i] * (1.0 - fx) + at(ix + 1, iy)[i] * fx) * (1.0 - fy)
-                    + (at(ix, iy + 1)[i] * (1.0 - fx) + at(ix + 1, iy + 1)[i] * fx) * fy
-            });
-            let there = way.apply(p);
-            *pixel = smooth(other, [there[0] + more[0] - 0.5, there[1] + more[1] - 0.5]);
-        }
-    });
-    out
+impl Field {
+    fn new(picture: &RgbaImage, a: &Shades, b: &Shades, way: Alignment) -> Self {
+        let [w, h] = [picture.width(), picture.height()].map(f64::from);
+        let (nx, ny) = ((w / GRID).ceil() as usize + 1, (h / GRID).ceil() as usize + 1);
+        let spots: Vec<Point> = (0..nx * ny).map(|i| [(i % nx) as f64 * GRID, (i / nx) as f64 * GRID]).collect();
+        let reach = h * 0.03;
+        let filled = |p: Point| {
+            let inside = |d: Point| {
+                let [x, y] = [p[0] + d[0], p[1] + d[1]];
+                x >= 0.0 && y >= 0.0 && x < w && y < h && picture.get_pixel(x as u32, y as u32)[3] > 128
+            };
+            [[0.0, 0.0], [-60.0, 0.0], [60.0, 0.0], [0.0, -60.0], [0.0, 60.0]].into_iter().any(inside)
+        };
+        let found: Vec<Option<Point>> = spots
+            .par_iter()
+            .map(|p| {
+                let there = align::find(a, b, way, *p, HALF, reach, 0.04).filter(|_| filled(*p))?;
+                let (there, like) = align::refine(a, b, there, *p, HALF)?;
+                let (to, from) = (there.apply(*p), way.apply(*p));
+                (like > 0.8).then(|| [to[0] - from[0], to[1] - from[1]])
+            })
+            .collect();
+        let good = agreeing(&spots.iter().zip(&found).filter_map(|(p, way)| Some((*p, (*way)?))).collect::<Vec<_>>());
+        Self { way, more: spots.iter().map(|p| between(&good, *p)).collect(), across: nx }
+    }
+    /// Where a point of the picture is on the other one.
+    fn apply(&self, p: Point) -> Point {
+        let [gx, gy] = p.map(|n| n / GRID);
+        let (ix, iy) = (gx as usize, gy as usize);
+        let (fx, fy) = (gx - ix as f64, gy - iy as f64);
+        let (nx, ny) = (self.across, self.more.len() / self.across);
+        let at = |x: usize, y: usize| self.more[y.min(ny - 1) * nx + x.min(nx - 1)];
+        let more = [0, 1].map(|i| {
+            (at(ix, iy)[i] * (1.0 - fx) + at(ix + 1, iy)[i] * fx) * (1.0 - fy)
+                + (at(ix, iy + 1)[i] * (1.0 - fx) + at(ix + 1, iy + 1)[i] * fx) * fy
+        });
+        let there = self.way.apply(p);
+        [there[0] + more[0], there[1] + more[1]]
+    }
+    /// Redraws `other` so that everything is where it is on the picture.
+    fn redraw(&self, (w, h): (u32, u32), other: &RgbaImage) -> RgbaImage {
+        let mut out = RgbaImage::new(w, h);
+        out.par_chunks_mut(w as usize * 4).enumerate().for_each(|(y, row)| {
+            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let there = self.apply([x as f64 + 0.5, y as f64 + 0.5]);
+                *pixel = smooth(other, there.map(|n| n - 0.5));
+            }
+        });
+        out
+    }
 }
 
 /// A color between the pixels, from the 16 around it, which keeps lines sharp.
@@ -724,6 +746,7 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     use super::*;
+    use crate::copying::What;
     use crate::project::{NewVersion, Place, Project};
     use crate::templates::Start;
 
@@ -1053,6 +1076,70 @@ mod tests {
         // What older versions wrote
         let old = r#"{ "how": { "drawn": true, "removable": true, "colored": false, "gold": true }, "second": "nothing" }"#;
         assert_eq!(serde_json::from_str::<Made>(old).unwrap().second, Source::Nothing);
+    }
+
+    /// Nobody has to paint it again on the other versions, whether they were drawn with it or not.
+    #[test]
+    fn an_accessory_is_copied_to_other_versions() {
+        let folder = tempfile::tempdir().unwrap();
+        let (p, key) = project(folder.path());
+        let add = |version: &str, band: bool| {
+            let picture = figure(band);
+            let plain = RgbImage::from_fn(SIZE[0], SIZE[1], |x, y| { let c = picture[(x, y)]; Rgb([c[0], c[1], c[2]]) });
+            p.add(&NewVersion {
+                character: "Alice", pose: "Standing", version, label: version, source: &folder.path().join("picture.png"),
+                source_size: SIZE, enlarged: None, plain: &plain, alpha: &GrayImage::from_pixel(SIZE[0], SIZE[1], Luma([255])),
+                crop: [0, 0, 200, 400], tip: None, items: Vec::new(), limit: None,
+                place: Place { x: 900.0, y: 500.0, scale: 1.0 },
+            }).unwrap().key
+        };
+        let to = [add("Bare", false), "alice/standing/other".to_owned()];
+        let compared = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
+        let whole = chosen(&compared.parts);
+        let cut = compared.cut(&whole, true).unwrap();
+        let painted = Painted { cut: &cut, compared: &compared, chosen: &whole, made: Made { second: Source::File } };
+        let id = p.add_painted(&key, "Band", true, &painted).unwrap();
+        let before = [&to[0], &to[1]].map(|k| (file(&p, "project.json"), fs::read(p.version(k).unwrap().folder.join("info.json")).unwrap()));
+
+        let (kept, missing) = p.copy(&key, What::Accessory(id), &to, |_| ()).unwrap();
+        assert!(kept.len() == 2 && missing.is_empty(), "{missing:?}");
+        for (key, drawn) in to.iter().zip([false, true]) {
+            let v = p.version(key).unwrap();
+            let [a] = v.info.accessories.as_slice() else { panic!("{:?}", v.info.accessories) };
+            assert_eq!((a.name.as_str(), a.on, a.drawn), ("Band", true, drawn));
+            let bare = v.uncovered().unwrap();
+            assert!(far(&v.worn().unwrap(), &figure(true)) < 40 && far(&bare, &figure(false)) < 40, "{key}");
+            // It can be painted again there
+            assert!(!p.reopen_accessory(key, a.id).unwrap().missing);
+        }
+        // Once more: the same one is replaced
+        let mut off = p.version(&to[0]).unwrap().info.accessories;
+        off[0].on = false;
+        p.set_accessories(&to[0], off).unwrap();
+        p.copy(&key, What::Accessory(id), &to, |_| ()).unwrap();
+        assert!(to.iter().all(|k| p.version(k).unwrap().info.accessories.len() == 1));
+        assert_eq!([0, 1].map(|n| p.version(&to[n]).unwrap().info.accessories[0].on), [false, true]);
+
+        p.take_back(&p.copy(&key, What::Accessory(id), &to, |_| ()).unwrap().0).unwrap();
+        assert!(to.iter().all(|k| p.version(k).unwrap().info.accessories.len() == 1));
+        p.set_accessories(&to[1], Vec::new()).unwrap();
+        assert_eq!(p.take_back(&kept).unwrap_err().code, "changedSince");
+        p.set_accessories(&to[0], Vec::new()).unwrap();
+        let (kept, _) = p.copy(&key, What::Accessory(id), &to, |_| ()).unwrap();
+        p.take_back(&kept).unwrap();
+        for (key, (settings, info)) in to.iter().zip(before) {
+            assert_eq!(fs::read(p.version(key).unwrap().folder.join("info.json")).unwrap(), info);
+            // Only the numbers of the order may be others
+            let now = file(&p, "project.json");
+            let all = |of: &serde_json::Value| -> Vec<(String, [String; 3])> {
+                let all = of["general"]["properties"].as_object().unwrap().clone();
+                let mut all: Vec<_> = all.into_iter()
+                    .map(|(name, s)| (name, ["text", "value", "condition"].map(|k| s[k].to_string()))).collect();
+                all.sort();
+                all
+            };
+            assert_eq!(all(&now), all(&settings));
+        }
     }
 
     /// They are in the category "Character", and the ones of older versions of this program get there.

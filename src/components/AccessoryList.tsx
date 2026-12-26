@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Move, Paintbrush, Plus, Trash2 } from "lucide-react";
+import { Copy, Move, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ColorField } from "@/components/ColorField";
 import { Info } from "@/components/Info";
@@ -20,6 +20,8 @@ interface AccessoryListProps {
   onMove: (id: number | null) => void;
   /** To change what belongs to it. */
   onPaint: (id: number) => void;
+  /** To put it on other versions, too. Missing if there are none. */
+  onCopy?: (id: number) => void;
   onAdd: () => void;
   /** The cigarette, which looks the same but works in another way. */
   children?: ReactNode;
@@ -27,7 +29,7 @@ interface AccessoryListProps {
 
 /** What a version wears: whether at first, its name, its color, and where it is. */
 export function AccessoryList(props: AccessoryListProps) {
-  const { accessories, moving, disabled, onChange, onMove, onPaint, onAdd, children } = props;
+  const { accessories, moving, disabled, onChange, onMove, onPaint, onCopy, onAdd, children } = props;
   const { t } = useTranslation();
   /** The one whose color is shown. */
   const [coloring, setColoring] = useState<number | null>(null);
@@ -111,6 +113,18 @@ export function AccessoryList(props: AccessoryListProps) {
               </Button>
             )}
           </div>
+          {onCopy && !a.fixed && !a.paint && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              title={t("accessories.copyHint")}
+              disabled={disabled}
+              onClick={() => onCopy(a.id)}
+            >
+              <Copy /> {t("accessories.copy")}
+            </Button>
+          )}
           {a.paint && coloring === a.id && (
             <div className="space-y-2 px-1">
               <ColorField

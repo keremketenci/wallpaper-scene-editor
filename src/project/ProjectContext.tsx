@@ -47,6 +47,9 @@ interface ProjectContextValue {
   /** Asks before unfinished work is lost by closing the program. */
   mayClose: () => Promise<boolean>;
   guard: RefObject<Guard>;
+  /** The page that copied something to other versions last, as long as that can be taken back. */
+  copied: string | null;
+  setCopied: (page: string | null) => void;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
@@ -63,6 +66,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const guard = useRef<Guard>(nothing());
+  const [copied, setCopied] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -91,6 +95,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     async (name: string) => {
       try {
         await backend.openWallpaper(name);
+        setCopied(null);
         await reload();
       } catch (e) {
         setError(problemText(e, t));
@@ -195,6 +200,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         chooseFolder,
         mayClose,
         guard,
+        copied,
+        setCopied,
       }}
     >
       {children}

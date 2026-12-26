@@ -3,6 +3,7 @@ mod align;
 mod change;
 mod choose;
 pub mod commands;
+pub mod copying;
 pub mod cutout;
 pub mod display;
 pub mod enlarger;
@@ -98,6 +99,8 @@ pub fn run() {
             commands::find_motion,
             commands::find_all_motion,
             commands::save_motion,
+            commands::copy_to_versions,
+            commands::take_back_copy,
             commands::remove_version,
             commands::removed,
             commands::restore,

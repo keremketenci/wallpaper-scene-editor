@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderOpen, Pencil, Star, Trash2 } from "lucide-react";
+import { FolderOpen, Pencil, Star, Trash2, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AccessoryList } from "@/components/AccessoryList";
 import { AddAccessory } from "@/components/AddAccessory";
 import { BringBack } from "@/components/BringBack";
 import { CigaretteCard } from "@/components/CigaretteCard";
 import { useConfirm } from "@/components/Confirm";
+import { CopyDialog, copyTargets } from "@/components/CopyDialog";
 import { enlarger } from "@/components/Enlarger";
 import { Info } from "@/components/Info";
 import { Message, type MessageContent } from "@/components/Message";
@@ -31,6 +32,7 @@ import {
 } from "@/lib/backend";
 import { dressed, loadWardrobe, placeOf, type Wardrobe } from "@/lib/accessories";
 import { cssColor } from "@/lib/color";
+import { useCopy } from "@/lib/copy";
 import { useHistory, useUndoKey } from "@/lib/history";
 import { closeUp, NO_ITEMS, useItems } from "@/lib/items";
 import { autoLabel, slug, versionNames } from "@/lib/names";
@@ -94,8 +96,15 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const [busy, setBusy] = useBusy("characters");
   const [message, setMessage] = useState<MessageContent | null>(null);
   const [needsEnlarger, setNeedsEnlarger] = useState(false);
+  const { copy, takeBack, canTakeBack } = useCopy("characters", setMessage);
+  /** The accessory that will be copied, or the cigarette, while asking for the versions. */
+  const [copying, setCopying] = useState<number | "cigarette" | null>(null);
+  const nameOf = (id: typeof copying) =>
+    id === "cigarette" ? t("items.cigarette") : accessories.find((a) => a.id === id)?.name.trim();
 
   const page = useRef<HTMLDivElement>(null);
+  /** The message at the end of the side. */
+  const foot = useRef<HTMLDivElement>(null);
   const view = useRef<PictureViewHandle>(null);
   const brush = useBrush(edit, busy, view, edit !== null && mode === "clean", page);
   const history = useHistory(
@@ -271,8 +280,10 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
     setMessage(null);
   };
 
-  const save = () =>
-    work(async () => {
+  /** Returns the key it has then, null if that did not work. */
+  const save = async () => {
+    let saved: string | null = null;
+    await work(async () => {
       if (!selected) return;
       const { key } = selected.item;
       setMessage({ kind: "busy", text: t("characters.saving") });
@@ -301,8 +312,26 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
       const next = (await reload())?.versions.find((v) => v.key === now);
       onSelect(now);
       if (next) await show(next);
+      saved = now;
       setMessage({ kind: "done", text: t("characters.saved") });
     });
+    return saved;
+  };
+
+  const copyAccessory = async (id: number | "cigarette", to: string[]) => {
+    setCopying(null);
+    const name = nameOf(id);
+    const key = changed ? await save() : selected?.item.key;
+    if (!key || !name) return;
+    // The list of accessories may be long, and the message is below it
+    const look = () => requestAnimationFrame(() => foot.current?.scrollIntoView({ block: "nearest" }));
+    look();
+    await work(async () => {
+      await copy(key, id === "cigarette" ? id : { accessory: id }, name, to);
+      onSaved();
+    });
+    look();
+  };
 
   /** The name in Wallpaper Engine follows as long as nobody typed another one. */
   const nameVersion = (next: string) => {
@@ -377,6 +406,9 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
   const now = versions.find((v) => v.key === selected?.item.key);
   const alone = versions.filter((v) => v.character === now?.character).length < 2;
   const names = selected && versionNames(selected.item, versions.filter((v) => v.id !== selected.item.id));
+  const targets = selected ? copyTargets(selected.item, versions) : [];
+  const unnamed = accessories.some((a) => !a.name.trim());
+  const cannotSave = !label.trim() || !slug(version) || taken || unnamed;
   const color = edit && checkColor ? CHECK_COLOR : cssColor(overview?.background ?? [21, 33, 31]);
   const before = useOriginal(edit?.retouched);
   const wardrobe = selected?.wardrobe;
@@ -607,6 +639,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                   );
                 }}
                 onPaint={(id) => void paintAccessory(id)}
+                onCopy={targets.length ? setCopying : undefined}
                 onAdd={() => void paintAccessory()}
               >
                 <CigaretteCard
@@ -616,6 +649,7 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                   cutOut={details.cutOut}
                   moving={smoking}
                   disabled={busy}
+                  onCopy={targets.length ? () => setCopying("cigarette") : undefined}
                   onMove={(start) => {
                     setMoving(start ? "cigarette" : smoking ? null : moving);
                     if (!start) return;
@@ -655,12 +689,26 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
                 )}
               </section>
             )}
-            <Button size="lg" disabled={busy || !changed || !label.trim() || !slug(version) || taken || accessories.some((a) => !a.name.trim())} onClick={() => void save()}>
+            <Button size="lg" disabled={busy || !changed || cannotSave} onClick={() => void save()}>
               {t("characters.save")}
             </Button>
           </>
         )}
-        <Message message={message} />
+        <div ref={foot} className="grid gap-2 empty:hidden">
+          <Message message={message} />
+          {canTakeBack && (
+            <Button
+              variant="outline"
+              disabled={busy || changed || !!edit}
+              onClick={() => void work(async () => {
+                await takeBack();
+                onSaved();
+              })}
+            >
+              <Undo2 /> {t("copy.takeBack")}
+            </Button>
+          )}
+        </div>
         {needsEnlarger && <enlarger.Hint />}
         <div className="mt-auto grid gap-2">
           {selected && (
@@ -676,6 +724,18 @@ export function Characters({ selectedKey, onSelect, saves, onSaved }: Characters
           )}
         </div>
       </aside>
+      {copying !== null && (
+        <CopyDialog
+          title={t("accessories.copyTitle", { name: nameOf(copying) })}
+          character={selected?.item.character ?? ""}
+          text={t(copying === "cigarette" ? "items.copyText" : "accessories.copyText")}
+          targets={targets}
+          unsaved={changed}
+          revision={saves}
+          onCancel={() => setCopying(null)}
+          onCopy={(keys) => void copyAccessory(copying, keys)}
+        />
+      )}
     </div>
   );
 }

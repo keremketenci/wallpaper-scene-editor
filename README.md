@@ -129,6 +129,8 @@ A blindfold, a headband or a mole can get a switch of its own. One picture does 
 
 The switch in the list sets whether an accessory is on by default. **Move** lets you drag it on the picture and change its size. **Edit area** opens what you painted again: paint more or erase some of it, or choose another second picture. The accessory keeps its place, its size and its settings in Wallpaper Engine. If its second picture is not there anymore, you can still erase some of it; to add more, choose a second picture again. Something that lies under the hair was cut along the strands, so it only looks right near its place. Accessories move together with the character, and while something covers the eyes they do not blink. An accessory in front of another one, such as sunglasses on a headband, stays as it is on the two pictures.
 
+**Copy to other versions…** on an accessory puts it on other versions, too, without painting it again. Choose as many as you like; versions of the same pose are listed, those of the same character first. Its spot is looked for on each picture. If a version was already drawn with it, it can be taken off there from then on. If it already has one with the same name, that one is replaced but stays on or off by default as it was. The cigarette has the same button: it goes into the mouth of the other versions, unless their picture was drawn with one. **Take the copy back** undoes all of it at once, as long as none of those versions was changed since.
+
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
 ### In Wallpaper Engine
@@ -166,7 +168,7 @@ For this it needs three small neural networks. The page offers to download them 
 
 To correct something, use **Guide** next to the picture: a drawing shows where each point belongs. The points on the picture have the same numbers, the one you drag is marked, and the mouse wheel zooms into the drawing. An **i** next to a heading explains it.
 
-- **Body**: drag the points to the neck, the chest, the waist and to what stays in place: the feet, the seat, or the lower edge of a picture that is cut off. The line across the chest reaches from side to side: drag its end to make it wider or to tilt it. A spot that is not on the picture, like the waist in a close-up, goes where it would be, below the picture. The body moves along this line and bends at its points. Three more points are only needed for some poses and are turned on and off at **Joints**: **Head** for a neck that leans to one side, **Hips** and **Knees** for legs that can be seen.
+- **Body**: drag the points to the neck, the chest, the waist and to what stays in place: the feet, the seat, or the lower edge of a picture that is cut off. The line across the chest reaches from side to side: drag its end to make it wider or to tilt it. A spot that is not on the picture, like the waist in a close-up, goes where it would be, below the picture. The body moves along this line and bends at its points. Three more points are only needed for some poses and are turned on and off at **Joints**: **Top of the neck** for a neck that leans to one side, **Hips** and **Knees** for legs that can be seen.
 - **Eyes**: turn on **Blinking** and put four points on each open eye: both corners, the highest point of the upper lashes and the lowest point of the eye. The line around the eye should follow both lids. **Close the eyes** shows how it looks closed. The lid gets the color of the skin around the eye. For a face from the side choose **One eye**.
 - **Hair**: turn on **Hair in the wind**, paint over the loose hair and put the point where it starts. **Move point** puts the brush away, so that the point can be dragged. If the hair is hard to see, use **Yellow background** or another color of the paint. The further away from it, the more the hair moves. **Only similar colors** keeps a wide brush away from the face and the eyes: keep the middle of the brush on the hair, it learns lighter and darker parts on its way. For a strand in front of an eye, start on that strand, inside of the eye. Ribbons and other loose things can be painted too. Hair in front of an eye stays there when it blinks.
 
@@ -175,6 +177,8 @@ To correct something, use **Guide** next to the picture: a drawing shows where e
 Everything can be changed later: the page opens with the points, the painted hair and the sliders as they were saved. Turning a character's motion off keeps them too.
 
 A new version of the same pose takes all of this over. An AI never draws a pose twice on exactly the same spots, so the program looks for the face, the eyes and the body on the new picture, also if it has another size or was cut out differently. For versions that are already there, turning motion on starts with what another version of the pose has. Look at the eyes once with **Close the eyes**.
+
+What you changed on one version can go to others, too: **Copy the body to others…**, or the eyes, or the hair, whichever is open. Only that part is copied, to the versions you choose, with its points, the painted hair, and how strong and fast it moves; everything else stays as it is there. Versions of other characters are listed as well if their pose has the same name: how close it gets depends on how much the pictures are alike, so have a look at the points. **Take the copy back** undoes it.
 
 The movement belongs to the character: it comes along when the character is moved or resized, here or in Wallpaper Engine. A cigarette and its smoke follow the mouth. The clock and everything else stand still, and photos show the character without motion.
 
@@ -256,12 +260,14 @@ cargo clippy --all-targets
 | `src-tauri/src/removed.rs` | Brings back removed characters and pictures from before an edit |
 | `src-tauri/src/align.rs` | Finds the face, the eyes and the body on another version of a pose |
 | `src-tauri/src/motion.rs`, `motion/` | Moving characters: `motion.json`, the mask, the effect with its script and settings |
+| `src-tauri/src/copying.rs` | Copies the body, the eyes, the hair, an accessory or the cigarette to other versions, and takes that back |
 | `src-tauri/src/find.rs` | Finds the body, the eyes and the hair on a picture |
 | `src-tauri/src/models.rs` | The neural networks for that: download, check, load |
 | `src-tauri/src/choose.rs` | "Remove character", "Character", "Pose" and "Version", and moving older wallpapers to them |
 | `src-tauri/src/change.rs` | "Change automatically" in Wallpaper Engine |
 | `src-tauri/src/accessories/things.rs` | Splits what differs between two pictures into things: a necklace, a strap, a top |
 | `src-tauri/src/accessories/redo.rs` | Opens an accessory again to paint more or less of it, and puts the new one in its place |
+| `src-tauri/src/accessories/copy.rs` | Puts an accessory on the same spot of another version |
 | `src-tauri/src/display.rs` | Clock, media display, heart, audio bars and mouse trail: their settings and places |
 | `src-tauri/src/photos.rs` | Photos: saving, listing and opening them |
 | `src-tauri/src/library.rs` | The folder with the wallpapers: list, new ones, links into Wallpaper Engine |

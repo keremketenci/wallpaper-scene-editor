@@ -9,7 +9,7 @@ use crate::cutout::{self, Background, Kind};
 use crate::enlarger;
 use crate::motion::Alignment;
 use crate::problem::{Problem, Result};
-use crate::project::Project;
+use crate::project::{Project, Version};
 
 /// Up to here a picture is sharp enough as it is.
 const SMALL: f64 = 1.2;
@@ -19,12 +19,7 @@ impl Project {
     pub fn compare_versions(&self, key: &str, other: &str) -> Result<Compared> {
         let (v, other) = (self.version(key)?, self.version(other)?);
         let (picture, second) = (cutout::open(&v.picture())?, cutout::open(&other.picture())?);
-        let same = || {
-            let (source, crop) = (other.info.source_size?, other.info.crop?);
-            let factor = f64::from(other.info.size[0]) / (crop[2] - crop[0]) as f64;
-            Alignment::new(&v.info, source, crop, factor)
-        };
-        let ways: Vec<_> = same().into_iter().chain(Alignment::of_shapes(&picture, &second)).collect();
+        let ways = ways(&v, &picture, &other, &second);
         Ok(compare(picture, &second, &ways, None))
     }
 
@@ -45,6 +40,16 @@ impl Project {
         }
         Ok((compare(picture, &second, &ways, dark), sharp))
     }
+}
+
+/// Where the picture of a version could be on the one of another version.
+pub(super) fn ways(v: &Version, picture: &RgbaImage, other: &Version, second: &RgbaImage) -> Vec<Alignment> {
+    let same = || {
+        let (source, crop) = (other.info.source_size?, other.info.crop?);
+        let factor = f64::from(other.info.size[0]) / (crop[2] - crop[0]) as f64;
+        Alignment::new(&v.info, source, crop, factor)
+    };
+    same().into_iter().chain(Alignment::of_shapes(picture, second)).collect()
 }
 
 struct Finished {

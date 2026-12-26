@@ -14,6 +14,7 @@ use tauri::http::{Request, Response, header};
 use tauri::{Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
 use crate::accessories::{Accessory, Compared, Cut as Taken, Made, Painted, Source};
+use crate::copying::{Kept, What};
 use crate::cutout::{self, Background, Cropped, Kind, Size, Stroke};
 use crate::display::{Changes, Display};
 use crate::enlarger;
@@ -98,6 +99,8 @@ pub struct Session {
     painted: Mutex<Option<GrayImage>>,
     /// The hair `find_motion` found last, and on which version.
     found: Mutex<Option<(String, GrayImage)>>,
+    /// The versions that were changed by the last copy, as they were before.
+    copied: Mutex<Vec<Kept>>,
 }
 
 /// A crash in one command must not block all later ones.
@@ -118,6 +121,7 @@ impl Session {
         *lock(&self.edit) = None;
         *lock(&self.comparison) = None;
         *lock(&self.found) = None;
+        lock(&self.copied).clear();
         *lock(&self.project) = project;
     }
 }
@@ -941,6 +945,30 @@ pub fn find_all_motion(progress: Channel<f64>, session: State<Session>) -> Resul
 #[tauri::command(async)]
 pub fn save_motion(key: String, motion: Motion, hair: Vec<u8>, session: State<Session>) -> Result<()> {
     session.project()?.save_motion(&key, motion, &image::load_from_memory(&hair)?.into_luma8())
+}
+
+/// Copies the body, the eyes, the hair, an accessory or the cigarette of a version to others of the same pose. Returns the keys of
+/// those where its spot was not found.
+#[tauri::command(async)]
+pub fn copy_to_versions(
+    key: String, what: What, to: Vec<String>, progress: Channel<f64>, session: State<Session>,
+) -> Result<Vec<String>> {
+    let mut copied = lock(&session.copied);
+    copied.clear();
+    let (kept, missing) = session.project()?.copy(&key, what, &to, |part| {
+        let _ = progress.send(part);
+    })?;
+    *copied = kept;
+    Ok(missing)
+}
+
+/// Takes the last copy back.
+#[tauri::command(async)]
+pub fn take_back_copy(session: State<Session>) -> Result<()> {
+    let mut copied = lock(&session.copied);
+    session.project()?.take_back(&copied)?;
+    copied.clear();
+    Ok(())
 }
 
 #[tauri::command(async)]

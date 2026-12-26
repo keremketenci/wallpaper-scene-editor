@@ -285,6 +285,9 @@ function inOrder<T>(call: () => Promise<T>): Promise<T> {
   return answer;
 }
 
+/** What is copied to other versions, an accessory by its number. */
+export type CopiedPart = "body" | "eyes" | "hair" | "cigarette" | { accessory: number };
+
 export const backend = {
   enlargerInfo: () => invoke<DownloadInfo>("enlarger_info"),
   installEnlarger: (onProgress: (part: number) => void) =>
@@ -349,6 +352,11 @@ export const backend = {
   /** `hair` is a PNG, white where hair was painted. */
   saveMotion: (key: string, motion: Motion, hair: number[]) =>
     invoke<void>("save_motion", { key, motion, hair }),
+  /** Copies something to other versions of the pose. Returns the keys of those where its spot was not found. */
+  copyToVersions: (key: string, what: CopiedPart, to: string[], onProgress: (part: number) => void) =>
+    invoke<string[]>("copy_to_versions", { key, what, to, progress: new Channel(onProgress) }),
+  /** Takes the last copy back. */
+  takeBackCopy: () => invoke<void>("take_back_copy"),
   /** Only what was changed. */
   saveDisplay: (changes: { settings: Record<string, DisplayValue>; places: DisplayPlaces }) =>
     invoke<void>("save_display", { changes }),

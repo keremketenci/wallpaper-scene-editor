@@ -58,6 +58,25 @@ impl Version {
     pub(super) fn redo_files(&self, id: u32) -> [PathBuf; 2] {
         ["chosen", "second"].map(|what| self.folder.join("accessories").join(format!("{id}_{what}.png")))
     }
+    /// What was painted, white.
+    pub(super) fn painted(&self, a: &Accessory) -> Result<GrayImage> {
+        let painted = image::open(&self.redo_files(a.id)[0]).ok().map(image::DynamicImage::into_luma8);
+        match painted.filter(|p| p.dimensions() == self.info.size.into()) {
+            Some(painted) => Ok(painted),
+            None => Ok(self.cut_area(a, &cutout::open(&self.accessory_file(a.id, a.drawn)).map(Patch)?)),
+        }
+    }
+    /// About the same, from what was cut out.
+    fn cut_area(&self, a: &Accessory, old: &Patch) -> GrayImage {
+        let [left, top, w, h] = a.area;
+        let there = GrayImage::from_fn(w, h, |x, y| {
+            Luma([if x + w < old.0.width() && y < old.0.height() && old.0.get_pixel(x + w, y)[0] > 127 { 255 } else { 0 }])
+        });
+        let mut chosen = GrayImage::new(self.info.size[0], self.info.size[1]);
+        imageops::replace(&mut chosen, &there, left.into(), top.into());
+        // It was cut out a little larger
+        mask::shrink(&chosen, 7)
+    }
 }
 
 /// How much the same part of two cuts differs where the first one counts.
@@ -122,14 +141,7 @@ impl Project {
     /// is the one that gives the same again.
     fn reopen_older(&self, v: &Version, a: &Accessory, picture: &RgbaImage) -> Result<(GrayImage, Option<(Compared, Source)>)> {
         let old = cutout::open(&v.accessory_file(a.id, a.drawn)).map(Patch)?;
-        let [left, top, w, h] = a.area;
-        let there = GrayImage::from_fn(w, h, |x, y| {
-            Luma([if x + w < old.0.width() && y < old.0.height() && old.0.get_pixel(x + w, y)[0] > 127 { 255 } else { 0 }])
-        });
-        let mut chosen = GrayImage::new(picture.width(), picture.height());
-        imageops::replace(&mut chosen, &there, left.into(), top.into());
-        // It was cut out a little larger
-        let chosen = mask::shrink(&chosen, 7);
+        let chosen = v.cut_area(a, &old);
         let pose = |key: &str| key.rsplit_once('/').map(|(pose, _)| pose.to_owned());
         let mut best: Option<(f64, Compared, Source)> = None;
         for other in self.versions()?.into_iter().filter(|o| o.info.id != v.info.id && pose(&o.key) == pose(&v.key)) {
@@ -198,6 +210,6 @@ impl Project {
     }
 }
 
-fn find(v: &Version, id: u32) -> Result<&Accessory> {
+pub(super) fn find(v: &Version, id: u32) -> Result<&Accessory> {
     v.info.accessories.iter().find(|a| a.id == id).ok_or_else(|| Problem::new("gone", format!("{id}")))
 }

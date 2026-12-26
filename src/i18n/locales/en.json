@@ -279,11 +279,11 @@
     "waist": "Waist",
     "chest": "Chest",
     "neck": "Neck",
-    "head": "Head",
+    "head": "Top of the neck",
     "hips": "Hips",
     "knees": "Knees",
     "joints": "Joints",
-    "jointsHint": "The body bends at the points of the line. \"Neck\", \"Chest\", \"Waist\" and \"Stays in place\" are always there. The other three are only needed for some poses: tick one to add it, untick it to take it away. \"Head\" is for a neck that leans to one side, \"Hips\" and \"Knees\" are for legs that can be seen. If you are not sure, press \"Play\" and compare.",
+    "jointsHint": "The body bends at the points of the line. \"Neck\", \"Chest\", \"Waist\" and \"Stays in place\" are always there. The other three are only needed for some poses: tick one to add it, untick it to take it away. \"Top of the neck\" is for a neck that leans to one side, \"Hips\" and \"Knees\" are for legs that can be seen. If you are not sure, press \"Play\" and compare.",
     "width": "Width",
     "corner": "Corner",
     "lidTop": "Upper lid",
@@ -297,7 +297,7 @@
       "chest": "In the middle between the left and the right edge of the body, a little below the armpits. If the body is turned, that is not between the breasts.",
       "width": "At the side of the chest, not on the arm. Pull it up or down until the line is tilted like the chest.",
       "waist": "In the middle between the left and the right edge of the body, as high as just above the navel. The navel itself may be further to one side. In a close-up: where it would be, below the picture.",
-      "head": "Right behind the chin, where the neck begins. Not in the middle of the face. If the neck is straight, you can turn it off at \"Joints\" above.",
+      "head": "The upper end of the neck, right behind the chin. The head is above it, so not in the middle of the face. If the neck is straight, you can turn it off at \"Joints\" above.",
       "hips": "In the middle between both hip joints, where the legs begin. They swing the most here. If the legs cannot be seen, turn it off at \"Joints\" above.",
       "knees": "In the middle between both knees. If it sits or lies, or if the picture ends above the knees, turn it off at \"Joints\" above.",
       "feet": "Standing: between the ankles, not at the toes. Sitting or lying: where the body rests. Legs cut off: at the lower edge of the picture.",
@@ -332,7 +332,19 @@
     "strength": "Strength",
     "saved": "Saved. In Wallpaper Engine it is under \"Character Motion\". To see it there, click another wallpaper and then this one again.",
     "stopped": "Saved. This character stands still now.",
-    "noHair": "The hair stays still, because nothing is painted yet."
+    "noHair": "The hair stays still, because nothing is painted yet.",
+    "copy": {
+      "body": "Copy the body to others…",
+      "eyes": "Copy the eyes to others…",
+      "hair": "Copy the hair to others…"
+    },
+    "copyHint": "Copies only what is open now, the body, the eyes or the hair, to the versions you choose. The points and the painted hair are looked for on each picture, and how strong and fast it moves comes along. The rest of those versions stays as it is.",
+    "copyTitle": {
+      "body": "Copy the body motion",
+      "eyes": "Copy the eyes",
+      "hair": "Copy the hair motion"
+    },
+    "copyText": "Choose the versions that get it from \"{{name}}\". What they have of it is replaced, everything else stays."
   },
   "display": {
     "hint": "Click the clock, the heart or the media display on the picture and drag it. Pull a corner or turn the mouse wheel for the size. What you save is the normal look of the wallpaper; everything can still be changed in Wallpaper Engine.",
@@ -467,7 +479,9 @@
     "nothingFound": "No character was found on this picture.",
     "downloadFailed": "The download did not work. Check the internet connection and try again. {{detail}}",
     "downloadWrong": "The downloaded file is not the expected one, so it was not used. Try again later.",
-    "nothingChosen": "Choose or paint something on the picture first."
+    "nothingChosen": "Choose or paint something on the picture first.",
+    "changedSince": "\"{{detail}}\" was changed after the copy, so it cannot be taken back anymore.",
+    "nothingToCopy": "\"{{detail}}\" has nothing of this to copy."
   },
   "tools": {
     "place": "Place on screen",
@@ -513,7 +527,9 @@
     "moveSmokeHint": "Zoom in and click the burning tip. The smoke starts there.",
     "size": "Size",
     "angle": "Angle",
-    "thickness": "Thickness"
+    "thickness": "Thickness",
+    "copyHint": "Puts it into the mouth of the versions you choose.",
+    "copyText": "Choose the versions that get it. It goes into the mouth there, with the same size and angle. If one has a cigarette already, it moves to that spot."
   },
   "accessories": {
     "title": "Accessories",
@@ -561,6 +577,25 @@
     "repaintHint": "Paint more or less of the picture: what belongs to this accessory.",
     "opening": "\"{{name}}\" is opened here.",
     "again": "What belongs to it is green. Paint to add more, erase to take something away. The result is shown right away. Its place, its size and its settings in Wallpaper Engine stay.",
-    "missing": "What belongs to it is green. The second picture is not there anymore, so you can only erase here. To add more, choose the second picture again on the right."
+    "missing": "What belongs to it is green. The second picture is not there anymore, so you can only erase here. To add more, choose the second picture again on the right.",
+    "copy": "Copy to other versions…",
+    "copyHint": "Puts it on the same spot of the versions you choose, without painting again.",
+    "copyTitle": "Copy \"{{name}}\"",
+    "copyText": "Choose the versions that get it. If one was already drawn with it, it can be taken off there afterwards. One with the same name is replaced."
+  },
+  "copy": {
+    "others": "Other characters",
+    "none": "Copy",
+    "action_one": "Copy to {{count}} version",
+    "action_other": "Copy to {{count}} versions",
+    "saveAndCopy_one": "Save and copy to {{count}} version",
+    "saveAndCopy_other": "Save and copy to {{count}} versions",
+    "busy": "Copying \"{{name}}\"… {{percent}}%",
+    "done": "\"{{name}}\" was copied to:",
+    "missing": "Not changed, because its spot was not found there:",
+    "look": "Have a look at each one. You can change them there, or take the copy back.",
+    "takeBack": "Take the copy back",
+    "takenBack": "The copy was taken back.",
+    "drawnWith": "Not changed, because the picture was drawn with a cigarette:"
   }
 }

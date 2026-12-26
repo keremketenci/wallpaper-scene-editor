@@ -23,6 +23,7 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use wallpaper_scene_editor_lib::copying::What;
 use wallpaper_scene_editor_lib::cutout::{self, Kind, Size};
 use wallpaper_scene_editor_lib::items::{CIGARETTE, Item};
 use wallpaper_scene_editor_lib::library;
@@ -208,6 +209,20 @@ fn main() -> Any<()> {
             for done in p.find_all(&Models::load()?, |_| ())? {
                 println!("{} unsure: {:?}", done.key, done.unsure);
             }
+        }
+        // Copies "body", "eyes", "hair", "cigarette" or the number of an accessory to other versions
+        ["copy", key, what, to @ ..] => {
+            let what = match *what {
+                "body" => What::Body,
+                "eyes" => What::Eyes,
+                "hair" => What::Hair,
+                "cigarette" => What::Cigarette,
+                id => What::Accessory(id.parse()?),
+            };
+            let to: Vec<String> = to.iter().map(|k| (*k).to_owned()).collect();
+            let start = std::time::Instant::now();
+            let (done, missing) = p.copy(key, what, &to, |_| ())?;
+            println!("{} copied in {:?}, not found: {missing:?}", done.len(), start.elapsed());
         }
         ["same-motion", key] => {
             let v = p.version(key)?;

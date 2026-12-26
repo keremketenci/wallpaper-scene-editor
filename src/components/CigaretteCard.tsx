@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Cigarette, Move, Trash2 } from "lucide-react";
+import { Cigarette, Copy, Move, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Info } from "@/components/Info";
 import type { Item } from "@/lib/backend";
@@ -21,6 +21,8 @@ interface CigaretteCardProps {
   moving: boolean;
   disabled: boolean;
   onMove: (moving: boolean) => void;
+  /** To put it on other versions, too. Missing if there are none. */
+  onCopy?: () => void;
 }
 
 /** Degrees from -180 to 180, up is positive. */
@@ -30,7 +32,7 @@ const upwards = (angle: number) => Math.round(((((180 - angle) % 360) + 360) % 3
  * The cigarette of a character: whether it is shown at first, where it is, or adding one. It looks like an
  * accessory, but it needs no second picture and can go anywhere.
  */
-export function CigaretteCard({ items, picture, smoke, cutOut = false, moving, disabled, onMove }: CigaretteCardProps) {
+export function CigaretteCard({ items, picture, smoke, cutOut = false, moving, disabled, onMove, onCopy }: CigaretteCardProps) {
   const { t } = useTranslation();
   const item = items.items.find((i) => SPRITES[i.kind]);
   const card = useRef<HTMLDivElement>(null);
@@ -132,6 +134,18 @@ export function CigaretteCard({ items, picture, smoke, cutOut = false, moving, d
           }}
         >
           <Move /> {t(item ? "items.move" : "items.moveSmoke")}
+        </Button>
+      )}
+      {onCopy && item && !cutOut && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full"
+          title={t("items.copyHint")}
+          disabled={disabled}
+          onClick={onCopy}
+        >
+          <Copy /> {t("accessories.copy")}
         </Button>
       )}
       {moving && (

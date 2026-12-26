@@ -409,10 +409,10 @@ impl Motion {
 }
 
 impl Version {
-    fn motion_file(&self) -> PathBuf {
+    pub(crate) fn motion_file(&self) -> PathBuf {
         self.folder.join("motion.json")
     }
-    fn hair_file(&self) -> PathBuf {
+    pub(crate) fn hair_file(&self) -> PathBuf {
         self.folder.join("motion-hair.png")
     }
     fn mask_size(&self) -> (u32, u32) {
@@ -574,31 +574,40 @@ impl Project {
     /// The points and the painted hair of another version of the same pose, on the same spots of this
     /// picture. An AI never draws a pose twice in exactly the same way, so they are looked for.
     pub fn pose_motion(&self, v: &Version) -> Result<Option<(Motion, GrayImage)>> {
-        let way = |other: &Version| {
+        let pose = |key: &str| key.rsplit_once('/').map(|(pose, _)| pose.to_owned());
+        for other in self.versions()?.iter().filter(|o| o.key != v.key && pose(&o.key) == pose(&v.key)) {
+            if let Some(found) = self.motion_like(v, other)? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The same from one certain version. `None` if that does not move, or if nothing on this picture looks like it.
+    pub(crate) fn motion_like(&self, v: &Version, other: &Version) -> Result<Option<(Motion, GrayImage)>> {
+        let Some(motion) = other.motion()? else { return Ok(None) };
+        let way = || {
             let (source, crop) = (v.info.source_size?, v.info.crop?);
             let factor = f64::from(v.info.size[0]) / (crop[2] - crop[0]) as f64;
             Alignment::new(&other.info, source, crop, factor)
         };
-        let pose = |key: &str| key.rsplit_once('/').map(|(pose, _)| pose.to_owned());
-        for other in self.versions()?.iter().filter(|o| o.key != v.key && pose(&o.key) == pose(&v.key)) {
-            let Some(motion) = other.motion()? else { continue };
-            let (before, now) = (cutout::open(&other.picture())?, cutout::open(&v.picture())?);
-            let Some((motion, way)) = motion.moved(way(other), &before, &now) else { continue };
-            let old = other.hair()?;
-            let [w, h] = v.info.size;
-            let hair = GrayImage::from_fn(w, h, |x, y| {
-                let [x, y] = way.back([x, y].map(|n| f64::from(n) + 0.5)).map(|n| (n - 0.5) as f32);
-                let inside = x > -0.5 && y > -0.5 && x < old.width() as f32 - 0.5 && y < old.height() as f32 - 0.5;
-                let at = |n: f32, end: u32| n.clamp(0.0, end as f32 - 1.0);
-                let pixel = inside.then(|| {
-                    image::imageops::interpolate_bilinear(&old, at(x, old.width()), at(y, old.height()))
-                });
-                pixel.flatten().unwrap_or(image::Luma([0]))
-            });
-            return Ok(Some((motion, hair)));
-        }
-        Ok(None)
+        // Only one of them may wear something in front of the eyes
+        let (before, now) = (other.uncovered()?, v.uncovered()?);
+        let Some((motion, way)) = motion.moved(way(), &before, &now) else { return Ok(None) };
+        let [w, h] = v.info.size;
+        Ok(Some((motion, redrawn(&other.hair()?, (w, h), |p| way.back(p)))))
     }
+}
+
+/// What was painted on one picture, for another one. `from` tells where a point of the new one was.
+pub(crate) fn redrawn(old: &GrayImage, (w, h): (u32, u32), from: impl Fn(Point) -> Point) -> GrayImage {
+    GrayImage::from_fn(w, h, |x, y| {
+        let [x, y] = from([x, y].map(|n| f64::from(n) + 0.5)).map(|n| (n - 0.5) as f32);
+        let inside = x > -0.5 && y > -0.5 && x < old.width() as f32 - 0.5 && y < old.height() as f32 - 0.5;
+        let at = |n: f32, end: u32| n.clamp(0.0, end as f32 - 1.0);
+        let pixel = inside.then(|| image::imageops::interpolate_bilinear(old, at(x, old.width()), at(y, old.height())));
+        pixel.flatten().unwrap_or(image::Luma([0]))
+    })
 }
 
 /// Name and text of the settings in Wallpaper Engine. They change what was set in this program, 1 leaves
