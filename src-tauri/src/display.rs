@@ -2,8 +2,8 @@
 //! and the background color. Also how the character reacts to the mouse, see `characters_position.js`.
 //!
 //! The values here are the normal ones of the wallpaper; Wallpaper Engine changes them on top. The
-//! first versions of the wallpaper had no opacity, and its scripts kept a dragged part where it was
-//! even if the wallpaper got another place for it. `renew` brings such a wallpaper up to date.
+//! first versions of the wallpaper had no opacity, and the places of the parts were only in their scripts,
+//! where Wallpaper Engine could not change them. `renew` brings such a wallpaper up to date.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,18 +17,20 @@ use crate::problem::{At, Result};
 use crate::project::{Project, Wallpaper, order};
 
 /// All settings the page shows.
-const SETTINGS: [&str; 40] = [
+const SETTINGS: [&str; 41] = [
     "backgroundcolor",
     "datetime", "datetimestyle", "datetimelanguage", "datetimecolor", "datetimesize", "datetimeopacity", "datetime24h",
     "datetimeseconds", "datetimelayer", "lockdatetime",
     "mediadisplay", "mediadisplaystyle", "mediadisplaydirection", "mediadisplaysize", "mediadisplayopacity",
     "mediadisplaycolormode", "mediadisplaycolor", "mediadisplaylayer", "lockmediadisplay",
-    "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", "lockheart",
+    "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", HEART_BEAT, "lockheart",
     "audiobars", "audiobarside", "audiobarlayer", "audiobarcolor", "audiobaropacity", "audiobarcount",
     "audiobarspacing",
     "mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength",
     "mousereaction", "mousereactionstrength", "mousereactionspeed",
 ];
+/// Whether the heart beats with the music.
+const HEART_BEAT: &str = "heartbeat";
 /// An opacity, the setting it comes after and the switch of its part.
 const OPACITIES: [(&str, &str, &str); 4] = [
     ("datetimeopacity", "datetimesize", "datetime"),
@@ -36,16 +38,13 @@ const OPACITIES: [(&str, &str, &str); 4] = [
     ("heartopacity", "heartsize", "audioresponsiveheart"),
     ("audiobaropacity", "audiobarcolor", "audiobars"),
 ];
-/// The layers that can be moved: name of the part, of the layer and of its opacity.
-const MOVABLE: [(&str, &str, &str); 3] = [
-    ("clock", "Date/Time", "datetimeopacity"),
-    ("media", "Media Display", "mediadisplayopacity"),
-    ("heart", "Heart", "heartopacity"),
-];
+/// The layers that can be moved: name of the part, of the layer and the start of its settings.
+const MOVABLE: [(&str, &str, &str); 3] =
+    [("clock", "Date/Time", "datetime"), ("media", "Media Display", "mediadisplay"), ("heart", "Heart", "heart")];
 const BACKGROUND: &str = "groupbackground";
 const MEDIA_COLOR_MODE: &str = "mediadisplaycolormode";
-/// Counts up when the program puts a part somewhere else. A script forgets where the part was dragged
-/// to if that was before.
+/// Until version 2.1.1 the place was the one of the layer in the scene. This counted up when it changed, so that
+/// a script forgot where the part was dragged to before.
 const PLACED: &str = "const PLACED = ";
 /// Where the card of the first versions was; it did not read the place of its layer.
 const FIRST_CORNER: &str = "64.00000 75.00000 0.00000";
@@ -101,6 +100,91 @@ const MEDIA: Edits = &[
          \tif (changed.hasOwnProperty('mediadisplayopacity')) strength = Number(changed.mediadisplayopacity);\n",
     ),
     ("card.opacity = opacity;", "card.opacity = opacity * strength;"),
+];
+const OLD_INSIDE: &str = "\nfunction moveBy(dx, dy) {\n\
+    \tconst area = engine.canvasSize;\n\
+    \tposition = {\n\
+    \t\tx: Math.min(Math.max(position.x + dx, 0), area.x),\n\
+    \t\ty: Math.min(Math.max(position.y + dy, 0), area.y),\n\
+    \t};\n}\n\nfunction dropped() {\n\
+    \tlocalStorage.set(STORE, { x: position.x, y: position.y, placed: PLACED });\n}\n";
+const OLD_INIT: &str = "\tconst stored = localStorage.get(STORE);\n\
+    \tposition = stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED ? stored : { x: value.x, y: value.y };\n";
+const NEW_INIT: &str = "\trestore();\n\tposition = middle();\n";
+const OLD_CHANGE: &str = "\tif (changed.hasOwnProperty(LOCK)) locked = changed[LOCK];\n";
+const NEW_CHANGE: &str = "\tif (changed.hasOwnProperty(LOCK)) locked = changed[LOCK];\n\
+    \tif (SLIDERS.some((name) => changed.hasOwnProperty(name))) restore();\n";
+/// "Position X" and "Position Y" in Wallpaper Engine. `@part` is the start of the names of the settings.
+const CLOCK_PLACE: Edits = &[
+    (
+        "function inside(p) {\n\tconst s = 0.5 * size;\n\tlet w = 200;\n\
+         \tfor (const line of lines) if (line.alpha > 0.1) w = Math.max(w, line.size.x);\n\
+         \treturn Math.abs(p.x - position.x) <= w / 2 * s && Math.abs(p.y - position.y) <= 130 * s;\n}\n",
+        concat!(include_str!("scripts/part_place.js"), include_str!("scripts/clock_place.js")),
+    ),
+    (OLD_INSIDE, ""),
+    (OLD_INIT, ""),
+    ("\tsetStyle();\n\treturn value;\n", "\tsetStyle();\n\trestore();\n\tposition = middle();\n\treturn value;\n"),
+    (
+        "\tif (has(LOCK)) locked = changed[LOCK];\n",
+        "\tif (has(LOCK)) locked = changed[LOCK];\n\tif (SLIDERS.some(has)) restore();\n",
+    ),
+    ("\treturn new Vec3(position.x, position.y, 0);\n", "\tposition = middle();\n\treturn new Vec3(position.x, position.y, 0);\n"),
+];
+const HEART_PLACE: Edits = &[
+    (
+        "function inside(p) {\n\treturn Math.hypot(p.x - position.x, p.y - position.y) < 125 * size;\n}\n",
+        concat!(include_str!("scripts/part_place.js"), include_str!("scripts/heart_place.js")),
+    ),
+    (OLD_INSIDE, ""),
+    (OLD_INIT, NEW_INIT),
+    (OLD_CHANGE, NEW_CHANGE),
+    (
+        "\treturn new Vec3(position.x, position.y, 0);\n",
+        "\tposition = middle();\n\
+         \t// At the edge of the screen it moves away a little while it is larger\n\
+         \tconst area = engine.canvasSize, [w, h] = half().map((n) => n * (1 + 0.16 * beat));\n\
+         \treturn new Vec3(onScreen(position.x, w, area.x), onScreen(position.y, h, area.y), 0);\n",
+    ),
+];
+const MEDIA_PLACE: Edits = &[
+    (
+        "// The corner of the card that is nearest to the edge of the screen, so it stays when the width changes\n\
+         let corner = { x: 64, y: 75, right: false, top: false, placed: PLACED };\n",
+        "",
+    ),
+    (
+        "function onLeft() {\n\tif (direction) return direction === LEFT_TO_RIGHT;\n\treturn !corner.right;\n}\n\n\
+         function middle() {\n\tconst s = SCALE * size, w = width * s / 2, h = box.h * s / 2;\n\treturn {\n\
+         \t\tx: limit(corner.x + (corner.right ? -w : w), w, Math.max(w, engine.canvasSize.x - w)),\n\
+         \t\ty: limit(corner.y + (corner.top ? -h : h), h, Math.max(h, engine.canvasSize.y - h)),\n\t\tw, h,\n\t};\n}\n",
+        concat!(include_str!("scripts/part_place.js"), include_str!("scripts/media_place.js")),
+    ),
+    (
+        "\tconst m = middle(), x = m.x + dx, y = m.y + dy;\n\
+         \tconst right = x > engine.canvasSize.x / 2, top = y > engine.canvasSize.y / 2;\n\
+         \tcorner = { x: x + (right ? m.w : -m.w), y: y + (top ? m.h : -m.h), right, top, placed: PLACED };\n}\n\n\
+         function dropped() {\n\tlocalStorage.set(STORE, corner);\n}\n",
+        "\tconst m = middle(), area = engine.canvasSize;\n\
+         \tspot = [partAt(m.x + dx, m.w, area.x), partAt(m.y + dy, m.h, area.y)];\n}\n",
+    ),
+    (
+        "\tconst stored = localStorage.get(STORE);\n\t// The place of the layer is the corner of the card\n\
+         \tconst area = engine.canvasSize;\n\
+         \tcorner = { x: value.x, y: value.y, right: value.x > area.x / 2, top: value.y > area.y / 2, placed: PLACED };\n\
+         \tif (stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED) corner = stored;\n",
+        "\trestore();\n",
+    ),
+    (OLD_CHANGE, NEW_CHANGE),
+];
+/// Lets the user stop the heart from beating.
+const BEAT_SWITCH: Edits = &[
+    ("let size = 1, position, material;\n", "let size = 1, position, material;\n// The setting \"Audio responsive\"\nlet beats = true;\n"),
+    (
+        "\tif (changed.hasOwnProperty('heartsize')) ",
+        "\tif (changed.hasOwnProperty('heartbeat')) beats = changed.heartbeat;\n\tif (changed.hasOwnProperty('heartsize')) ",
+    ),
+    ("\tconst hit = Math.min(1, ", "\tconst hit = !beats ? 0 : Math.min(1, "),
 ];
 /// Lets the user choose between the colors of the song and one that stays.
 const MEDIA_COLOR: Edits = &[
@@ -211,8 +295,8 @@ pub struct Setting {
 #[derive(Debug, Default, Serialize)]
 pub struct Display {
     pub settings: BTreeMap<&'static str, Setting>,
-    /// "clock", "media" and "heart" if they can be moved. The middle of the part, y points up; for the
-    /// media display its corner that is nearest to the edge of the screen.
+    /// "clock", "media" and "heart" if they can be moved: "Position X" and "Position Y", from 0 to 100. There the
+    /// part touches the edges of the screen, 0 is on the left and at the bottom.
     pub places: BTreeMap<&'static str, [f64; 2]>,
 }
 
@@ -283,6 +367,39 @@ const ORDER: [&str; 2] = [
      \tconst pictures = [group].concat(group.getChildren().filter((l) => l.name !== 'Cigarette Smoke'));\n",
 ];
 
+fn place_names(part: &str) -> [String; 2] {
+    [format!("{part}posx"), format!("{part}posy")]
+}
+
+/// As the slider in Wallpaper Engine shows it.
+fn place_value(part: f64) -> Value {
+    let n = (part.clamp(0.0, 100.0) * 20.0).round() / 20.0;
+    if n.fract() == 0.0 { json!(n as i64) } else { json!(n) }
+}
+
+/// The settings for a place of version 2.1.1 or older: the middle of a part, or the corner of the media display that
+/// is nearest to the edge of the screen. The song is a short one.
+fn place_of(name: &str, part: &str, properties: &Map<String, Value>, [x, y]: [f64; 2]) -> [Value; 2] {
+    let size = properties.get(&format!("{part}size")).and_then(|p| p["value"].as_f64()).unwrap_or(1.0);
+    let style = properties.get(&format!("{part}style")).and_then(|p| p["value"].as_str()).unwrap_or("1");
+    let [w, h] = match (name, style) {
+        ("heart", _) => [78.0, 67.0],
+        ("clock", "2") => [100.0, 65.0],
+        ("clock", "3") => [120.0, 65.0],
+        ("clock", _) => [130.0, 65.0],
+        (_, "2") => [75.0, 40.0],
+        (_, "3") => [117.0, 158.5],
+        _ => [123.0, 45.0],
+    }
+    .map(|n| n * size);
+    let corner = |at: f64, half: f64, end: f64| if name != "media" { at } else if at > end / 2.0 { at - half } else { at + half };
+    let value = |at: f64, half: f64, end: f64| {
+        let free = end - 2.0 * half;
+        place_value(if free <= 0.0 { 50.0 } else { (corner(at, half, end) - half) / free * 100.0 })
+    };
+    [value(x, w, 1920.0), value(y, h, 1080.0)]
+}
+
 impl Wallpaper {
     pub(crate) fn renew_order(&mut self) {
         for layer in self.objects_mut() {
@@ -298,10 +415,10 @@ impl Wallpaper {
     /// Lets the scripts know places from this program and opacity. Returns the opacities that work.
     fn renew(&mut self) -> Vec<&'static str> {
         let mut opacities = Vec::new();
-        for ((name, layer, opacity), edits) in MOVABLE.into_iter().zip([CLOCK, MEDIA, HEART]) {
+        for ((name, layer, part), edits) in MOVABLE.into_iter().zip([CLOCK, MEDIA, HEART]) {
             let Some(origin) = self.part(layer).map(|l| &mut l["origin"]) else { continue };
             let Some(script) = origin["script"].as_str() else { continue };
-            if !script.contains(PLACED) {
+            if !script.contains(PLACED) && !script.contains(&place_names(part)[0]) {
                 let Some(new) = edited(script, edits) else { continue };
                 origin["script"] = new.into();
                 if name == "media" {
@@ -312,10 +429,36 @@ impl Wallpaper {
                 origin["script"] = new.into();
             }
             if name != "heart" {
-                opacities.push(opacity); // the shader of the heart does it
+                opacities.extend(OPACITIES.map(|(opacity, ..)| opacity).into_iter().find(|o| o.starts_with(part))); // the shader of the heart does it
             }
         }
         opacities
+    }
+
+    /// "Position X" and "Position Y" above "Lock position", with the place the part had until now.
+    fn place_settings(&mut self) {
+        for ((name, layer, part), edits) in MOVABLE.into_iter().zip([CLOCK_PLACE, MEDIA_PLACE, HEART_PLACE]) {
+            let names = place_names(part);
+            let Some(origin) = self.part(layer).map(|l| l["origin"].clone()) else { continue };
+            let Some((before, rest)) = origin["script"].as_str().and_then(|s| s.split_once(PLACED)) else { continue };
+            let Some((_, after)) = rest.split_once(";\n") else { continue };
+            let Some(script) = edited(&format!("{before}{after}"), edits) else { continue };
+            let at: Vec<f64> =
+                origin["value"].as_str().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            let [x, y, ..] = at[..] else { continue };
+            let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+            let Some(lock) = properties.get(&format!("lock{part}")) else { continue };
+            let (first, condition) = (order(lock), lock["condition"].clone());
+            let values = place_of(name, part, properties, [x, y]);
+            for (((name, value), text), at) in names.into_iter().zip(values).zip(["Position X", "Position Y"]).zip(first..) {
+                make_room(properties, at);
+                properties.insert(name, json!({
+                    "condition": condition, "fraction": true, "index": 0, "max": 100, "min": 0, "order": at,
+                    "precision": 2, "step": 0.05, "text": text, "type": "slider", "value": value,
+                }));
+            }
+            self.part(layer).unwrap()["origin"]["script"] = script.replace("@part", part).into();
+        }
     }
 
     fn opacity_settings(&mut self, opacities: &[&str]) {
@@ -331,6 +474,26 @@ impl Wallpaper {
                 "precision": 2, "step": 0.05, "text": "Opacity", "type": "slider", "value": 1,
             }));
         }
+    }
+
+    /// "Audio responsive" of the heart above "Lock position", if its script knows about it.
+    fn beat_setting(&mut self) {
+        let Some(script) = self.part("Heart").map(|l| &mut l["origin"]["script"]) else { return };
+        let Some(text) = script.as_str() else { return };
+        if !text.contains(HEART_BEAT) {
+            let Some(new) = edited(text, BEAT_SWITCH) else { return };
+            *script = new.into();
+        }
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        let Some(lock) = properties.get("lockheart") else { return };
+        let (at, condition) = (order(lock), lock["condition"].clone());
+        if properties.contains_key(HEART_BEAT) {
+            return;
+        }
+        make_room(properties, at);
+        properties.insert(HEART_BEAT.into(), json!({
+            "condition": condition, "index": 0, "order": at, "text": "Audio responsive", "type": "bool", "value": true,
+        }));
     }
 
     /// How the media display gets its color, if its script knows about it.
@@ -420,17 +583,13 @@ impl Wallpaper {
         }
     }
 
-    fn read_display(&mut self) -> Display {
+    fn read_display(&self) -> Display {
         let properties = &self.project["general"]["properties"];
         let settings = SETTINGS.into_iter().filter_map(|name| Some((name, Setting::read(&properties[name])?))).collect();
         let mut places = BTreeMap::new();
-        for (name, layer, _) in MOVABLE {
-            let Some(origin) = self.part(layer).map(|l| &l["origin"]) else { continue };
-            let known = origin["script"].as_str().is_some_and(|s| s.contains(PLACED));
-            let at: Vec<f64> =
-                origin["value"].as_str().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
-            if let (true, [x, y, ..]) = (known, at.as_slice()) {
-                places.insert(name, [*x, *y]);
+        for (name, _, part) in MOVABLE {
+            if let [Some(x), Some(y)] = place_names(part).map(|n| properties[&n]["value"].as_f64()) {
+                places.insert(name, [x, y]);
             }
         }
         Display { settings, places }
@@ -446,15 +605,14 @@ impl Wallpaper {
             setting["value"] = value;
             follow(&mut self.scene, name, &in_scene);
         }
-        for (name, layer, _) in MOVABLE {
-            let Some([x, y]) = changes.places.get(name) else { continue };
-            let Some(origin) = self.part(layer).map(|l| &mut l["origin"]) else { continue };
-            let Some((before, rest)) = origin["script"].as_str().and_then(|s| s.split_once(PLACED)) else { continue };
-            let Some((number, after)) = rest.split_once(';') else { continue };
-            let next = number.trim().parse::<u64>().unwrap_or(0) + 1;
-            let script = format!("{before}{PLACED}{next};{after}");
-            origin["script"] = script.into();
-            origin["value"] = format!("{:.5} {:.5} 0.00000", x.clamp(0.0, 1920.0), y.clamp(0.0, 1080.0)).into();
+        for (name, _, part) in MOVABLE {
+            let Some(place) = changes.places.get(name) else { continue };
+            for (setting, value) in place_names(part).into_iter().zip(place) {
+                let setting = &mut self.project["general"]["properties"][setting];
+                if setting.is_object() {
+                    setting["value"] = place_value(*value);
+                }
+            }
         }
     }
 }
@@ -494,6 +652,8 @@ impl Project {
             opacities.push(opacity);
         }
         w.opacity_settings(&opacities);
+        w.place_settings();
+        w.beat_setting();
         w.media_color_settings();
         w.reaction_settings();
         Ok((w, files))
@@ -510,11 +670,30 @@ mod tests {
         edits.iter().rev().map(|(old, new)| (*new, *old)).collect()
     }
 
+    /// The parts as version 2.1.1 wrote them, without the settings for their place.
+    fn without_places(w: &mut Wallpaper) {
+        let old: Value = serde_json::from_str(include_str!("tests/parts-2.1.1.json")).unwrap();
+        for (_, layer, _) in MOVABLE {
+            let origin = &mut w.part(layer).unwrap()["origin"];
+            for key in ["script", "value"] {
+                origin[key] = old[layer][key].clone();
+            }
+        }
+        let properties = w.project["general"]["properties"].as_object_mut().unwrap();
+        for name in MOVABLE.iter().flat_map(|(_, _, part)| place_names(part)).chain([HEART_BEAT.to_owned()]) {
+            let at = order(&properties.shift_remove(&name).unwrap());
+            for p in properties.values_mut().filter(|p| order(p) > at) {
+                p["order"] = (order(p) - 1).into();
+            }
+        }
+    }
+
     /// Character Stage as it was before this page.
     fn first_version(root: &std::path::Path) -> Project {
         Project::create(root, "One", Start::CharacterStage).unwrap();
         let p = Project::open(root).unwrap();
         let mut w = p.load().unwrap();
+        without_places(&mut w);
         for ((_, layer, _), edits) in MOVABLE.into_iter().zip([CLOCK, MEDIA, HEART]) {
             let origin = &mut w.part(layer).unwrap()["origin"];
             let mut old = origin["script"].as_str().unwrap().to_owned();
@@ -546,8 +725,8 @@ mod tests {
         let before = fs::read(p.wallpaper().join("scene.json")).unwrap();
         let shown = p.display().unwrap();
         assert_eq!(shown.settings.len(), SETTINGS.len());
-        assert_eq!(shown.places["media"], [64.0, 75.0]);
-        assert_eq!(shown.places["clock"], [370.0, 700.0]);
+        assert_eq!(shown.places["media"], [3.8, 7.6]);
+        assert_eq!(shown.places["clock"], [15.7, 66.85]);
         assert_eq!(fs::read(p.wallpaper().join("scene.json")).unwrap(), before, "looking changes nothing");
 
         p.save_display(&Changes::default()).unwrap();
@@ -618,6 +797,7 @@ mod tests {
         let p = Project::open(&root).unwrap();
         let new = p.load().unwrap();
         let mut w = p.load().unwrap();
+        without_places(&mut w);
         let origin = &mut w.part("Media Display").unwrap()["origin"];
         let old = edited(origin["script"].as_str().unwrap(), &swapped(MEDIA_COLOR)).unwrap();
         assert!(old.contains(PLACED) && !old.contains("mediadisplaycolor"));
@@ -627,7 +807,7 @@ mod tests {
         for _ in 0..2 {
             p.save_display(&Changes::default()).unwrap();
             let now = p.load().unwrap();
-            assert_eq!(now.scene, new.scene);
+            assert_eq!(without_values(&now), without_values(&new));
             let sorted = |w: &Wallpaper| {
                 let all = w.project["general"]["properties"].as_object().unwrap();
                 let mut all: Vec<_> = all.iter().map(|(name, p)| (order(p), name.clone(), p["value"].clone())).collect();
@@ -655,20 +835,21 @@ mod tests {
         };
         change(
             json!({
-                "heartcolor": [255, 0, 51], "heartsize": 99, "heartopacity": 0.45, "datetimestyle": "3", "audiobars": false,
+                "heartcolor": [255, 0, 51], "heartsize": 99, "heartbeat": false, "heartopacity": 0.45, "datetimestyle": "3", "audiobars": false,
                 "audiobarside": "9", "character": "x", "backgroundcolor": [0, 51, 102],
             }),
-            json!({ "heart": [100.5, -20], "media": [1800, 900], "nothing": [1, 2] }),
+            json!({ "heart": [12.34, -20], "media": [100, 90], "nothing": [1, 2] }),
         );
         let shown = p.display().unwrap();
         let value = |name: &str| shown.settings[name].value.clone();
         assert_eq!(value("heartcolor"), json!([255, 0, 51]));
         assert_eq!((value("heartsize"), value("heartopacity")), (json!(8), json!(0.45)));
         assert_eq!((value("datetimestyle"), value("audiobars")), (json!("3"), json!(false)));
+        assert_eq!(value(HEART_BEAT), json!(false));
         assert_eq!(value("audiobarside"), json!("0"), "not one of the list");
         assert_eq!(p.background(), [0, 51, 102]);
-        assert_eq!((shown.places["heart"], shown.places["media"]), ([100.5, 0.0], [1800.0, 900.0]));
-        assert_eq!(shown.places["clock"], [370.0, 700.0]);
+        assert_eq!((shown.places["heart"], shown.places["media"]), ([12.35, 0.0], [100.0, 90.0]));
+        assert_eq!(shown.places["clock"], [15.7, 66.85]);
 
         let scene = read(&p.wallpaper().join("scene.json")).unwrap();
         let layer = |name: &str| scene["objects"].as_array().unwrap().iter().find(|o| o["name"] == name).unwrap();
@@ -676,13 +857,56 @@ mod tests {
         assert_eq!(values["color"]["value"], "1.00000 0.00000 0.20000");
         assert_eq!(values["opacity"], json!({ "user": "heartopacity", "value": 0.45 }));
         assert_eq!(layer("Audio Bars")["visible"]["value"], false);
-        // Only what was moved forgets where it was dragged to
-        let placed = |name: &str| layer(name)["origin"]["script"].as_str().unwrap().contains("const PLACED = 0;");
-        assert_eq!((placed("Heart"), placed("Media Display"), placed("Date/Time")), (false, false, true));
+        // Wallpaper Engine shows the same numbers, whole ones without a point
+        let project = p.load().unwrap().project;
+        let set = |name: &str| project["general"]["properties"][name]["value"].to_string();
+        assert_eq!([set("heartposx"), set("heartposy"), set("mediadisplayposx")], ["12.35", "0", "100"]);
+    }
 
-        change(json!({}), json!({ "heart": [200, 300] }));
-        let scene = read(&p.wallpaper().join("scene.json")).unwrap().to_string();
-        assert!(scene.contains("const PLACED = 2;"));
+    #[test]
+    fn parts_get_settings_for_their_place_once() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        let new = p.load().unwrap();
+        let mut w = p.load().unwrap();
+        without_places(&mut w);
+        p.save(&mut w).unwrap();
+        for _ in 0..2 {
+            p.save_display(&Changes::default()).unwrap();
+            let now = p.load().unwrap();
+            assert_eq!(without_values(&now), without_values(&new));
+            let [now, new] = [&now, &new].map(|w| w.project["general"]["properties"].as_object().unwrap());
+            assert_eq!(now, new);
+            for (_, _, part) in MOVABLE {
+                let [x, y] = place_names(part).map(|n| &now[&n]);
+                let next = if part == "heart" { HEART_BEAT.to_owned() } else { format!("lock{part}") };
+                assert_eq!((order(x) + 1, order(x) + 2), (order(y), order(&now[&next])));
+            }
+        }
+        assert_eq!(order(&new.project["general"]["properties"][HEART_BEAT]) + 1, order(&new.project["general"]["properties"]["lockheart"]));
+        // A place that was set stays, and a script changed by hand gets no settings that do nothing
+        p.save_display(&Changes { places: [("heart".to_owned(), [0.0, 100.0])].into(), ..Default::default() }).unwrap();
+        let mut w = p.load().unwrap();
+        w.part("Date/Time").unwrap()["origin"]["script"] = "const PLACED = 0;\n".into();
+        w.project["general"]["properties"].as_object_mut().unwrap().retain(|name, _| !name.starts_with("datetimepos"));
+        p.save(&mut w).unwrap();
+        p.save_display(&Changes::default()).unwrap();
+        let places = p.display().unwrap().places;
+        assert_eq!(places["heart"], [0.0, 100.0]);
+        assert!(!places.contains_key("clock"));
+    }
+
+    /// The scene without the first places of the parts, which their scripts do not use.
+    fn without_values(w: &Wallpaper) -> Value {
+        let mut scene = w.scene.clone();
+        for layer in scene["objects"].as_array_mut().unwrap() {
+            if MOVABLE.iter().any(|(_, name, _)| layer["name"] == *name) {
+                layer["origin"]["value"] = Value::Null;
+            }
+        }
+        scene
     }
 
     #[test]
@@ -697,6 +921,7 @@ mod tests {
 
         p.save_display(&Changes { places: [("heart".to_owned(), [1.0, 1.0])].into(), ..Default::default() }).unwrap();
         let shown = p.display().unwrap();
+        assert!(!shown.settings.contains_key(HEART_BEAT), "it would do nothing");
         assert!(!shown.places.contains_key("heart") && shown.places.contains_key("clock"));
         assert!(!shown.settings.contains_key("audiobaropacity") && shown.settings.contains_key("heartopacity"));
         assert!(p.load().unwrap().part("Heart").unwrap()["origin"]["script"].as_str().unwrap().starts_with("// mine"));

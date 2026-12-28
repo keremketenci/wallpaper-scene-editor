@@ -112,7 +112,7 @@ export interface DisplaySetting {
   options: string[];
 }
 
-/** The middle of the part, y points up; for the media display its corner at the edge of the screen. */
+/** "Position X" and "Position Y" from 0 to 100: there the part touches the edges of the screen, y points up. */
 export type DisplayPlaces = Partial<Record<Movable, Point>>;
 
 /** What is on the screen besides the characters. Only what this wallpaper has. */

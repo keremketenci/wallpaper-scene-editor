@@ -27,7 +27,7 @@ export const PARTS: Record<Part, string[]> = {
     "mediadisplay", "mediadisplaystyle", "mediadisplaysize", "mediadisplayopacity", "mediadisplaycolormode",
     "mediadisplaycolor", "mediadisplaydirection", "mediadisplaylayer", "lockmediadisplay",
   ],
-  heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "lockheart"],
+  heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "heartbeat", "lockheart"],
   bars: ["audiobars", "audiobarside", "audiobaropacity", "audiobarcolor", "audiobarcount", "audiobarspacing", "audiobarlayer"],
   trail: ["mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength"],
   reaction: ["mousereaction", "mousereactionstrength", "mousereactionspeed"],
@@ -224,7 +224,7 @@ function drawCard(context: CanvasRenderingContext2D, { values, places }: Arrange
   const { back, text } = cardColors(values);
   const cover = mix(back, WHITE, 0.08);
   const direction = String(values.mediadisplaydirection ?? "0");
-  const left = direction === "0" ? (places.media?.[0] ?? 0) <= SCREEN_W / 2 : direction === "2";
+  const left = direction === "0" ? (places.media?.[0] ?? 0) <= 50 : direction === "2";
   const mirror = left ? -1 : 1;
   const round = (x: number, y: number, w: number, h: number, r: number, style: string) => {
     context.beginPath();
@@ -384,34 +384,47 @@ export function isOn({ values }: Arrangement, part: Part): boolean {
   return part === "background" || values[PARTS[part][0]] === true;
 }
 
+/** The clock has the same middle on every day, so its place is for the width of a short date. See clock_place.js. */
+function leastOf(part: Movable, values: Values): number | undefined {
+  if (part !== "clock") return undefined;
+  return ({ "2": 100, "3": 120 }[String(values.datetimestyle)] ?? 130) * number(values, SIZES.clock);
+}
+const onScreen = (middle: number, half: number, end: number) => (half * 2 >= end ? end / 2 : limit(middle, half, end - half));
+/** The middle of something `half` * 2 large for its place from 0 to 100, see part_place.js. */
+function middleAt(place: number, half: number, end: number, least = half): number {
+  const from = Math.min(least, half);
+  return onScreen(from + ((end - 2 * from) * place) / 100, half, end);
+}
+/** The other way round, in the steps of the setting. */
+function placeAt(middle: number, half: number, end: number, least = half): number {
+  if (half * 2 >= end) return 50;
+  if (middle <= half) return 0;
+  if (middle >= end - half) return 100;
+  const from = Math.min(least, half);
+  return Number((Math.round(((middle - from) / (end - 2 * from)) * 2000) / 20).toFixed(2));
+}
+
+function extentOf(part: Movable, values: Values, size: number, song: Song): Point {
+  if (part === "heart") return [156 * size, 134 * size];
+  if (part === "clock") return [Math.max(200, ...clockLines(values).map(widthOf)) * 0.5 * size, 130 * size];
+  const card = cardOf(values, song);
+  return [card.w * 0.5 * size, card.h * 0.5 * size];
+}
+
 /** Where a part is, `null` if it is not there or off. */
 export function boxOf(shown: Arrangement, part: Movable, song: Song): Box | null {
   const at = shown.places[part];
   if (!at || !isOn(shown, part)) return null;
   const size = number(shown.values, SIZES[part]);
-  const y = SCREEN_H - at[1];
-  if (part === "heart") return [at[0] - 78 * size, y - 67 * size, 156 * size, 134 * size];
-  if (part === "clock") {
-    const lines = clockLines(shown.values);
-    const w = Math.max(200, ...lines.map(widthOf)) * 0.5 * size;
-    return [at[0] - w / 2, y - 65 * size, w, 130 * size];
-  }
-  const card = cardOf(shown.values, song);
-  const [w, h] = [card.w * 0.5 * size, card.h * 0.5 * size];
-  // Its corner nearest to the edge of the screen stays. A wide one is pushed back onto the screen
-  const x = limit(at[0] > SCREEN_W / 2 ? at[0] - w : at[0], 0, Math.max(0, SCREEN_W - w));
-  return [x, limit(at[1] > SCREEN_H / 2 ? y : y - h, 0, Math.max(0, SCREEN_H - h)), w, h];
+  const [w, h] = extentOf(part, shown.values, size, song);
+  const x = middleAt(at[0], w / 2, SCREEN_W, leastOf(part, shown.values));
+  const y = SCREEN_H - middleAt(at[1], h / 2, SCREEN_H);
+  return [x - w / 2, y - h / 2, w, h];
 }
 
-/** The middle of a part for the place that is saved. */
-export function placeFor(part: Movable, [x, y]: Point, [, , w, h]: Box): Point {
-  const up = SCREEN_H - y;
-  const inside = (n: number, end: number) => Math.round(limit(n, 0, end));
-  if (part !== "media") return [inside(x, SCREEN_W), inside(up, SCREEN_H)];
-  return [
-    inside(x > SCREEN_W / 2 ? x + w / 2 : x - w / 2, SCREEN_W),
-    inside(up > SCREEN_H / 2 ? up + h / 2 : up - h / 2, SCREEN_H),
-  ];
+/** The place that is saved for the middle of a part. */
+export function placeFor(part: Movable, [x, y]: Point, [, , w, h]: Box, values: Values): Point {
+  return [placeAt(x, w / 2, SCREEN_W, leastOf(part, values)), placeAt(SCREEN_H - y, h / 2, SCREEN_H)];
 }
 
 /** Draws the parts in front of the character or those behind it, in pixels of the screen. */

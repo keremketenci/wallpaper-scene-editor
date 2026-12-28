@@ -210,12 +210,12 @@ export function DisplayPreview(props: DisplayPreviewProps) {
     if (!way || !movable || disabled || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     // The other pages stay alive while they are hidden
     if (!canvas.current?.clientWidth || (e.target instanceof Element && e.target.closest(OWN_ARROWS))) return;
-    const at = latest.current.places[movable];
-    if (!at || !box) return;
+    const at = boxOf(latest.current, movable, song);
+    if (!at) return;
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
-    const inside = (n: number, end: number) => Math.min(end, Math.max(0, n));
-    place(movable, [inside(at[0] + way[0] * step, SCREEN_W), inside(at[1] - way[1] * step, SCREEN_H)]);
+    const [x, y] = middleOf(at);
+    place(movable, placeFor(movable, [x + way[0] * step, y + way[1] * step], at, latest.current.values));
   };
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey.current(e);
@@ -239,7 +239,7 @@ export function DisplayPreview(props: DisplayPreviewProps) {
         const point = pointOf(e);
         const corner = cornerAt(point);
         if (corner && movable && box) {
-          const fixed: Point = movable === "media" ? opposite(box, shown.places.media!) : middleOf(box);
+          const fixed: Point = fixedPoint(box, shown.places[movable]!);
           const away = Math.hypot(corner[0] - fixed[0], corner[1] - fixed[1]);
           if (away > 1) grab.current = { part: movable, fixed, away, size: Number(shown.values[SIZES[movable]]) };
           return;
@@ -264,7 +264,7 @@ export function DisplayPreview(props: DisplayPreviewProps) {
         const { zoom } = view.current;
         now.middle = [now.middle[0] + e.movementX / zoom, now.middle[1] + e.movementY / zoom];
         const at = boxOf(latest.current, now.part, song);
-        if (at) place(now.part, placeFor(now.part, snapped(now.part, now.middle), at));
+        if (at) place(now.part, placeFor(now.part, snapped(now.part, now.middle), at, latest.current.values));
       }}
       onPointerUp={release}
       onPointerCancel={release}
@@ -275,7 +275,7 @@ export function DisplayPreview(props: DisplayPreviewProps) {
   );
 }
 
-/** The corner of the card that stays when its size changes. */
-function opposite([x, y, w, h]: Box, [px, py]: Point): Point {
-  return [px > SCREEN_W / 2 ? x + w : x, py > SCREEN_H / 2 ? y : y + h];
+/** The point of a part that stays when its size changes: at the edge of the screen it is that side. */
+function fixedPoint([x, y, w, h]: Box, [px, py]: Point): Point {
+  return [x + (w * px) / 100, y + h * (1 - py / 100)];
 }

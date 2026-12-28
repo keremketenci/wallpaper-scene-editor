@@ -9,7 +9,7 @@ import { UndoButton } from "@/components/UndoButton";
 import { VersionList } from "@/components/VersionList";
 import {
   backend, loadImage, nextRevision, pictureUrl, problemText,
-  type Color, type DisplayPlaces, type DisplaySetting, type DisplayValue, type Movable, type Version,
+  type Color, type DisplayPlaces, type DisplaySetting, type DisplayValue, type Movable, type Point, type Version,
 } from "@/lib/backend";
 import { cssColor } from "@/lib/color";
 import { applies, arrangementOf, isMovable, PARTS, SIZES, type Part, type Song, type Values } from "@/lib/display";
@@ -109,6 +109,11 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
     setValues((old) => ({ ...old, [name]: typeof value === "number" ? fitting(value, setting) : value }));
   };
 
+  const movePart = (name: Movable, at: Point) => {
+    setMessage(null);
+    setPlaces((old) => ({ ...old, [name]: at }));
+  };
+
   const save = async () => {
     setBusy(true);
     setMessage({ kind: "busy", text: t("characters.saving") });
@@ -189,6 +194,32 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
     );
   };
 
+  /** "Position X" and "Position Y" as in Wallpaper Engine. */
+  const placeRows = (name: Movable) => {
+    const at = shown.places[name];
+    if (!at) return <p className="text-xs text-muted-foreground">{t("display.fixed")}</p>;
+    return (["x", "y"] as const).map((axis, i) => (
+      <div key={axis} className="space-y-2 text-sm">
+        <div className="flex justify-between">
+          {t(`display.position.${axis}`)}
+          <span className="text-muted-foreground tabular-nums">{at[i]}</span>
+        </div>
+        <Slider
+          aria-label={t(`display.position.${axis}`)}
+          min={0}
+          max={100}
+          step={0.05}
+          value={[at[i]]}
+          disabled={busy}
+          onValueChange={(v) => {
+            const n = Number((typeof v === "number" ? v : v[0]).toFixed(2));
+            movePart(name, axis === "x" ? [n, at[1]] : [at[0], n]);
+          }}
+        />
+      </div>
+    ));
+  };
+
   return (
     <div ref={page} className="flex h-full">
       <VersionList
@@ -208,10 +239,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
           song={song}
           disabled={busy}
           onSelect={setPart}
-          onPlace={(name, at) => {
-            setMessage(null);
-            setPlaces((old) => ({ ...old, [name]: at }));
-          }}
+          onPlace={movePart}
           onSize={(name, size) => change(SIZES[name], size)}
         />
       </section>
@@ -243,9 +271,7 @@ export function Display({ saves, active }: { saves: number; active: boolean }) {
             {open !== "background" && row(PARTS[open][0])}
             {(open === "background" || shown.values[PARTS[open][0]] === true) &&
               PARTS[open].slice(open === "background" ? 0 : 1).filter((name) => applies(name, shown.values)).map(row)}
-            {isMovable(open) && !saved.places[open] && (
-              <p className="text-xs text-muted-foreground">{t("display.fixed")}</p>
-            )}
+            {isMovable(open) && shown.values[PARTS[open][0]] === true && placeRows(open)}
           </section>
           <section className="space-y-2">
             <GridSettings />

@@ -197,19 +197,21 @@ It works best with a front or slightly turned view and with eyes that are clearl
 
 ## Clock, heart and media display
 The page **Display** shows the screen as the wallpaper will look, with the character you pick on the left. On it are the date and time, the media display, the heart, the audio bars, the mouse trail and the background color, if the wallpaper has them (the start **Character Stage** has all).
-- **Move**: click the clock, the heart or the media display and drag it. With the grid it jumps to the middle of the screen and of the other parts, a green line shows when. The arrow keys move it by one pixel, with Shift by ten.
+- **Move**: click the clock, the heart or the media display and drag it. With the grid it jumps to the middle of the screen and of the other parts, a green line shows when. The arrow keys move it by one pixel, with Shift by ten. **Position X** and **Position Y** do the same with numbers: at 0 and 100 the part touches the edges of the screen, 0 is on the left and at the bottom. It cannot leave the screen.
 - **Size**: pull a corner, turn the mouse wheel, or use the slider.
 - **Look**: opacity, color, style, language, in front of the character or behind it, and so on. The switch at the top shows or hides the part.
 
 Nothing changes until you press **Save changes**. What you save is the normal look of the wallpaper, and all of it can still be changed in Wallpaper Engine on top:
 - A setting you changed in Wallpaper Engine stays the way it is there until you reset it.
-- A part you move here is at its new place, also if you had dragged it somewhere else in Wallpaper Engine before. If you drag it there again later, that counts.
+- The place is one of these settings. In Wallpaper Engine set it with **Position X** and **Position Y**. With **Lock position** off a part can also be dragged on the desktop, but Wallpaper Engine often forgets that when the computer restarts, and a script cannot change the settings.
 
 **Mouse reaction** gives the wallpaper some depth: the character moves a little away from the mouse, with its cigarette and smoke. It is off at first, and has a strength and a speed. In Wallpaper Engine it is the category **Mouse Reaction**. A picture that is cut off at an edge of the screen never moves so far that its end can be seen.
 
+**Beats with the music** lets the heart beat with the bass. Without it the heart stays still. In Wallpaper Engine it is **Audio responsive** in the category of the heart.
+
 **Color mode** of the media display: **From the song** takes the colors of the album cover, **Fixed color** always shows the color you pick. On a bright color the text turns dark. The look **Minimal** has no card, so its text gets the color. In Wallpaper Engine both are in the category **Media Display**.
 
-The media display remembers its corner that is nearest to the edge of the screen, because it gets wider with a long title. The songs, the audio bars and the mouse trail in the preview are only examples.
+The media display gets wider with a long title. At the edge of the screen that side stays where it is. The songs, the audio bars and the mouse trail in the preview are only examples.
 
 Wallpapers from older versions get the settings they do not have yet, such as **Opacity**, **Mouse Reaction** and **Color mode**, with the first change on this page. A script or shader that was changed in the Wallpaper Engine editor is left alone; that part then cannot be moved here.
 

@@ -360,7 +360,11 @@
     "seconds": "{{n}} s",
     "reactionHint": "The character moves a little away from the mouse, which gives the picture some depth. Turn it on and move the mouse over the picture to try it. A picture that is cut off at an edge of the screen moves less in that direction.",
     "fixed": "This part cannot be moved here, because its script was changed in the Wallpaper Engine editor.",
-    "saved": "Saved. To see it in Wallpaper Engine, click another wallpaper and then this one again. A part you moved here is now there, also if you had dragged it somewhere else. Settings you changed in Wallpaper Engine stay as they are until you reset them there.",
+    "saved": "Saved. To see it in Wallpaper Engine, click another wallpaper and then this one again. Settings you changed in Wallpaper Engine, also Position X and Position Y, stay as they are until you reset them there.",
+    "position": {
+      "x": "Position X",
+      "y": "Position Y"
+    },
     "settings": {
       "datetime": "Show",
       "mediadisplay": "Show",
@@ -382,6 +386,7 @@
       "audiobarcount": "Number of bars",
       "audiobarspacing": "Spacing",
       "mousetraillength": "Length",
+      "heartbeat": "Beats with the music",
       "mousereaction": "On",
       "strength": "Strength",
       "speed": "Speed"

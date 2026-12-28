@@ -360,7 +360,11 @@
     "seconds": "{{n}} sn",
     "reactionHint": "Karakter fareden biraz uzağa kayar, bu da resme hafif bir derinlik verir. Açıp fareyi resmin üstünde gezdirerek dene. Ekranın kenarında kesik olan bir görsel o yöne daha az kayar.",
     "fixed": "Bu parça burada taşınamıyor, çünkü script'i Wallpaper Engine editöründe değiştirilmiş.",
-    "saved": "Kaydedildi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön. Burada taşıdığın parça, onu daha önce orada başka yere sürüklemiş olsan bile artık yeni yerinde. Wallpaper Engine'de değiştirdiğin ayarlar ise sen orada sıfırlayana kadar olduğu gibi kalır.",
+    "saved": "Kaydedildi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön. Wallpaper Engine'de değiştirdiğin ayarlar, Position X ve Position Y de dahil, sen orada sıfırlayana kadar olduğu gibi kalır.",
+    "position": {
+      "x": "Konum X",
+      "y": "Konum Y"
+    },
     "settings": {
       "datetime": "Göster",
       "mediadisplay": "Göster",
@@ -382,6 +386,7 @@
       "audiobarcount": "Çubuk sayısı",
       "audiobarspacing": "Aralık",
       "mousetraillength": "Uzunluk",
+      "heartbeat": "Müzikle atsın",
       "mousereaction": "Açık",
       "strength": "Güç",
       "speed": "Hız"
