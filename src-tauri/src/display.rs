@@ -17,13 +17,13 @@ use crate::problem::{At, Result};
 use crate::project::{Project, Wallpaper, order};
 
 /// All settings the page shows.
-const SETTINGS: [&str; 41] = [
+const SETTINGS: [&str; 38] = [
     "backgroundcolor",
     "datetime", "datetimestyle", "datetimelanguage", "datetimecolor", "datetimesize", "datetimeopacity", "datetime24h",
-    "datetimeseconds", "datetimelayer", "lockdatetime",
+    "datetimeseconds", "datetimelayer",
     "mediadisplay", "mediadisplaystyle", "mediadisplaydirection", "mediadisplaysize", "mediadisplayopacity",
-    "mediadisplaycolormode", "mediadisplaycolor", "mediadisplaylayer", "lockmediadisplay",
-    "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", HEART_BEAT, "lockheart",
+    "mediadisplaycolormode", "mediadisplaycolor", "mediadisplaylayer",
+    "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", HEART_BEAT,
     "audiobars", "audiobarside", "audiobarlayer", "audiobarcolor", "audiobaropacity", "audiobarcount",
     "audiobarspacing",
     "mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength",
@@ -101,7 +101,9 @@ const MEDIA: Edits = &[
     ),
     ("card.opacity = opacity;", "card.opacity = opacity * strength;"),
 ];
-const OLD_INSIDE: &str = "\nfunction moveBy(dx, dy) {\n\
+/// Dragging on the desktop, until version 2.1.1. Wallpaper Engine often forgot the place when the computer restarted.
+const DRAG: &str = include_str!("scripts/old_drag.js");
+const OLD_MOVE: &str = "\nfunction moveBy(dx, dy) {\n\
     \tconst area = engine.canvasSize;\n\
     \tposition = {\n\
     \t\tx: Math.min(Math.max(position.x + dx, 0), area.x),\n\
@@ -110,44 +112,41 @@ const OLD_INSIDE: &str = "\nfunction moveBy(dx, dy) {\n\
     \tlocalStorage.set(STORE, { x: position.x, y: position.y, placed: PLACED });\n}\n";
 const OLD_INIT: &str = "\tconst stored = localStorage.get(STORE);\n\
     \tposition = stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED ? stored : { x: value.x, y: value.y };\n";
-const NEW_INIT: &str = "\trestore();\n\tposition = middle();\n";
 const OLD_CHANGE: &str = "\tif (changed.hasOwnProperty(LOCK)) locked = changed[LOCK];\n";
-const NEW_CHANGE: &str = "\tif (changed.hasOwnProperty(LOCK)) locked = changed[LOCK];\n\
-    \tif (SLIDERS.some((name) => changed.hasOwnProperty(name))) restore();\n";
+const OLD_RETURN: &str = "\treturn new Vec3(position.x, position.y, 0);\n";
 /// "Position X" and "Position Y" in Wallpaper Engine. `@part` is the start of the names of the settings.
 const CLOCK_PLACE: Edits = &[
+    ("const PRIORITY = 2;\nconst LOCK = 'lockdatetime';\nconst STORE = 'clockPosition';\n", ""),
+    (DRAG, ""),
+    ("let lines, colons, position, opacity = 0;\n", "let lines, colons, opacity = 0;\n"),
     (
         "function inside(p) {\n\tconst s = 0.5 * size;\n\tlet w = 200;\n\
          \tfor (const line of lines) if (line.alpha > 0.1) w = Math.max(w, line.size.x);\n\
          \treturn Math.abs(p.x - position.x) <= w / 2 * s && Math.abs(p.y - position.y) <= 130 * s;\n}\n",
         concat!(include_str!("scripts/part_place.js"), include_str!("scripts/clock_place.js")),
     ),
-    (OLD_INSIDE, ""),
+    (OLD_MOVE, ""),
     (OLD_INIT, ""),
-    ("\tsetStyle();\n\treturn value;\n", "\tsetStyle();\n\trestore();\n\tposition = middle();\n\treturn value;\n"),
-    (
-        "\tif (has(LOCK)) locked = changed[LOCK];\n",
-        "\tif (has(LOCK)) locked = changed[LOCK];\n\tif (SLIDERS.some(has)) restore();\n",
-    ),
-    ("\treturn new Vec3(position.x, position.y, 0);\n", "\tposition = middle();\n\treturn new Vec3(position.x, position.y, 0);\n"),
+    ("\tif (has(LOCK)) locked = changed[LOCK];\n", "\tmoved(changed);\n"),
+    (OLD_RETURN, "\treturn middle();\n"),
 ];
 const HEART_PLACE: Edits = &[
+    ("const PRIORITY = 1;\nconst LOCK = 'lockheart';\nconst STORE = 'heartPosition';\n", ""),
+    (DRAG, ""),
+    ("let size = 1, position, material;\n", "let size = 1, material;\n"),
     (
         "function inside(p) {\n\treturn Math.hypot(p.x - position.x, p.y - position.y) < 125 * size;\n}\n",
         concat!(include_str!("scripts/part_place.js"), include_str!("scripts/heart_place.js")),
     ),
-    (OLD_INSIDE, ""),
-    (OLD_INIT, NEW_INIT),
-    (OLD_CHANGE, NEW_CHANGE),
-    (
-        "\treturn new Vec3(position.x, position.y, 0);\n",
-        "\tposition = middle();\n\
-         \t// At the edge of the screen it moves away a little while it is larger\n\
-         \tconst area = engine.canvasSize, [w, h] = half().map((n) => n * (1 + 0.16 * beat));\n\
-         \treturn new Vec3(onScreen(position.x, w, area.x), onScreen(position.y, h, area.y), 0);\n",
-    ),
+    (OLD_MOVE, ""),
+    (OLD_INIT, ""),
+    (OLD_CHANGE, "\tmoved(changed);\n"),
+    (OLD_RETURN, "\treturn middle();\n"),
 ];
 const MEDIA_PLACE: Edits = &[
+    ("const PRIORITY = 3;\nconst LOCK = 'lockmediadisplay';\n", ""),
+    ("const STORE = 'mediaCorner';\n", ""),
+    (DRAG, ""),
     (
         "// The corner of the card that is nearest to the edge of the screen, so it stays when the width changes\n\
          let corner = { x: 64, y: 75, right: false, top: false, placed: PLACED };\n",
@@ -157,29 +156,28 @@ const MEDIA_PLACE: Edits = &[
         "function onLeft() {\n\tif (direction) return direction === LEFT_TO_RIGHT;\n\treturn !corner.right;\n}\n\n\
          function middle() {\n\tconst s = SCALE * size, w = width * s / 2, h = box.h * s / 2;\n\treturn {\n\
          \t\tx: limit(corner.x + (corner.right ? -w : w), w, Math.max(w, engine.canvasSize.x - w)),\n\
-         \t\ty: limit(corner.y + (corner.top ? -h : h), h, Math.max(h, engine.canvasSize.y - h)),\n\t\tw, h,\n\t};\n}\n",
-        concat!(include_str!("scripts/part_place.js"), include_str!("scripts/media_place.js")),
-    ),
-    (
-        "\tconst m = middle(), x = m.x + dx, y = m.y + dy;\n\
+         \t\ty: limit(corner.y + (corner.top ? -h : h), h, Math.max(h, engine.canvasSize.y - h)),\n\t\tw, h,\n\t};\n}\n\n\
+         function inside(p) {\n\tif (!box || opacity < 0.05) return false;\n\tconst m = middle();\n\
+         \treturn Math.abs(p.x - m.x) <= m.w && Math.abs(p.y - m.y) <= m.h;\n}\n\n\
+         function moveBy(dx, dy) {\n\tconst m = middle(), x = m.x + dx, y = m.y + dy;\n\
          \tconst right = x > engine.canvasSize.x / 2, top = y > engine.canvasSize.y / 2;\n\
          \tcorner = { x: x + (right ? m.w : -m.w), y: y + (top ? m.h : -m.h), right, top, placed: PLACED };\n}\n\n\
          function dropped() {\n\tlocalStorage.set(STORE, corner);\n}\n",
-        "\tconst m = middle(), area = engine.canvasSize;\n\
-         \tspot = [partAt(m.x + dx, m.w, area.x), partAt(m.y + dy, m.h, area.y)];\n}\n",
+        concat!(include_str!("scripts/part_place.js"), include_str!("scripts/media_place.js")),
     ),
     (
         "\tconst stored = localStorage.get(STORE);\n\t// The place of the layer is the corner of the card\n\
          \tconst area = engine.canvasSize;\n\
          \tcorner = { x: value.x, y: value.y, right: value.x > area.x / 2, top: value.y > area.y / 2, placed: PLACED };\n\
          \tif (stored && isFinite(stored.x) && isFinite(stored.y) && (stored.placed || 0) === PLACED) corner = stored;\n",
-        "\trestore();\n",
+        "",
     ),
-    (OLD_CHANGE, NEW_CHANGE),
+    (OLD_CHANGE, "\tmoved(changed);\n"),
+    ("\tconst m = middle();\n\treturn new Vec3(m.x, m.y, 0);\n", "\treturn middle();\n"),
 ];
 /// Lets the user stop the heart from beating.
 const BEAT_SWITCH: Edits = &[
-    ("let size = 1, position, material;\n", "let size = 1, position, material;\n// The setting \"Audio responsive\"\nlet beats = true;\n"),
+    ("let size = 1, material;\n", "let size = 1, material;\n// The setting \"Audio responsive\"\nlet beats = true;\n"),
     (
         "\tif (changed.hasOwnProperty('heartsize')) ",
         "\tif (changed.hasOwnProperty('heartbeat')) beats = changed.heartbeat;\n\tif (changed.hasOwnProperty('heartsize')) ",
@@ -435,7 +433,7 @@ impl Wallpaper {
         opacities
     }
 
-    /// "Position X" and "Position Y" above "Lock position", with the place the part had until now.
+    /// "Position X" and "Position Y" with the place the part had until now, instead of "Lock position".
     fn place_settings(&mut self) {
         for ((name, layer, part), edits) in MOVABLE.into_iter().zip([CLOCK_PLACE, MEDIA_PLACE, HEART_PLACE]) {
             let names = place_names(part);
@@ -447,11 +445,13 @@ impl Wallpaper {
                 origin["value"].as_str().unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
             let [x, y, ..] = at[..] else { continue };
             let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
-            let Some(lock) = properties.get(&format!("lock{part}")) else { continue };
-            let (first, condition) = (order(lock), lock["condition"].clone());
+            let Some(lock) = properties.shift_remove(&format!("lock{part}")) else { continue };
+            let (first, condition) = (order(&lock), lock["condition"].clone());
             let values = place_of(name, part, properties, [x, y]);
             for (((name, value), text), at) in names.into_iter().zip(values).zip(["Position X", "Position Y"]).zip(first..) {
-                make_room(properties, at);
+                if at > first {
+                    make_room(properties, at);
+                }
                 properties.insert(name, json!({
                     "condition": condition, "fraction": true, "index": 0, "max": 100, "min": 0, "order": at,
                     "precision": 2, "step": 0.05, "text": text, "type": "slider", "value": value,
@@ -476,7 +476,7 @@ impl Wallpaper {
         }
     }
 
-    /// "Audio responsive" of the heart above "Lock position", if its script knows about it.
+    /// "Audio responsive" of the heart, if its script knows about it.
     fn beat_setting(&mut self) {
         let Some(script) = self.part("Heart").map(|l| &mut l["origin"]["script"]) else { return };
         let Some(text) = script.as_str() else { return };
@@ -485,8 +485,8 @@ impl Wallpaper {
             *script = new.into();
         }
         let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
-        let Some(lock) = properties.get("lockheart") else { return };
-        let (at, condition) = (order(lock), lock["condition"].clone());
+        let Some(place) = properties.get("heartposy") else { return };
+        let (at, condition) = (order(place) + 1, place["condition"].clone());
         if properties.contains_key(HEART_BEAT) {
             return;
         }
@@ -686,6 +686,13 @@ mod tests {
                 p["order"] = (order(p) - 1).into();
             }
         }
+        for (_, _, part) in MOVABLE {
+            let layer = &properties[&format!("{part}layer")];
+            let (at, condition) = (order(layer) + 1, layer["condition"].clone());
+            make_room(properties, at);
+            let lock = json!({ "condition": condition, "index": 0, "order": at, "text": "Lock position", "type": "bool", "value": true });
+            properties.insert(format!("lock{part}"), lock);
+        }
     }
 
     /// Character Stage as it was before this page.
@@ -881,11 +888,12 @@ mod tests {
             assert_eq!(now, new);
             for (_, _, part) in MOVABLE {
                 let [x, y] = place_names(part).map(|n| &now[&n]);
-                let next = if part == "heart" { HEART_BEAT.to_owned() } else { format!("lock{part}") };
-                assert_eq!((order(x) + 1, order(x) + 2), (order(y), order(&now[&next])));
+                assert_eq!(order(x) + 1, order(y));
+                assert!(!now.contains_key(&format!("lock{part}")));
             }
         }
-        assert_eq!(order(&new.project["general"]["properties"][HEART_BEAT]) + 1, order(&new.project["general"]["properties"]["lockheart"]));
+        let properties = &new.project["general"]["properties"];
+        assert_eq!(order(&properties["heartposy"]) + 1, order(&properties[HEART_BEAT]));
         // A place that was set stays, and a script changed by hand gets no settings that do nothing
         p.save_display(&Changes { places: [("heart".to_owned(), [0.0, 100.0])].into(), ..Default::default() }).unwrap();
         let mut w = p.load().unwrap();

@@ -25,7 +25,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** The names of settings that several parts have, and of those that only one has. */
 function labelOf(name: string): string {
   const shared = ["opacity", "color", "size", "layer", "style", "strength", "speed"].find((end) => name.endsWith(end));
-  return shared ?? (name.startsWith("lock") ? "lock" : name);
+  return shared ?? name;
 }
 
 /** Steps like 0.05 without errors like 0.15000000000000002. */

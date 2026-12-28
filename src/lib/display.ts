@@ -21,13 +21,13 @@ export interface Arrangement {
 export const PARTS: Record<Part, string[]> = {
   clock: [
     "datetime", "datetimestyle", "datetimesize", "datetimeopacity", "datetimecolor", "datetimelanguage",
-    "datetime24h", "datetimeseconds", "datetimelayer", "lockdatetime",
+    "datetime24h", "datetimeseconds", "datetimelayer",
   ],
   media: [
     "mediadisplay", "mediadisplaystyle", "mediadisplaysize", "mediadisplayopacity", "mediadisplaycolormode",
-    "mediadisplaycolor", "mediadisplaydirection", "mediadisplaylayer", "lockmediadisplay",
+    "mediadisplaycolor", "mediadisplaydirection", "mediadisplaylayer",
   ],
-  heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "heartbeat", "lockheart"],
+  heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "heartbeat"],
   bars: ["audiobars", "audiobarside", "audiobaropacity", "audiobarcolor", "audiobarcount", "audiobarspacing", "audiobarlayer"],
   trail: ["mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength"],
   reaction: ["mousereaction", "mousereactionstrength", "mousereactionspeed"],

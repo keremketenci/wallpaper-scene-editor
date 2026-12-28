@@ -203,7 +203,7 @@ The page **Display** shows the screen as the wallpaper will look, with the chara
 
 Nothing changes until you press **Save changes**. What you save is the normal look of the wallpaper, and all of it can still be changed in Wallpaper Engine on top:
 - A setting you changed in Wallpaper Engine stays the way it is there until you reset it.
-- The place is one of these settings. In Wallpaper Engine set it with **Position X** and **Position Y**. With **Lock position** off a part can also be dragged on the desktop, but Wallpaper Engine often forgets that when the computer restarts, and a script cannot change the settings.
+- The place is one of these settings. In Wallpaper Engine set it with **Position X** and **Position Y**. It can no longer be dragged on the desktop: Wallpaper Engine often forgot such a place when the computer restarted.
 
 **Mouse reaction** gives the wallpaper some depth: the character moves a little away from the mouse, with its cigarette and smoke. It is off at first, and has a strength and a speed. In Wallpaper Engine it is the category **Mouse Reaction**. A picture that is cut off at an edge of the screen never moves so far that its end can be seen.
 
