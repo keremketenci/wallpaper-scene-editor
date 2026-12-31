@@ -195,7 +195,7 @@ mod tests {
     fn only_one_part_is_copied_and_can_be_taken_back() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         let plain = RgbImage::from_fn(100, 200, |x, y| Rgb([(x * 7 % 200) as u8, (y * 5 % 200) as u8, (x * y % 90) as u8]));
@@ -257,7 +257,7 @@ mod tests {
     fn a_cigarette_is_copied_unless_the_picture_has_one() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         let line = |x: u32, y: u32| (x * 7 + y * 3) % 41 < 3 || (x + 2 * y) % 57 < 3;

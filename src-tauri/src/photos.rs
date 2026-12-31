@@ -256,7 +256,7 @@ mod tests {
     fn photos_can_be_opened_and_changed() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         assert!(p.photos().unwrap().is_empty());
         let source = top.path().join("picture.png");

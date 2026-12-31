@@ -1064,7 +1064,7 @@ mod tests {
 
     fn project(top: &std::path::Path) -> (Project, String) {
         let root = top.join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.join("picture.png");
         let picture = figure(true);

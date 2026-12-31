@@ -887,7 +887,7 @@ pub(crate) mod tests {
     fn a_character_moves_and_new_versions_of_the_pose_too() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::new(100, 200).save(&source).unwrap();

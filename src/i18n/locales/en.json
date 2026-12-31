@@ -71,7 +71,16 @@
     "fromNothingHint": "You add the characters afterwards.",
     "copyOf": "\"{{name}}\" without its characters",
     "copyHint": "Copies everything else, for example the clock, the media display and the settings. The other wallpaper does not change.",
-    "create": "Create"
+    "create": "Create",
+    "size": "Resolution",
+    "sizeHint": "Every size is sharp on every screen and looks the same. It only decides which resolution filter of the Workshop finds the wallpaper.",
+    "resize": "Change resolution",
+    "resizeText": "Name, characters and settings stay the same.",
+    "change": "Change this wallpaper",
+    "resized": "\"{{name}}\" is now {{size}}. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
+    "copyText": "To publish it for more than one resolution: this one stays as it is, and a second one with the same name and content gets its own folder. Later changes are not carried over to it.",
+    "makeCopy": "Make a copy instead",
+    "copied": "\"{{name}}\" is now also there in {{size}}, in the folder \"{{folder}}\"."
   },
   "welcome": {
     "title": "Welcome",
@@ -476,6 +485,7 @@
     "noOriginal": "The original picture of \"{{detail}}\" is missing in its folder (steps), so it cannot be edited.",
     "wallpaperName": "Type a name with at least one letter or digit.",
     "wallpaperExists": "There is already a folder called \"{{detail}}\". Type another name.",
+    "size": "The scene of this wallpaper has a size of its own ({{detail}}), so it cannot be changed here.",
     "linkFailed": "The wallpaper could not be added to Wallpaper Engine. {{detail}}",
     "enlargerMissing": "The large copy of this picture has to be made again, and only Real-ESRGAN keeps it sharp. Download it first, then try again.",
     "finderMissing": "The models that find the motion are missing. Download them first.",

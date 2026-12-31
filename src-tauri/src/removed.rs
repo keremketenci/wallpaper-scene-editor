@@ -245,7 +245,7 @@ mod tests {
     fn everything_can_be_brought_back() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::from_pixel(100, 200, Rgba([200, 100, 50, 255])).save(&source).unwrap();
@@ -328,7 +328,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::from_pixel(10, 20, Rgba([200, 100, 50, 255])).save(&source).unwrap();
@@ -370,7 +370,7 @@ mod tests {
     fn the_default_one_is_the_default_again() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::from_pixel(10, 20, Rgba([200, 100, 50, 255])).save(&source).unwrap();

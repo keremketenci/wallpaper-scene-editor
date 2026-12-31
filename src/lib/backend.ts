@@ -87,12 +87,24 @@ export type Area = [number, number, number, number];
 export type Second = { version: string } | { file: string };
 
 /** A wallpaper in the list. */
+/** Width and height of a scene. */
+export type SceneSize = [number, number];
+/** The sizes a wallpaper can have, as in `sizes.rs`. */
+export const SCENE_SIZES: SceneSize[] = [
+  [1920, 1080],
+  [2560, 1440],
+  [3840, 2160],
+];
+export const sizeText = (size: SceneSize) => size.join("x");
+
 export interface Wallpaper {
   /** Name of its folder. */
   name: string;
   title: string;
   pictures: number;
   background: Color;
+  /** Width and height of the scene, null if that is unknown. */
+  size: SceneSize | null;
   /** Shows up in Wallpaper Engine; null if that is not installed. */
   linked: boolean | null;
 }
@@ -300,7 +312,10 @@ export const backend = {
   openLibrary: (folder: string | null, chosen: boolean) =>
     invoke<{ library: string; project: string | null } | null>("open_library", { folder, chosen }),
   wallpapers: () => invoke<Wallpaper[]>("wallpapers"),
-  createWallpaper: (title: string, start: StartWith) => invoke<string>("create_wallpaper", { title, start }),
+  createWallpaper: (title: string, start: StartWith, size: SceneSize) =>
+    invoke<string>("create_wallpaper", { title, start, size }),
+  changeWallpaperSize: (name: string, size: SceneSize) => invoke<void>("change_wallpaper_size", { name, size }),
+  copyWallpaper: (name: string, size: SceneSize) => invoke<string>("copy_wallpaper", { name, size }),
   linkWallpaper: (name: string) => invoke<void>("link_wallpaper", { name }),
   openWallpaper: (name: string) => invoke<void>("open_wallpaper", { name }),
   closeWallpaper: () => invoke<void>("close_wallpaper"),

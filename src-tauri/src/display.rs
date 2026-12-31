@@ -918,7 +918,7 @@ mod tests {
 
     /// Character Stage as it was before this page.
     fn first_version(root: &std::path::Path) -> Project {
-        Project::create(root, "One", Start::CharacterStage).unwrap();
+        Project::create(root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(root).unwrap();
         let mut w = p.load().unwrap();
         without_places(&mut w);
@@ -961,7 +961,7 @@ mod tests {
         p.save_display(&Changes::default()).unwrap();
         // Now it is like a new one
         let fresh = top.path().join("fresh");
-        Project::create(&fresh, "One", Start::CharacterStage).unwrap();
+        Project::create(&fresh, "One", Start::CharacterStage, None).unwrap();
         let fresh = Project::open(&fresh).unwrap();
         let mut both = [p.load().unwrap(), fresh.load().unwrap()];
         for (_, layer, _) in MOVABLE {
@@ -995,7 +995,7 @@ mod tests {
     fn the_heart_of_an_older_wallpaper_gets_its_new_name() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         p.save_display(&Changes { settings: json!({ "heart": true }).as_object().unwrap().clone(), ..Default::default() }).unwrap();
         let new = p.load().unwrap();
@@ -1040,7 +1040,7 @@ mod tests {
     fn audio_bars_get_enough_pixels_for_4k_once() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let shader = |p: &Project| fs::read_to_string(p.wallpaper().join(BARS_FILE)).unwrap().replace("\r\n", "\n");
         let (new, sharp) = (p.load().unwrap().part(BARS).unwrap().clone(), shader(&p));
@@ -1066,7 +1066,7 @@ mod tests {
     fn parts_use_the_whole_width_of_an_ultrawide_screen() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let new = p.load().unwrap().scene;
         // As version 2.3.2 wrote it
@@ -1120,7 +1120,7 @@ mod tests {
     fn a_wallpaper_from_before_there_was_a_color_mode_gets_it_once() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let new = p.load().unwrap();
         let mut w = p.load().unwrap();
@@ -1155,7 +1155,7 @@ mod tests {
     fn values_and_places_are_the_new_normal_ones() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let change = |settings: Value, places: Value| {
             p.save_display(&serde_json::from_value(json!({ "settings": settings, "places": places })).unwrap()).unwrap();
@@ -1194,7 +1194,7 @@ mod tests {
     fn parts_get_settings_for_their_place_once() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let new = p.load().unwrap();
         let mut w = p.load().unwrap();
@@ -1260,7 +1260,7 @@ mod tests {
     fn an_empty_wallpaper_only_has_a_background() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let shown = Project::open(&root).unwrap().display().unwrap();
         assert_eq!(shown.settings.keys().collect::<Vec<_>>(), [&"backgroundcolor"]);
         assert!(shown.places.is_empty());

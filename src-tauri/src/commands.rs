@@ -28,6 +28,7 @@ use crate::photos::Shot;
 use crate::problem::{At, Problem, Result};
 use crate::project::{self, NewVersion, Place, Project};
 use crate::removed::Removed;
+use crate::sizes::Size as SceneSize;
 use crate::templates::Start;
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -171,6 +172,8 @@ pub struct Listed {
     title: String,
     pictures: usize,
     background: [u8; 3],
+    /// Width and height of the scene.
+    size: Option<SceneSize>,
     /// Shows up in Wallpaper Engine. `None` if that is not installed.
     linked: Option<bool>,
 }
@@ -182,6 +185,7 @@ pub fn wallpapers(session: State<Session>) -> Result<Vec<Listed>> {
         title: p.title(),
         pictures: p.versions().map_or(0, |v| v.len()),
         background: p.background(),
+        size: p.size(),
         linked: engine.as_ref().map(|e| library::is_linked(e, &p)),
         name,
     });
@@ -199,13 +203,25 @@ pub enum StartWith {
 
 /// Makes a wallpaper and returns its name.
 #[tauri::command(async)]
-pub fn create_wallpaper(title: String, start: StartWith, session: State<Session>) -> Result<String> {
+pub fn create_wallpaper(title: String, start: StartWith, size: SceneSize, session: State<Session>) -> Result<String> {
     let all = session.library()?;
     match start {
-        StartWith::Empty => library::create(&all, &title, Start::Empty),
-        StartWith::CharacterStage => library::create(&all, &title, Start::CharacterStage),
-        StartWith::Copy(name) => library::create(&all, &title, Start::Copy(&library::project(&all, &name)?)),
+        StartWith::Empty => library::create(&all, &title, Start::Empty, Some(size)),
+        StartWith::CharacterStage => library::create(&all, &title, Start::CharacterStage, Some(size)),
+        StartWith::Copy(name) => library::create(&all, &title, Start::Copy(&library::project(&all, &name)?), Some(size)),
     }
+}
+
+/// Changes the size of the scene of a wallpaper.
+#[tauri::command(async)]
+pub fn change_wallpaper_size(name: String, size: SceneSize, session: State<Session>) -> Result<()> {
+    library::project(&session.library()?, &name)?.change_size(size)
+}
+
+/// Copies a wallpaper with its characters, for another size of the scene. Returns the name of the copy.
+#[tauri::command(async)]
+pub fn copy_wallpaper(name: String, size: SceneSize, session: State<Session>) -> Result<String> {
+    library::copy_in_size(&session.library()?, &name, size)
 }
 
 /// Makes a wallpaper show up in Wallpaper Engine. Does nothing if that is not installed.

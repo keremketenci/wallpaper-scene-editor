@@ -88,6 +88,7 @@ impl Wallpaper {
     pub(crate) fn packed(&self) -> Value {
         let mut w = Self { scene: self.scene.clone(), project: Value::Null };
         w.pack();
+        w.enlarge();
         w.scene
     }
 
@@ -162,7 +163,7 @@ mod tests {
     fn the_characters_are_in_the_script_and_not_among_the_layers() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let scene = || read(&p.wallpaper().join("scene.json")).unwrap();
         let names = |scene: &Value| -> Vec<String> {

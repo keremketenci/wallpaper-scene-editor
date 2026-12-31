@@ -23,6 +23,7 @@ pub mod problem;
 pub mod project;
 mod removed;
 mod rename;
+pub mod sizes;
 pub mod templates;
 mod update;
 
@@ -67,6 +68,8 @@ pub fn run() {
             commands::open_library,
             commands::wallpapers,
             commands::create_wallpaper,
+            commands::copy_wallpaper,
+            commands::change_wallpaper_size,
             commands::link_wallpaper,
             commands::open_wallpaper,
             commands::close_wallpaper,

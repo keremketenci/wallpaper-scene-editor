@@ -97,11 +97,11 @@ fn main() -> Any<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["new", title] => {
             let all = p.root.parent().ok_or("the wallpaper has no folder above it")?;
-            println!("created {}", library::create(all, title, Start::Copy(&p))?);
+            println!("created {}", library::create(all, title, Start::Copy(&p), None)?);
         }
         ["stage", title] => {
             let all = p.root.parent().ok_or("the wallpaper has no folder above it")?;
-            println!("created {}", library::create(all, title, Start::CharacterStage)?);
+            println!("created {}", library::create(all, title, Start::CharacterStage, None)?);
         }
         ["refresh", keys @ ..] if !keys.is_empty() => {
             for key in keys {

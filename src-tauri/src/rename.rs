@@ -114,7 +114,7 @@ mod tests {
     fn a_version_gets_another_name() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbImage::new(100, 200).save(&source).unwrap();

@@ -71,7 +71,16 @@
     "fromNothingHint": "Karakterleri sonra eklersin.",
     "copyOf": "\"{{name}}\", karakterleri olmadan",
     "copyHint": "Saat, müzik kutusu ve ayarlar gibi geri kalan her şeyi kopyalar. Diğer wallpaper değişmez.",
-    "create": "Oluştur"
+    "create": "Oluştur",
+    "size": "Çözünürlük",
+    "sizeHint": "Her boyut her ekranda net durur ve aynı görünür. Bu yalnızca wallpaper'ın Workshop'ta hangi çözünürlük filtresinde çıkacağını belirler.",
+    "resize": "Çözünürlüğü değiştir",
+    "resizeText": "Ad, karakterler ve ayarlar aynı kalır.",
+    "change": "Bu wallpaper'ı değiştir",
+    "resized": "\"{{name}}\" artık {{size}}. Wallpaper Engine'de görmek için başka bir wallpaper'a, sonra yeniden buna tıkla.",
+    "copyText": "Birden fazla çözünürlükte yayınlamak için: bu wallpaper olduğu gibi kalır, adı ve içeriği aynı olan ikincisi kendi klasöründe oluşturulur. Sonradan yapılan değişiklikler ona aktarılmaz.",
+    "makeCopy": "Bunun yerine kopya oluştur",
+    "copied": "\"{{name}}\" artık {{size}} olarak da var, \"{{folder}}\" klasöründe."
   },
   "welcome": {
     "title": "Hoş geldin",
@@ -476,6 +485,7 @@
     "noOriginal": "\"{{detail}}\" görselinin asıl hali klasöründe (steps) yok, bu yüzden düzenlenemiyor.",
     "wallpaperName": "En az bir harf ya da rakam içeren bir ad yaz.",
     "wallpaperExists": "\"{{detail}}\" adında bir klasör zaten var. Başka bir ad yaz.",
+    "size": "Bu wallpaper'ın sahnesi kendine özgü bir boyutta ({{detail}}), bu yüzden burada değiştirilemez.",
     "linkFailed": "Wallpaper, Wallpaper Engine'e eklenemedi. {{detail}}",
     "enlargerMissing": "Bu görselin büyük kopyasının yeniden yapılması gerekiyor ve onu yalnızca Real-ESRGAN keskin tutar. Önce onu indir, sonra yeniden dene.",
     "finderMissing": "Hareketi bulan modeller eksik. Önce onları indir.",

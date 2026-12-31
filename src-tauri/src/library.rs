@@ -8,6 +8,7 @@ use std::process::Command;
 
 use crate::problem::{At, Problem, Result};
 use crate::project::{Project, slug, subfolders};
+use crate::sizes::{SIZES, Size};
 use crate::templates::Start;
 
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -40,7 +41,7 @@ pub fn library(folder: &Path) -> PathBuf {
 }
 
 /// Makes a new project and returns its folder name.
-pub fn create(library: &Path, title: &str, start: Start) -> Result<String> {
+pub fn create(library: &Path, title: &str, start: Start, size: Option<Size>) -> Result<String> {
     let name = slug(title);
     if name.is_empty() {
         return Err(Problem::new("wallpaperName", ""));
@@ -49,11 +50,29 @@ pub fn create(library: &Path, title: &str, start: Start) -> Result<String> {
     if root.exists() {
         return Err(Problem::new("wallpaperExists", name));
     }
-    let made = Project::create(&root, title.trim(), start);
+    let made = Project::create(&root, title.trim(), start, size);
     if made.is_err() {
         let _ = fs::remove_dir_all(&root);
     }
     made.map(|()| name)
+}
+
+/// Copies a wallpaper with its characters, for another size of the scene. Only its folder is called differently.
+/// Returns the name of the folder.
+pub fn copy_in_size(library: &Path, name: &str, size: Size) -> Result<String> {
+    let from = project(library, name)?;
+    let base = SIZES.iter().find_map(|(_, end)| name.strip_suffix(end)?.strip_suffix('-')).unwrap_or(name);
+    let end = SIZES.iter().find(|(s, _)| *s == size).map(|(_, end)| *end).ok_or_else(|| Problem::new("size", ""))?;
+    let copy = format!("{base}-{end}");
+    let root = library.join(&copy);
+    if root.exists() {
+        return Err(Problem::new("wallpaperExists", copy));
+    }
+    let made = from.copy_all(&root, size);
+    if made.is_err() {
+        let _ = fs::remove_dir_all(&root);
+    }
+    made.map(|()| copy)
 }
 
 /// Where Wallpaper Engine looks for own projects, `None` if it is not installed. The environment
@@ -115,7 +134,7 @@ mod tests {
     #[test]
     fn character_stage_has_everything_but_a_character() {
         let all = tempfile::tempdir().unwrap();
-        let name = create(all.path(), "Mine", Start::CharacterStage).unwrap();
+        let name = create(all.path(), "Mine", Start::CharacterStage, None).unwrap();
         let p = project(all.path(), &name).unwrap();
         assert_eq!((p.title().as_str(), p.versions().unwrap().len(), p.background()), ("Mine", 0, [0, 0, 0]));
         assert!(p.has_smoke().unwrap());
@@ -137,9 +156,9 @@ mod tests {
         fs::create_dir_all(&all).unwrap();
         fs::create_dir_all(&engine).unwrap();
 
-        assert_eq!(create(&all, " My First ", Start::Empty).unwrap(), "my-first");
-        assert_eq!(create(&all, "My first", Start::Empty).unwrap_err().code, "wallpaperExists");
-        assert_eq!(create(&all, "???", Start::Empty).unwrap_err().code, "wallpaperName");
+        assert_eq!(create(&all, " My First ", Start::Empty, None).unwrap(), "my-first");
+        assert_eq!(create(&all, "My first", Start::Empty, None).unwrap_err().code, "wallpaperExists");
+        assert_eq!(create(&all, "???", Start::Empty, None).unwrap_err().code, "wallpaperName");
         let first = project(&all, "my-first").unwrap();
         assert_eq!(first.title(), "My First");
         assert_eq!(first.versions().unwrap().len(), 0);
@@ -161,7 +180,7 @@ mod tests {
         changed["preview"] = "preview.jpg".into();
         changed["description"] = "About Alice".into();
         fs::write(&settings, changed.to_string()).unwrap();
-        assert_eq!(create(&all, "Second", Start::Copy(&first)).unwrap(), "second");
+        assert_eq!(create(&all, "Second", Start::Copy(&first), None).unwrap(), "second");
         let second = project(&all, "second").unwrap();
         assert!(second.wallpaper().join("materials/heart.png").exists());
         for file in [picture, "preview.jpg", "scene.pkg"] {

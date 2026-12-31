@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { FolderOpen, ImageOff, Loader2, Plus } from "lucide-react";
+import { Copy, FolderOpen, ImageOff, Loader2, Plus, Scaling } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Message, type MessageContent } from "@/components/Message";
-import { backend, pictureUrl, problemText, type StartWith, type Wallpaper } from "@/lib/backend";
+import {
+  backend,
+  pictureUrl,
+  problemText,
+  SCENE_SIZES,
+  sizeText,
+  type SceneSize,
+  type StartWith,
+  type Wallpaper,
+} from "@/lib/backend";
 import { cssColor } from "@/lib/color";
 import { LONGEST_NAME } from "@/lib/names";
 import { useProject } from "@/project/ProjectContext";
@@ -16,6 +25,7 @@ export function Wallpapers() {
   const { t } = useTranslation();
   const { library, wallpapers, revision, error, openWallpaper, refresh, chooseFolder } = useProject();
   const [creating, setCreating] = useState(false);
+  const [resizing, setResizing] = useState<Wallpaper | null>(null);
   const [message, setMessage] = useState<MessageContent | null>(null);
 
   const link = async ({ name, title }: Wallpaper) => {
@@ -69,23 +79,151 @@ export function Wallpapers() {
                 )}
               </span>
               <span className="block px-3 pt-2.5 pb-3">
-                <span className="block truncate font-medium">{w.title}</span>
+                <span className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium">{w.title}</span>
+                  {w.size && (
+                    <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums">
+                      {sizeText(w.size)}
+                    </span>
+                  )}
+                </span>
                 <span className="text-xs text-muted-foreground">{t("wallpapers.pictures", { count: w.pictures })}</span>
               </span>
             </button>
-            {w.linked === false && (
-              <div className="mt-auto flex items-center justify-between gap-2 border-t px-3 py-2">
-                <span className="text-xs text-muted-foreground">{t("wallpapers.notLinked")}</span>
-                <Button size="sm" variant="outline" onClick={() => void link(w)}>
-                  {t("wallpapers.link")}
-                </Button>
-              </div>
-            )}
+            <div className="mt-auto flex flex-wrap items-center gap-2 border-t px-3 py-2">
+              {w.linked === false && (
+                <>
+                  <span className="text-xs text-muted-foreground">{t("wallpapers.notLinked")}</span>
+                  <Button size="sm" variant="outline" onClick={() => void link(w)}>
+                    {t("wallpapers.link")}
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setResizing(w)}>
+                <Scaling /> {t("wallpapers.resize")}
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
       <NewWallpaper open={creating} onOpenChange={setCreating} onProblem={setMessage} />
+      <ResizeWallpaper wallpaper={resizing} onClose={() => setResizing(null)} onMessage={setMessage} />
     </div>
+  );
+}
+
+interface SizeSelectProps {
+  value: SceneSize;
+  onChange: (size: SceneSize) => void;
+  sizes?: SceneSize[];
+  disabled: boolean;
+}
+
+function SizeSelect({ value, onChange, sizes = SCENE_SIZES, disabled }: SizeSelectProps) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-medium">{t("wallpapers.size")}</h3>
+      <Select
+        value={sizeText(value)}
+        disabled={disabled}
+        onValueChange={(next) => onChange(sizes.find((size) => sizeText(size) === next) ?? value)}
+      >
+        <SelectTrigger className="w-full" aria-label={t("wallpapers.size")}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {sizes.map(sizeText).map((size) => (
+            <SelectItem key={size} value={size}>
+              {size}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">{t("wallpapers.sizeHint")}</p>
+    </div>
+  );
+}
+
+interface ResizeWallpaperProps {
+  /** The one to change or copy, null while the page is closed. */
+  wallpaper: Wallpaper | null;
+  onClose: () => void;
+  onMessage: (message: MessageContent) => void;
+}
+
+/** Another resolution for a wallpaper, or for a copy of it. */
+function ResizeWallpaper({ wallpaper, onClose, onMessage }: ResizeWallpaperProps) {
+  const { t } = useTranslation();
+  const { refresh } = useProject();
+  const [chosen, setChosen] = useState<SceneSize | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<MessageContent | null>(null);
+  const now = wallpaper?.size ? sizeText(wallpaper.size) : null;
+  const sizes = SCENE_SIZES.filter((size) => sizeText(size) !== now);
+  const size = sizes.find((s) => s === chosen) ?? sizes[0];
+
+  const close = () => {
+    setMessage(null);
+    onClose();
+  };
+  const change = async ({ name, title }: Wallpaper) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await backend.changeWallpaperSize(name, size);
+      close();
+      onMessage({ kind: "done", text: t("wallpapers.resized", { name: title, size: sizeText(size) }) });
+      await refresh();
+    } catch (e) {
+      setMessage({ kind: "problem", text: problemText(e, t) });
+    }
+    setBusy(false);
+  };
+  const copy = async ({ name, title }: Wallpaper) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const made = await backend.copyWallpaper(name, size);
+      close();
+      try {
+        await backend.linkWallpaper(made);
+        onMessage({ kind: "done", text: t("wallpapers.copied", { name: title, size: sizeText(size), folder: made }) });
+      } catch (e) {
+        onMessage({ kind: "problem", text: problemText(e, t) });
+      }
+      await refresh();
+    } catch (e) {
+      setMessage({ kind: "problem", text: problemText(e, t) });
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Sheet open={wallpaper !== null} onOpenChange={(next) => !busy && !next && close()}>
+      <SheetContent side="right">
+        <SheetHeader>
+          <SheetTitle>{t("wallpapers.resize")}</SheetTitle>
+          <SheetDescription>{t("wallpapers.resizeText")}</SheetDescription>
+        </SheetHeader>
+        {wallpaper && (
+          <div className="space-y-5 overflow-y-auto p-4">
+            <p className="text-sm font-medium">{wallpaper.title}</p>
+            <SizeSelect value={size} onChange={setChosen} sizes={sizes} disabled={busy} />
+            <Message message={message} />
+            <Button size="lg" className="w-full" disabled={busy} onClick={() => void change(wallpaper)}>
+              {busy && <Loader2 className="animate-spin" />} {t("wallpapers.change")}
+            </Button>
+            <div className="space-y-2 border-t pt-5">
+              <Button variant="outline" className="w-full" disabled={busy} onClick={() => void copy(wallpaper)}>
+                <Copy /> {t("wallpapers.makeCopy")}
+              </Button>
+              <p className="text-xs text-muted-foreground">{t("wallpapers.copyText")}</p>
+            </div>
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -110,6 +248,7 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
   const { wallpapers, openWallpaper, refresh } = useProject();
   const [title, setTitle] = useState("");
   const [chosen, setChoice] = useState(STAGE);
+  const [size, setSize] = useState(SCENE_SIZES[0]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<MessageContent | null>(null);
   // Another folder was chosen meanwhile
@@ -127,7 +266,7 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
     setBusy(true);
     setMessage(null);
     try {
-      const name = await backend.createWallpaper(title, startWith(choice));
+      const name = await backend.createWallpaper(title, startWith(choice), size);
       setTitle("");
       onOpenChange(false);
       try {
@@ -183,6 +322,7 @@ function NewWallpaper({ open, onOpenChange, onProblem }: NewWallpaperProps) {
             </Select>
             <p className="text-xs text-muted-foreground">{t(`wallpapers.${hint}`)}</p>
           </div>
+          <SizeSelect value={size} onChange={setSize} disabled={busy} />
           <Message message={message} />
           <Button type="submit" size="lg" className="w-full" disabled={busy || !title.trim()}>
             {busy && <Loader2 className="animate-spin" />} {t("wallpapers.create")}

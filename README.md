@@ -44,7 +44,7 @@ my-wallpapers/            the folder to choose in the program
   second-wallpaper/
     ...
 ```
-- The scene is 1920x1080. On an ultrawide screen Wallpaper Engine would cut off its top and bottom. The script of the layer "Characters" (`characters_position.js`) shows it smaller there, so all of its height can be seen, and the clock, the media display, the heart, the audio bars and the mouse trail use the whole width. Only a character whose picture reaches a side of the scene is still cut off at the top and bottom, otherwise its end would be seen. Older wallpapers get this for the character whenever something is saved, and for the other parts when it is saved on the page **Display**.
+- The scene is 1920x1080. A larger one is the same scene in a group `Screen` that is enlarged; its scripts keep counting in 1920x1080 (`src-tauri/src/sizes.rs`). On an ultrawide screen Wallpaper Engine would cut off its top and bottom. The script of the layer "Characters" (`characters_position.js`) shows it smaller there, so all of its height can be seen, and the clock, the media display, the heart, the audio bars and the mouse trail use the whole width. Only a character whose picture reaches a side of the scene is still cut off at the top and bottom, otherwise its end would be seen. Older wallpapers get this for the character whenever something is saved, and for the other parts when it is saved on the page **Display**.
 - `project.json` has a combo property called `charactername`. The program fills it, and adds the ones for the versions and poses. Wallpapers of version 1.14 or older have a property `character` instead and are converted with the next change that is saved.
 - The property that shows the heart is called `heart`. Until version 2.4.0 it was `audioresponsiveheart`, and its category **Audio Responsive Heart**. The next change that is saved renames both. Whoever switched the heart on or off in Wallpaper Engine has to do it once again.
 - Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
@@ -76,6 +76,12 @@ The program starts with a list of the wallpapers in the folder. Click one to edi
 - **Another wallpaper without its characters**: everything else is copied, for example the clock, the media display and the settings. If it is based on somebody else's work, ask them before you publish the copy.
 
 It appears in Wallpaper Engine under **Installed**. If it does not, restart Wallpaper Engine.
+
+**Resolution** is the size of the scene: 1920x1080, 2560x1440 or 3840x2160. All of them look the same and are sharp on every screen. It only decides which resolution filter of the Workshop finds the wallpaper. The list shows it next to the name.
+
+**Change resolution** below a wallpaper changes it afterwards. Everything else stays as it is, also its page on the Workshop: that gets the new resolution with the next update.
+
+**Make a copy instead** leaves it alone and makes a second wallpaper with the same name, characters and settings, so both can be published. Its folder gets `-2k`, `-4k` or `-1k` at the end. It is on its own afterwards: later changes are not carried over. Removed characters and backups are not copied.
 
 ## Adding a picture
 1. Drop the picture onto the window, on any page, or put it into the `inbox` folder.

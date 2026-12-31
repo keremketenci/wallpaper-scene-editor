@@ -325,7 +325,7 @@ mod tests {
     fn three_lists_choose_a_picture() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbImage::new(10, 20).save(&source).unwrap();

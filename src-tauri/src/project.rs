@@ -22,6 +22,7 @@ use crate::loading;
 use crate::motion::{self, Alignment};
 use crate::problem::{At, Problem, Result};
 use crate::removed::{Instead, PLACE, Stood};
+use crate::sizes::{self, Size};
 use crate::templates::{self, Start};
 
 /// Switch of a cigarette that is a layer of its own, followed by the number of the version.
@@ -547,6 +548,7 @@ impl Wallpaper {
         if !good {
             return Err(Problem::new("notThisWallpaper", folder.display()));
         }
+        w.count_normally();
         w.unpack();
         w.rename_heart();
         Ok(w)
@@ -853,7 +855,7 @@ impl Wallpaper {
             let below = |key: &str| value[key].as_array().into_iter().flatten().map(top).max().unwrap_or(0);
             value["id"].as_u64().unwrap_or(0).max(below("effects")).max(below("passes"))
         }
-        self.objects().iter().map(top).max().unwrap_or(0)
+        self.objects().iter().filter(|o| !sizes::is_screen(o)).map(top).max().unwrap_or(0)
     }
     fn new_id(&self) -> u64 {
         self.top_id() + 1
@@ -916,7 +918,7 @@ impl Project {
         (p.scene().is_file() && p.settings().is_file() && p.characters().is_dir()).then_some(p)
     }
     /// Makes a new project in a folder that does not exist yet, see `library::create`.
-    pub(crate) fn create(root: &Path, title: &str, start: Start) -> Result<()> {
+    pub(crate) fn create(root: &Path, title: &str, start: Start, size: Option<Size>) -> Result<()> {
         let p = Self { root: root.to_owned() };
         for folder in [p.characters(), p.inbox(), p.wallpaper()] {
             fs::create_dir_all(&folder).at(&folder)?;
@@ -941,6 +943,9 @@ impl Project {
             Start::Empty => template(templates::EMPTY)?,
         };
         w.clear();
+        if let Some(size) = size {
+            w.set_size(size)?;
+        }
         w.project["title"] = title.into();
         if let Some(settings) = w.project.as_object_mut() {
             // A copy is not the published wallpaper: it gets its own preview, text and rating
@@ -951,6 +956,33 @@ impl Project {
         }
         write(&p.scene(), &w.packed())?;
         write(&p.settings(), &w.project)
+    }
+    /// Copies everything with its characters into a folder that does not exist yet, see `library::copy_in_size`.
+    pub(crate) fn copy_all(&self, root: &Path, size: Size) -> Result<()> {
+        let p = Self { root: root.to_owned() };
+        fs::create_dir_all(p.inbox()).at(&p.inbox())?;
+        copy_folder(&self.characters(), &p.characters(), &|path| path != Path::new("_removed"))?;
+        copy_folder(&self.wallpaper(), &p.wallpaper(), &|path| path != Path::new("scene.pkg"))?;
+        let mut w = self.load()?;
+        w.set_size(size)?;
+        if let Some(settings) = w.project.as_object_mut() {
+            // Otherwise publishing it would replace the other one
+            for key in ["workshopid", "workshopurl"] {
+                settings.shift_remove(key);
+            }
+        }
+        write(&p.scene(), &w.packed())?;
+        write(&p.settings(), &w.project)
+    }
+    /// Everything else stays, also its page on the Workshop.
+    pub fn change_size(&self, size: Size) -> Result<()> {
+        let mut w = self.load()?;
+        w.set_size(size)?;
+        self.save(&mut w)
+    }
+    /// Width and height of the scene.
+    pub fn size(&self) -> Option<Size> {
+        sizes::size_of(&read(&self.scene()).ok()?)
     }
     /// Name of the wallpaper in Wallpaper Engine.
     pub fn title(&self) -> String {
@@ -1602,7 +1634,7 @@ mod tests {
     fn characters_can_be_adjusted_in_wallpaper_engine() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::from_pixel(100, 200, image::Rgba([200, 100, 50, 255])).save(&source).unwrap();
@@ -1768,7 +1800,7 @@ mod tests {
     fn every_cigarette_has_its_own_smoke_setting() {
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        Project::create(&root, "One", Start::CharacterStage, None).unwrap();
         let p = Project::open(&root).unwrap();
         // As before version 2.1.1
         let particle = p.wallpaper().join("particles/cigarette_smoke.json");
@@ -1821,7 +1853,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let top = tempfile::tempdir().unwrap();
         let root = top.path().join("one");
-        Project::create(&root, "One", Start::Empty).unwrap();
+        Project::create(&root, "One", Start::Empty, None).unwrap();
         let p = Project::open(&root).unwrap();
         let source = top.path().join("picture.png");
         RgbaImage::from_pixel(10, 20, image::Rgba([200, 100, 50, 255])).save(&source).unwrap();
