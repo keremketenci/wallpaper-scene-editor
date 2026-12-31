@@ -14,8 +14,8 @@ uniform float u_stretch; // {"material":"stretch","label":"Stretched layer","def
 uniform float u_opacity; // {"material":"opacity","label":"Opacity","default":1,"range":[0,1]}
 
 void main() {
-	// Keeps the ends round in a stretched layer
-	vec2 size = g_Texture0Resolution.xy * vec2(1.0, max(u_stretch, 0.1));
+	// In pixels of the scene; the layer has more. Keeps the ends round in a stretched layer
+	vec2 size = vec2(440.0, 1080.0 * max(u_stretch, 0.1));
 	float count = max(2.0, floor(u_count));
 	float row = v_TexCoord.y * count;
 	float bar = floor(row);
@@ -39,6 +39,6 @@ void main() {
 	float far = 3.0 + loud * (size.x - thick - 6.0);
 	vec2 p = vec2((1.0 - v_TexCoord.x) * size.x, (frac(row) - 0.5) * height);
 	float d = length(vec2(max(p.x - far, 0.0), p.y)) - thick;
-	float a = saturate(0.5 - d);
+	float a = saturate(0.5 - d * g_Texture0Resolution.x / size.x);
 	gl_FragColor = vec4(u_color * mix(0.8, 1.3, saturate(p.x / size.x)), a * u_opacity);
 }

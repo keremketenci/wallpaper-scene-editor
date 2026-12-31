@@ -257,10 +257,36 @@ const SHADERS: [Shader; 2] = [
         ("\n// Two circles, and a straight side", "OPACITY\n// Two circles, and a straight side"),
         ("max(inside, glow));", "max(inside, glow) * u_opacity);"),
     ]),
-    ("Audio Bars", "audiobaropacity", "shaders/effects/audio_bars.frag", [
+    (BARS, "audiobaropacity", BARS_FILE, [
         ("\nvoid main() {\n", "OPACITY\nvoid main() {\n"),
         ("saturate(p.x / size.x)), a);", "saturate(p.x / size.x)), a * u_opacity);"),
     ]),
+];
+
+/// Until version 2.3.1 the layer of the audio bars had as many pixels as it shows on a 1080p screen, so they were
+/// blurred on larger ones.
+const BARS: &str = "Audio Bars";
+const BARS_FILE: &str = "shaders/effects/audio_bars.frag";
+const BARS_SIZE: [&str; 2] = ["440 1080", "880 3840"];
+const BARS_SCRIPT: Edits = &[
+    (
+        "// Size of the layer: the longest bar, and the height it was made for\nconst REACH = 440, HEIGHT = 1080;\n",
+        "// The longest bar, and the height it was made for\nconst REACH = 440, HEIGHT = 1080;\n// Pixels of the layer. More than it shows, so that the bars are sharp on 4K at every side\nconst LAYER = { x: 880, y: 3840 };\n",
+    ),
+    (
+        "\tthisLayer.scale = new Vec3(side === LEFT ? -1 : 1, side === BOTTOM ? -stretch : stretch, 1);\n",
+        "\tconst long = REACH / LAYER.x, wide = stretch * HEIGHT / LAYER.y;\n\tthisLayer.scale = new Vec3(side === LEFT ? -long : long, side === BOTTOM ? -wide : wide, 1);\n",
+    ),
+];
+const BARS_SHADER: Edits = &[
+    (
+        "\t// Keeps the ends round in a stretched layer\n\tvec2 size = g_Texture0Resolution.xy * vec2(1.0, max(u_stretch, 0.1));\n",
+        "\t// In pixels of the scene; the layer has more. Keeps the ends round in a stretched layer\n\tvec2 size = vec2(440.0, 1080.0 * max(u_stretch, 0.1));\n",
+    ),
+    (
+        "\tfloat a = saturate(0.5 - d);\n",
+        "\tfloat a = saturate(0.5 - d * g_Texture0Resolution.x / size.x);\n",
+    ),
 ];
 
 /// All or nothing: a text that someone changed by hand stays as it is.
@@ -496,6 +522,23 @@ impl Wallpaper {
         }));
     }
 
+    /// Gives the layer of the audio bars enough pixels for a 4K screen. Returns its new shader. Only all of it
+    /// together: the script, the shader and the size of the layer have to fit.
+    fn sharp_bars(&mut self, shader: &str) -> Option<String> {
+        let numbers = |text: &str| text.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<f64>>();
+        let layer = self.part(BARS)?;
+        if numbers(layer["size"].as_str()?) != numbers(BARS_SIZE[0]) {
+            return None;
+        }
+        let script = edited(layer["origin"]["script"].as_str()?, BARS_SCRIPT)?;
+        let shader = edited(shader, BARS_SHADER)?;
+        layer["origin"]["script"] = script.into();
+        layer["size"] = BARS_SIZE[1].into();
+        // The script sets it as well, this is what the editor shows
+        layer["scale"] = "0.5 0.28125 1".into();
+        Some(shader)
+    }
+
     /// How the media display gets its color, if its script knows about it.
     fn media_color_settings(&mut self) {
         let knows = |l: &mut Value| l["origin"]["script"].as_str().is_some_and(|s| s.contains(MEDIA_COLOR_MODE));
@@ -651,6 +694,17 @@ impl Project {
             values.entry("opacity").or_insert_with(|| json!({ "user": opacity, "value": 1 }));
             opacities.push(opacity);
         }
+        let changed = files.iter().position(|(file, _)| *file == BARS_FILE);
+        let shader = match changed {
+            Some(at) => Some(files[at].1.clone()),
+            None => fs::read_to_string(self.wallpaper().join(BARS_FILE)).ok(),
+        };
+        if let Some(new) = shader.and_then(|text| w.sharp_bars(&text)) {
+            match changed {
+                Some(at) => files[at].1 = new,
+                None => files.push((BARS_FILE, new)),
+            }
+        }
         w.opacity_settings(&opacities);
         w.place_settings();
         w.beat_setting();
@@ -695,6 +749,16 @@ mod tests {
         }
     }
 
+    /// The audio bars as version 2.3.1 wrote them.
+    fn blurred_bars(p: &Project, w: &mut Wallpaper) {
+        let layer = w.part(BARS).unwrap();
+        layer["origin"]["script"] = edited(layer["origin"]["script"].as_str().unwrap(), &swapped(BARS_SCRIPT)).unwrap().into();
+        layer["size"] = "440.00000 1080.00000".into();
+        layer["scale"] = "1 1 1".into();
+        let path = p.wallpaper().join(BARS_FILE);
+        fs::write(&path, edited(&fs::read_to_string(&path).unwrap(), &swapped(BARS_SHADER)).unwrap()).unwrap();
+    }
+
     /// Character Stage as it was before this page.
     fn first_version(root: &std::path::Path) -> Project {
         Project::create(root, "One", Start::CharacterStage).unwrap();
@@ -713,6 +777,7 @@ mod tests {
                 origin["value"] = "326 120 0".into();
             }
         }
+        blurred_bars(&p, &mut w);
         for (layer, _, file, edits) in SHADERS {
             let path = p.wallpaper().join(file);
             let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n").replace(OPACITY_UNIFORM, "OPACITY");
@@ -767,6 +832,32 @@ mod tests {
             old[name]["order"] = new[name]["order"].clone();
             assert_eq!(old[name], new[name]);
         }
+    }
+
+    #[test]
+    fn audio_bars_get_enough_pixels_for_4k_once() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        let shader = |p: &Project| fs::read_to_string(p.wallpaper().join(BARS_FILE)).unwrap().replace("\r\n", "\n");
+        let (new, sharp) = (p.load().unwrap().part(BARS).unwrap().clone(), shader(&p));
+        let mut w = p.load().unwrap();
+        blurred_bars(&p, &mut w);
+        p.save(&mut w).unwrap();
+        for _ in 0..2 {
+            p.save_display(&Changes::default()).unwrap();
+            assert_eq!(p.load().unwrap().part(BARS).unwrap().clone(), new);
+            assert_eq!(shader(&p), sharp);
+        }
+        // With a shader that was changed by hand everything stays: it would not fit the larger layer
+        let mut w = p.load().unwrap();
+        blurred_bars(&p, &mut w);
+        p.save(&mut w).unwrap();
+        fs::write(p.wallpaper().join(BARS_FILE), "// mine u_opacity").unwrap();
+        p.save_display(&Changes::default()).unwrap();
+        assert_eq!(p.load().unwrap().part(BARS).unwrap()["size"], "440.00000 1080.00000");
+        assert_eq!(shader(&p), "// mine u_opacity");
     }
 
     #[test]
