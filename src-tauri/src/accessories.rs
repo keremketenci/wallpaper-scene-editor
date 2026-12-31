@@ -167,7 +167,13 @@ impl Patch {
         let w = self.0.width() / 2;
         RgbaImage::from_fn(w, self.0.height(), |x, y| Rgba([255, 255, 255, self.0.get_pixel(x + w, y)[1]]))
     }
-    /// To draw it over the picture without it, for the window.
+    /// How much of the picture it takes the place of, for the window. That is more than it covers: next to it
+    /// something of the picture may be gone.
+    pub fn instead(&self) -> RgbaImage {
+        let w = self.0.width() / 2;
+        RgbaImage::from_fn(w, self.0.height(), |x, y| Rgba([255, 255, 255, self.0.get_pixel(x + w, y)[0]]))
+    }
+    /// To add it to the picture where `instead` was taken out, for the window.
     pub fn alone(&self) -> RgbaImage {
         let w = self.0.width() / 2;
         RgbaImage::from_fn(w, self.0.height(), |x, y| {
@@ -963,6 +969,35 @@ mod tests {
             let inside = (44..256).contains(&x) && (104..396).contains(&y);
             if inside && !((116..184).contains(&x) && (226..294).contains(&y)) {
                 assert!(r.abs_diff(45) < 4 && g.abs_diff(43) < 4 && b.abs_diff(48) < 4, "{x} {y} {now:?}");
+            }
+        }
+    }
+
+    /// The window takes out `instead` and adds `alone`. That has to look like `put`, also where the thing is
+    /// smaller than what was there before, such as a string next to shorts.
+    #[test]
+    fn the_window_shows_what_put_does() {
+        let look = |worn: bool| {
+            RgbaImage::from_fn(120, 120, |x, y| {
+                let string = !worn && (80..110).contains(&x) && (50..56).contains(&y);
+                if (30..80).contains(&x) { if worn { Rgba([60, 50, 40, 255]) } else { Rgba([230, 200, 190, 255]) } }
+                    else if string { Rgba([250, 250, 250, 255]) } else { Rgba([0; 4]) }
+            })
+        };
+        let part = smoothed(&GrayImage::from_fn(120, 120, |x, y| {
+            Luma([if (20..115).contains(&x) && (30..90).contains(&y) { 255 } else { 0 }])
+        }));
+        let patch = Patch::new(&look(true), &part, [0, 0, 120, 120]);
+        let mut put = look(false);
+        patch.put(&mut put, [0.0, 0.0, 120.0, 120.0], None);
+        assert_eq!(put.get_pixel(95, 52)[3], 0, "the string is still there");
+        let (bare, instead, alone) = (look(false), patch.instead(), patch.alone());
+        for (x, y, put) in put.enumerate_pixels() {
+            let strong = |p: &Rgba<u8>, c: usize| f64::from(p[c]) * f64::from(p[3]) / 255.0;
+            let rest = 1.0 - f64::from(instead.get_pixel(x, y)[3]) / 255.0;
+            for c in 0..3 {
+                let window = strong(bare.get_pixel(x, y), c) * rest + strong(alone.get_pixel(x, y), c);
+                assert!((window - strong(put, c)).abs() < 3.0, "{x} {y}: {window} {put:?}");
             }
         }
     }

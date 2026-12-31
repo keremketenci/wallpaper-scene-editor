@@ -1,10 +1,12 @@
 import { loadImage, pictureUrl, type Accessory, type Area, type Color, type Point } from "@/lib/backend";
 import { drawLine } from "@/lib/brush";
 
-/** The picture of a version without what can be taken off, each of these alone, and where their color can change. */
+/** The picture of a version without what can be taken off, each of these alone, what of the picture they take the
+ * place of, and where their color can change. */
 export interface Wardrobe {
   bare: HTMLImageElement;
   pictures: Map<number, HTMLImageElement>;
+  instead: Map<number, HTMLImageElement>;
   painted: Map<number, HTMLImageElement>;
 }
 
@@ -15,12 +17,13 @@ export async function loadWardrobe(key: string, accessories: Accessory[], revisi
         all.map(async (a) => [a.id, await loadImage(pictureUrl(`${what}/${a.id}/${key}`, revision), true)] as const),
       ),
     );
-  const [bare, pictures, painted] = await Promise.all([
+  const [bare, pictures, instead, painted] = await Promise.all([
     loadImage(pictureUrl(`bare/${key}`, revision), true),
     load("accessory", accessories),
+    load("instead", accessories.filter((a) => !a.fixed)),
     load("painted", accessories.filter((a) => a.paint)),
   ]);
-  return { bare, pictures, painted };
+  return { bare, pictures, instead, painted };
 }
 
 /** Left, top, width and height, like `place` in accessories.rs. */
@@ -62,18 +65,29 @@ function recolor(
 }
 
 /** The picture with what is worn, in the colors of now. */
-export function dressed({ bare, pictures, painted }: Wardrobe, accessories: Accessory[]): HTMLCanvasElement {
+export function dressed({ bare, pictures, instead, painted }: Wardrobe, accessories: Accessory[]): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [bare.naturalWidth, bare.naturalHeight];
   const context = canvas.getContext("2d")!;
   context.imageSmoothingQuality = "high";
   context.drawImage(bare, 0, 0);
+  // Like Patch::put in accessories.rs: what it takes the place of is gone, also where the accessory is empty
+  const put = (picture: CanvasImageSource, a: Accessory) => {
+    const gone = instead.get(a.id);
+    if (gone) {
+      context.globalCompositeOperation = "destination-out";
+      context.drawImage(gone, ...placeOf(a));
+      context.globalCompositeOperation = "lighter";
+    }
+    context.drawImage(picture, ...placeOf(a));
+    context.globalCompositeOperation = "source-over";
+  };
   for (const a of accessories.filter((a) => a.on && !a.fixed)) {
     const picture = pictures.get(a.id);
     const where = painted.get(a.id);
     if (!picture) continue;
     if (!a.paint || !where) {
-      context.drawImage(picture, ...placeOf(a));
+      put(picture, a);
       continue;
     }
     const own = document.createElement("canvas");
@@ -81,7 +95,7 @@ export function dressed({ bare, pictures, painted }: Wardrobe, accessories: Acce
     const drawn = own.getContext("2d")!;
     drawn.drawImage(picture, 0, 0);
     recolor(drawn, where, a.paint, [0, 0]);
-    context.drawImage(own, ...placeOf(a));
+    put(own, a);
   }
   // They may be drawn on something that is put on, too
   for (const a of accessories.filter((a) => a.fixed)) {

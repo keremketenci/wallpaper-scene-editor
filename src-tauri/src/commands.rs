@@ -1064,6 +1064,10 @@ fn picture(path: &str, session: &Session) -> Result<(String, Vec<u8>)> {
         let id = id.parse().map_err(|_| no_picture())?;
         return made(session.project()?.version(key)?.accessory(id)?.alone().into());
     }
+    if let Some((id, key)) = path.strip_prefix("instead/").and_then(|rest| rest.split_once('/')) {
+        let id = id.parse().map_err(|_| no_picture())?;
+        return made(session.project()?.version(key)?.accessory(id)?.instead().into());
+    }
     if let Some((id, key)) = path.strip_prefix("painted/").and_then(|rest| rest.split_once('/')) {
         let id = id.parse().map_err(|_| no_picture())?;
         return made(session.project()?.version(key)?.accessory(id)?.painted().into());

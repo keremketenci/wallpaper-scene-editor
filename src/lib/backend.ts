@@ -379,8 +379,8 @@ export const backend = {
 /**
  * Address of a picture made by the backend: source, plain, cutout, edit/plain, edit/cutout, version/<key>,
  * worn/<key> (with what it wears at first), bare/<key> (without all of that), free/<key> (worn, but nothing hides
- * the eyes), accessory/<id>/<key>, painted/<id>/<key> (where its color can change), compare/<picture, other, things or
- * other-things> (the number of the thing on every pixel, in red and green),
+ * the eyes), accessory/<id>/<key>, instead/<id>/<key> (what of the picture it takes the place of), painted/<id>/<key>
+ * (where its color can change), compare/<picture, other, things or other-things> (the number of the thing on every pixel, in red and green),
  * small/<key>, removed/<name>, hair/<key>, pose-hair/<key>, found-hair/<key>, item/<kind>, photo/<name>, wallpaper/<name>, font/<file>.
  */
 export function pictureUrl(path: string, revision?: number): string {
