@@ -564,6 +564,85 @@ fn shades(picture: &Colors, other: &Colors, reach: usize, counts: impl Fn(usize)
     Colors { w, h, all: all.collect() }
 }
 
+/// Brightnesses that get a tone of their own, and how far apart they are.
+const TONES: usize = 9;
+const TONE_STEP: f32 = 32.0;
+/// So little of the same thing around says nothing about its tone.
+const FEW: f32 = 0.02;
+
+/// Like `shades`, for what is cut out: what is as bright as a pixel decides about it. Skin next to black shorts may
+/// be a little redder on one of the pictures, which says nothing about the shorts. Without anything alike around,
+/// a color stays as it is.
+fn tones(picture: &Colors, other: &Colors, reach: usize, counts: impl Fn(usize) -> bool + Sync) -> Colors {
+    let (w, h) = (picture.w, picture.h);
+    // Changes slowly, so squares of a few pixels are enough
+    let cell = (reach / 8).max(1);
+    let (cw, ch) = (w.div_ceil(cell), h.div_ceil(cell));
+    let brightness = |c: [f32; 3]| {
+        let level = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]).clamp(0.0, 255.0) / TONE_STEP;
+        (level as usize, level.fract())
+    };
+    // The sum of the differences and their number
+    let mut cells = vec![[[0f32; 4]; TONES]; cw * ch];
+    cells.par_chunks_mut(cw).enumerate().for_each(|(cy, row)| {
+        for y in cy * cell..((cy + 1) * cell).min(h) {
+            for x in 0..w {
+                let i = y * w + x;
+                let d = [0, 1, 2].map(|c| picture.all[i][c] - other.all[i][c]);
+                if d.iter().any(|d| d.abs() >= SHADE) || !counts(i) {
+                    continue;
+                }
+                let (level, part) = brightness(other.all[i]);
+                for (level, part) in [(level, 1.0 - part), (level + 1, part)] {
+                    let sum = &mut row[x / cell][level];
+                    for c in 0..3 {
+                        sum[c] += d[c] * part;
+                    }
+                    sum[3] += part;
+                }
+            }
+        }
+    });
+    let whole = (cell * cell) as f32;
+    let near = reach / cell;
+    let levels: Vec<[Colors; 2]> = (0..TONES)
+        .into_par_iter()
+        .map(|level| {
+            let around = |get: &(dyn Fn([f32; 4]) -> [f32; 3] + Sync)| {
+                let all = cells.iter().map(|c| get(c[level]).map(|n| n / whole)).collect();
+                Colors { w: cw, h: ch, all }.averaged(near).averaged(near)
+            };
+            [around(&|c| [c[0], c[1], c[2]]), around(&|c| [c[3]; 3])]
+        })
+        .collect();
+    let mut all = vec![[0f32; 3]; w * h];
+    all.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let between = |n: usize, end: usize| {
+            let at = ((n as f32 + 0.5) / cell as f32 - 0.5).clamp(0.0, (end - 1) as f32);
+            [(at as usize, 1.0 - at.fract()), ((at as usize + 1).min(end - 1), at.fract())]
+        };
+        let rows = between(y, ch);
+        for (x, out) in row.iter_mut().enumerate() {
+            let (level, part) = brightness(other.all[y * w + x]);
+            let mut sum = [0f32; 4];
+            for (level, part) in [(level, 1.0 - part), (level + 1, part)] {
+                for (cy, by) in rows {
+                    for (cx, bx) in between(x, cw) {
+                        let share = part * by * bx;
+                        let [d, n] = &levels[level];
+                        for c in 0..3 {
+                            sum[c] += d.all[cy * cw + cx][c] * share;
+                        }
+                        sum[3] += n.all[cy * cw + cx][0] * share;
+                    }
+                }
+            }
+            *out = [0, 1, 2].map(|c| sum[c] / (sum[3] + FEW));
+        }
+    });
+    Colors { w, h, all }
+}
+
 /// The parts, and without what is only between them.
 fn differences(picture: &RgbaImage, other: &RgbaImage, back: [u8; 3]) -> (GrayImage, GrayImage) {
     let (w, h) = (picture.width() as usize, picture.height() as usize);
@@ -701,7 +780,7 @@ impl Compared {
             outside.as_raw()[i] == 0 && picture.as_raw()[i * 4 + 3] > 250 && other.as_raw()[i * 4 + 3] > 250
         };
         let reach = (area[2].max(area[3]) / 5).clamp(8, 60) as usize;
-        let shade = shades(&Colors::of(&picture, [110; 3]), &Colors::of(&other, [110; 3]), reach, solid);
+        let shade = tones(&Colors::of(&picture, [110; 3]), &Colors::of(&other, [110; 3]), reach, solid);
         for (pixel, shade) in other.pixels_mut().zip(&shade.all) {
             for c in 0..3 {
                 pixel[c] = (f32::from(pixel[c]) + shade[c]).round().clamp(0.0, 255.0) as u8;
@@ -859,6 +938,33 @@ mod tests {
         assert!(far(&whole[0], &picture(true)) < 40);
         // Also what was painted with an older version, which cut out more
         assert!(compared.widened(&painted, false).pixels().filter(|p| p[0] > 0).count() > 100);
+    }
+
+    /// Skin that is a little redder on the first picture: skin under a thing gets that tone, black shorts between it
+    /// stay black.
+    #[test]
+    fn each_thing_keeps_its_own_tone() {
+        let shorts = |x: u32, y: u32| (40..260).contains(&x) && (100..400).contains(&y);
+        let bare = |x: u32, y: u32| (120..180).contains(&x) && (230..290).contains(&y);
+        let picture = |worn: bool| {
+            RgbaImage::from_fn(300, 500, |x, y| {
+                let line = (x * 7 + y * 3) % 41 < 3;
+                let [r, g, b] = if worn && shorts(x, y) && !bare(x, y) { [45, 43, 48] }
+                    else if !worn && shorts(x, y) { [70, 120, 200] }
+                    else if line { [120, 90, 80] } else { [220, 190, 180] };
+                Rgba(if worn || shorts(x, y) { [r, g, b, 255] } else { [r + 20, g - 10, b - 14, 255] })
+            })
+        };
+        let compared = Compared::aligned(picture(false), picture(true));
+        let painted = GrayImage::from_fn(300, 500, |x, y| Luma([if shorts(x, y) { 255 } else { 0 }]));
+        let [with, _] = compared.cut(&painted, false).unwrap().whole(&compared.picture);
+        for (x, y, now) in with.enumerate_pixels() {
+            let [r, g, b, _] = now.0;
+            let inside = (44..256).contains(&x) && (104..396).contains(&y);
+            if inside && !((116..184).contains(&x) && (226..294).contains(&y)) {
+                assert!(r.abs_diff(45) < 4 && g.abs_diff(43) < 4 && b.abs_diff(48) < 4, "{x} {y} {now:?}");
+            }
+        }
     }
 
     #[test]
