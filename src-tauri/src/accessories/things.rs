@@ -7,6 +7,7 @@ use std::collections::{BinaryHeap, HashSet};
 use image::{GrayImage, RgbaImage};
 
 use super::Colors;
+use crate::mask;
 
 /// A thing is at least this thick, half of it. Thinner ones are lines around it, or strings such as a necklace.
 const THICK: u16 = 5;
@@ -194,8 +195,13 @@ fn lab(c: [f32; 3]) -> [f32; 3] {
     [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
 }
 
-/// The number of the thing on every pixel, from 1 on. 0 is not `found`. `sure`: without what is only between
-/// two things, such as the skin between a pendant and a belt. It would carry one into the other.
+/// Around what differs, in every direction: the edge of a line is too much like the skin to differ. Its double and one.
+const RIM: u32 = 7;
+/// Smaller holes in what differs are parts of it: there both pictures only happen to have the same color.
+const HOLE: usize = 600;
+
+/// The number of the thing on every pixel, from 1 on. 0 is not `found` and not at its edge. `sure`: without what is
+/// only between two things, such as the skin between a pendant and a belt. It would carry one into the other.
 pub(super) fn things(picture: &RgbaImage, found: &GrayImage, sure: &GrayImage) -> Vec<u16> {
     let (w, h) = (picture.width() as usize, picture.height() as usize);
     let colors = Colors::of(picture, [110; 3]).averaged(1);
@@ -234,7 +240,33 @@ pub(super) fn things(picture: &RgbaImage, found: &GrayImage, sure: &GrayImage) -
     for (n, i) in all.iter().enumerate() {
         number[*i] = (n + 1).min(u16::MAX.into()) as u16;
     }
-    labels.iter().map(|l| if *l == NONE { 0 } else { number[*l as usize] }).collect()
+    let mut out: Vec<u16> = labels.iter().map(|l| if *l == NONE { 0 } else { number[*l as usize] }).collect();
+    with_rims(&mut out, found);
+    out
+}
+
+/// Gives the pixels right around the things, and small holes in them, to the closest one. So what is chosen has clean
+/// edges, and nothing has to be added to it later that nobody saw.
+fn with_rims(things: &mut [u16], found: &GrayImage) {
+    let (w, h) = (found.width() as usize, found.height() as usize);
+    let found = mask::above(found, 0);
+    let holes = mask::keep_parts(&mask::invert(&found), |size, edge| !edge && size < HOLE);
+    let room = mask::either(&mask::grow(&found, RIM), &holes);
+    let mut now: Vec<usize> = (0..things.len()).filter(|i| things[*i] > 0).collect();
+    while !now.is_empty() {
+        let mut next = Vec::new();
+        for i in now {
+            let (x, y) = (i % w, i / w);
+            let around = [(x > 0).then(|| i - 1), (x + 1 < w).then_some(i + 1), (y > 0).then(|| i - w), (y + 1 < h).then_some(i + w)];
+            for n in around.into_iter().flatten() {
+                if things[n] == 0 && room.as_raw()[n] > 0 {
+                    things[n] = things[i];
+                    next.push(n);
+                }
+            }
+        }
+        now = next;
+    }
 }
 
 /// Pairs of labels that touch each other with the number of pixels where they do, and how long the edge of each label is.

@@ -68,7 +68,8 @@ impl Project {
         let drawn_as = cutout::open(&from.picture())?;
         let picture = cutout::open(&v.picture())?;
         let field = field(&picture, &drawn_as, &ways(v, &picture, from, &drawn_as), BACK);
-        let chosen = redrawn(&from.painted(a)?, picture.dimensions(), |p| field.apply(p));
+        let (painted, exact) = from.painted(a)?;
+        let chosen = redrawn(&painted, picture.dimensions(), |p| field.apply(p));
 
         // Only this one is worn: the others would be differences, too
         let bare = from.bare(drawn_as)?;
@@ -79,8 +80,9 @@ impl Project {
         let second = if drawn { without } else { with };
         let parts = differences(&picture, &second, BACK);
         let compared = Compared::of(picture, second, parts);
+        let chosen = if exact { chosen } else { compared.widened(&chosen, drawn) };
         let Some(cut) = compared.cut(&chosen, drawn) else { return Ok(false) };
-        let painted = Painted { cut: &cut, compared: &compared, chosen: &chosen, made: Made { second: Source::File } };
+        let painted = Painted { cut: &cut, compared: &compared, chosen: &chosen, made: Made { second: Source::File, exact: true } };
 
         let name = a.name.trim();
         let same = |b: &&Accessory| !b.fixed && b.paint.is_none() && b.name.trim().to_lowercase() == name.to_lowercase();

@@ -275,8 +275,8 @@ pub struct Compared {
     pub other: RgbaImage,
     /// Where they differ: every part has its number from 1 on, 0 is the same.
     pub parts: GrayImage,
-    /// The parts split into things, as they are on the first and on the other picture, see things.rs. Empty
-    /// if there are no parts.
+    /// The parts split into things, as they are on the first and on the other picture, with their edges, see
+    /// things.rs.
     pub things: [Vec<u16>; 2],
 }
 
@@ -297,10 +297,7 @@ impl Compared {
         let [left, top, w, h] = area;
         let width = self.picture.width() as usize;
         let row = |y: u32| (top + y) as usize * width + left as usize;
-        let things = |all: &Vec<u16>| match all.len() {
-            0 => Vec::new(),
-            _ => (0..h).flat_map(|y| &all[row(y)..row(y) + w as usize]).copied().collect(),
-        };
+        let things = |all: &Vec<u16>| (0..h).flat_map(|y| &all[row(y)..row(y) + w as usize]).copied().collect();
         Self {
             picture: imageops::crop_imm(&self.picture, left, top, w, h).to_image(),
             other: imageops::crop_imm(&self.other, left, top, w, h).to_image(),
@@ -630,9 +627,6 @@ fn without_holes(chosen: &GrayImage) -> GrayImage {
 /// Around what was chosen as well, but without the edge of something else that was not chosen: what `larger`
 /// has more stays where nothing differs, or where the same thing was chosen up to `reach` pixels away.
 fn within(things: &[u16], chosen: &GrayImage, mut larger: GrayImage, reach: i64) -> GrayImage {
-    if things.is_empty() {
-        return larger;
-    }
     let (w, h) = (i64::from(chosen.width()), i64::from(chosen.height()));
     larger.par_chunks_mut(w as usize).enumerate().for_each(|(y, row)| {
         for (x, v) in row.iter_mut().enumerate() {
@@ -654,9 +648,9 @@ fn within(things: &[u16], chosen: &GrayImage, mut larger: GrayImage, reach: i64)
 /// What has to be known around something to cut it out.
 const ROOM: u32 = 120;
 
-/// From 0 to 255 over a few pixels.
-fn feathered(m: &GrayImage) -> GrayImage {
-    mask::soften(&mask::soften(m, 0.8), 0.8)
+/// Its edge is where it was, only not jagged.
+fn smoothed(m: &GrayImage) -> GrayImage {
+    mask::soften(m, 0.8)
 }
 
 /// Left, top, width and height of what is not black.
@@ -666,9 +660,9 @@ fn area_of(m: &GrayImage) -> Option<[u32; 4]> {
 }
 
 impl Compared {
-    /// Cuts one out. `chosen` is where it is. `drawn`: the first picture shows it, not the other one. `None` if
-    /// nothing was chosen. This is made again and again while something is painted, so it only looks at what is
-    /// around.
+    /// Cuts one out. `chosen` is where it is, and exactly that is taken. `drawn`: the first picture shows it, not
+    /// the other one. `None` if nothing was chosen. This is made again and again while something is painted, so it
+    /// only looks at what is around.
     pub fn cut(&self, chosen: &GrayImage, drawn: bool) -> Option<Cut> {
         let chosen = &mask::above(chosen, 127);
         let [left, top, w, h] = area_of(chosen)?;
@@ -681,13 +675,18 @@ impl Compared {
         cut.area[1] += top;
         Some(cut)
     }
-    fn cut_here(&self, chosen: &GrayImage, drawn: bool) -> Option<Cut> {
-        let things = &self.things[usize::from(!drawn)];
+    /// What was chosen as well as what is around it and between its parts, but nothing of another thing. For what
+    /// was chosen without its edges: by the numbers of `parts`, or with an older version of this program, which
+    /// cut out more than was painted.
+    pub fn widened(&self, chosen: &GrayImage, drawn: bool) -> GrayImage {
+        let chosen = &mask::above(chosen, 127);
         let closed = without_holes(&mask::shrink(&mask::grow(chosen, 13), 13));
-        let hard = within(things, chosen, mask::grow(&closed, 7), 9);
-        let part = feathered(&hard);
+        within(&self.things[usize::from(!drawn)], chosen, mask::grow(&closed, 7), 9)
+    }
+    fn cut_here(&self, chosen: &GrayImage, drawn: bool) -> Option<Cut> {
+        let part = smoothed(chosen);
         // Where it is put on again it covers the soft edge as well: then the picture is exactly as it was
-        let wide = feathered(&mask::grow(&hard, 13));
+        let wide = smoothed(&mask::grow(chosen, 13));
         let area = area_of(if drawn { &wide } else { &part })?;
         let [x0, y0, x1, y1] = [area[0], area[1], area[0] + area[2], area[1] + area[3]].map(i64::from);
 
@@ -697,7 +696,7 @@ impl Compared {
         let [right, bottom] = [(x1, picture_end(self, 0)), (y1, picture_end(self, 1))].map(|(n, end)| (n + room).min(end) as u32);
         let near = |im: &RgbaImage| imageops::crop_imm(im, left, top, right - left, bottom - top).to_image();
         let (picture, mut other) = (near(&self.picture), near(&self.other));
-        let outside = imageops::crop_imm(&hard, left, top, right - left, bottom - top).to_image();
+        let outside = imageops::crop_imm(chosen, left, top, right - left, bottom - top).to_image();
         let solid = |i: usize| {
             outside.as_raw()[i] == 0 && picture.as_raw()[i * 4 + 3] > 250 && other.as_raw()[i * 4 + 3] > 250
         };
@@ -781,13 +780,15 @@ mod tests {
         a.as_raw().iter().zip(b.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap()
     }
 
-    fn chosen(parts: &GrayImage) -> GrayImage {
-        GrayImage::from_fn(parts.width(), parts.height(), |x, y| Luma([if parts[(x, y)][0] > 0 { 255 } else { 0 }]))
+    /// Everything that differs.
+    fn chosen(compared: &Compared) -> GrayImage {
+        let all = compared.things[0].iter().map(|n| if *n > 0 { 255 } else { 0 }).collect();
+        GrayImage::from_raw(compared.parts.width(), compared.parts.height(), all).unwrap()
     }
 
     fn cut() -> Cut {
         let compared = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
-        compared.cut(&chosen(&compared.parts), true).unwrap()
+        compared.cut(&chosen(&compared), true).unwrap()
     }
 
     #[test]
@@ -798,7 +799,7 @@ mod tests {
             for (x, y, part) in compared.parts.enumerate_pixels() {
                 assert!(part[0] == 0 || inside(x, y, 8), "{x} {y}");
             }
-            let cut = compared.cut(&chosen(&compared.parts), drawn).unwrap();
+            let cut = compared.cut(&chosen(&compared), drawn).unwrap();
             let [with, without] = cut.whole(&compared.picture);
             assert!(far(&with, &figure(true)) < 40 && far(&without, &figure(false)) < 40, "{drawn}");
             assert!(compared.cut(&GrayImage::new(SIZE[0], SIZE[1]), drawn).is_none());
@@ -832,6 +833,32 @@ mod tests {
         assert!(with.get_pixel(150, 140)[1] > 130 && with.get_pixel(150, 140)[0] < 60);
         let belt = (100..200).flat_map(|x| (165..200).map(move |y| (x, y)));
         assert!(belt.into_iter().all(|(x, y)| with.get_pixel(x, y)[2] < 195), "a trace of the belt");
+    }
+
+    /// Something small painted on a pendant brings nothing of what is around it.
+    #[test]
+    fn only_what_was_painted_is_taken() {
+        let picture = |worn: bool| {
+            RgbaImage::from_fn(300, 300, |x, y| {
+                let line = (x * 7 + y * 3) % 41 < 3;
+                Rgba(if worn && (130..170).contains(&x) && (120..160).contains(&y) { [40, 150, 100, 255] }
+                    else if line { [120, 90, 80, 255] } else { [230, 200, 190, 255] })
+            })
+        };
+        let compared = compare(picture(false), &picture(true), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
+        let dot = |x: u32, y: u32| (145..151).contains(&x) && (140..146).contains(&y);
+        let painted = GrayImage::from_fn(300, 300, |x, y| Luma([if dot(x, y) { 255 } else { 0 }]));
+        let [with, _] = compared.cut(&painted, false).unwrap().whole(&compared.picture);
+        for (x, y, now) in with.enumerate_pixels() {
+            let near = (143..153).contains(&x) && (138..148).contains(&y);
+            assert!(near || now == compared.picture.get_pixel(x, y), "{x} {y}");
+        }
+        assert!(with.get_pixel(148, 143)[0] < 60);
+        // One that is taken as a whole has its edges
+        let whole = compared.cut(&chosen(&compared), false).unwrap().whole(&compared.picture);
+        assert!(far(&whole[0], &picture(true)) < 40);
+        // Also what was painted with an older version, which cut out more
+        assert!(compared.widened(&painted, false).pixels().filter(|p| p[0] > 0).count() > 100);
     }
 
     #[test]
@@ -1023,10 +1050,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (p, key) = project(folder.path());
         let compared = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
-        let whole = chosen(&compared.parts);
+        let whole = chosen(&compared);
         let half = GrayImage::from_fn(SIZE[0], SIZE[1], |x, y| Luma([if x < 100 { whole.get_pixel(x, y)[0] } else { 0 }]));
         let cuts = [&whole, &half].map(|c| compared.cut(c, true).unwrap());
-        let made = Made { second: Source::File };
+        let made = Made { second: Source::File, exact: true };
         let painted = |n: usize| Painted { cut: &cuts[n], compared: &compared, chosen: [&whole, &half][n], made: made.clone() };
         assert_eq!(p.add_painted(&key, "Band", true, &painted(0)).unwrap(), 1);
         let mut all = p.version(&key).unwrap().info.accessories;
@@ -1060,9 +1087,9 @@ mod tests {
             let compared = compare(figure(true), &figure(!drawn), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
             let other = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
             let compared = if drawn { compared } else { Compared::aligned(figure(true), other.other) };
-            let whole = chosen(&compared.parts);
+            let whole = chosen(&compared);
             let cut = compared.cut(&whole, drawn).unwrap();
-            let painted = Painted { cut: &cut, compared: &compared, chosen: &whole, made: Made { second: Source::Version(99) } };
+            let painted = Painted { cut: &cut, compared: &compared, chosen: &whole, made: Made { second: Source::Version(99), exact: true } };
             assert_eq!(p.add_painted(&key, "Band", drawn, &painted).unwrap(), id);
             let again = p.reopen_accessory(&key, id).unwrap();
             assert!(again.missing && again.chosen == whole && again.drawn == drawn && again.second == Source::File);
@@ -1094,9 +1121,9 @@ mod tests {
         };
         let to = [add("Bare", false), "alice/standing/other".to_owned()];
         let compared = compare(figure(true), &figure(false), &[Alignment { scale: 1.0, offset: [0.0; 2] }], None);
-        let whole = chosen(&compared.parts);
+        let whole = chosen(&compared);
         let cut = compared.cut(&whole, true).unwrap();
-        let painted = Painted { cut: &cut, compared: &compared, chosen: &whole, made: Made { second: Source::File } };
+        let painted = Painted { cut: &cut, compared: &compared, chosen: &whole, made: Made { second: Source::File, exact: true } };
         let id = p.add_painted(&key, "Band", true, &painted).unwrap();
         let before = [&to[0], &to[1]].map(|k| (file(&p, "project.json"), fs::read(p.version(k).unwrap().folder.join("info.json")).unwrap()));
 

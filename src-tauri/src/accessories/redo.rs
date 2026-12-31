@@ -27,6 +27,9 @@ pub enum Source {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Made {
     pub second: Source,
+    /// Only what was painted was cut out. Older versions of this program took some of what is around it as well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
 }
 
 /// What was cut out, and from what.
@@ -58,12 +61,12 @@ impl Version {
     pub(super) fn redo_files(&self, id: u32) -> [PathBuf; 2] {
         ["chosen", "second"].map(|what| self.folder.join("accessories").join(format!("{id}_{what}.png")))
     }
-    /// What was painted, white.
-    pub(super) fn painted(&self, a: &Accessory) -> Result<GrayImage> {
+    /// What was painted, white, and whether only that was cut out.
+    pub(super) fn painted(&self, a: &Accessory) -> Result<(GrayImage, bool)> {
         let painted = image::open(&self.redo_files(a.id)[0]).ok().map(image::DynamicImage::into_luma8);
         match painted.filter(|p| p.dimensions() == self.info.size.into()) {
-            Some(painted) => Ok(painted),
-            None => Ok(self.cut_area(a, &cutout::open(&self.accessory_file(a.id, a.drawn)).map(Patch)?)),
+            Some(painted) => Ok((painted, a.made.as_ref().is_some_and(|m| m.exact))),
+            None => Ok((self.cut_area(a, &cutout::open(&self.accessory_file(a.id, a.drawn)).map(Patch)?), false)),
         }
     }
     /// About the same, from what was cut out.
@@ -115,10 +118,11 @@ impl Project {
         let picture = cutout::open(&v.picture())?;
         let painted = image::open(&v.redo_files(id)[0]).ok().map(image::DynamicImage::into_luma8);
         let painted = painted.filter(|p| p.dimensions() == picture.dimensions());
-        let (chosen, known) = if let (Some(made), Some(chosen)) = (&a.made, painted) {
-            (chosen, self.compared_with(&v, &picture, id, &made.second)?.map(|c| (c, made.second.clone())))
+        let (chosen, exact, known) = if let (Some(made), Some(chosen)) = (&a.made, painted) {
+            (chosen, made.exact, self.compared_with(&v, &picture, id, &made.second)?.map(|c| (c, made.second.clone())))
         } else {
-            self.reopen_older(&v, a, &picture)?
+            let (chosen, known) = self.reopen_older(&v, a, &picture)?;
+            (chosen, false, known)
         };
         let missing = known.is_none();
         let (compared, second) = match known {
@@ -134,6 +138,8 @@ impl Project {
                 (Compared::aligned(picture, other), Source::File)
             }
         };
+        // It shows all that was cut out, so nothing gets lost when it is saved again
+        let chosen = if exact { chosen } else { compared.widened(&chosen, a.drawn) };
         Ok(Reopened { compared, second, missing, chosen, drawn: a.drawn })
     }
 
@@ -147,7 +153,7 @@ impl Project {
         for other in self.versions()?.into_iter().filter(|o| o.info.id != v.info.id && pose(&o.key) == pose(&v.key)) {
             let source = Source::Version(other.info.id);
             let Some(compared) = self.compared_with(v, picture, a.id, &source)? else { continue };
-            let Some(cut) = compared.cut(&chosen, a.drawn) else { continue };
+            let Some(cut) = compared.cut(&compared.widened(&chosen, a.drawn), a.drawn) else { continue };
             let far = unlike(&old, a.area, cut.without.as_ref().unwrap_or(&cut.with), cut.area);
             if far < best.as_ref().map_or(SAME, |b| b.0) {
                 best = Some((far, compared, source));

@@ -818,7 +818,7 @@ pub fn add_accessory(name: String, on: bool, id: Option<u32>, session: State<Ses
     let mut comparison = lock(&session.comparison);
     let c = comparison.as_ref().ok_or_else(no_picture)?;
     let taken = c.taken.as_ref().ok_or_else(|| Problem::new("nothingChosen", ""))?;
-    let made = Made { second: c.second.clone() };
+    let made = Made { second: c.second.clone(), exact: true };
     let painted = Painted { cut: &taken.cut, compared: &c.compared, chosen: &taken.chosen, made };
     let p = session.project()?;
     match id {

@@ -12,6 +12,8 @@
 //!                                                      what only one of two pictures has, see accessories.rs
 //! cargo run --example cli -- accessory <key> <key or picture> <name> <parts> <own|other> <on|off>
 //!                                                      makes parts that "compare" found switchable
+//! cargo run --example cli -- cut <key> <key or picture> <own|other> <result.png> <painted.png>...
+//!                                                      what the window shows as the result for something painted
 //! cargo run --example cli -- find <folder>             where all characters would move, see find.rs
 //! cargo run --example cli -- closed <folder>           the faces with closed eyes for these, see lids.rs
 //! cargo run --example cli -- find-all                  makes all characters move that were never set up
@@ -147,6 +149,24 @@ fn main() -> Any<()> {
                 }
             }
         }
+        // What is painted is white, in the size of the picture; one result per painted picture: result.png, result-2.png...
+        ["cut", key, second, drawn, result, painted @ ..] if !painted.is_empty() => {
+            let compared = if p.version(second).is_ok() {
+                p.compare_versions(key, second)?
+            } else {
+                p.compare_file(key, Path::new(second))?.0
+            };
+            for (n, painted) in painted.iter().enumerate() {
+                let cut = compared.cut(&image::open(painted)?.into_luma8(), *drawn == "own").ok_or("nothing painted")?;
+                let [with, without] = cut.shown(&compared.picture);
+                let mut all = compared.picture.clone();
+                let part = if *drawn == "own" { without } else { with };
+                image::imageops::replace(&mut all, &part, cut.area[0].into(), cut.area[1].into());
+                let result = Path::new(result);
+                let stem = result.file_stem().unwrap_or_default().to_string_lossy();
+                all.save(if n == 0 { result.to_owned() } else { result.with_file_name(format!("{stem}-{}.png", n + 1)) })?;
+            }
+        }
         // Adds what "compare" found: the numbers of its parts, "own" if the version itself was drawn with it
         ["worn", key, file] => p.version(key)?.worn()?.save(file)?,
         ["bare", key, file] => p.version(key)?.uncovered()?.save(file)?,
@@ -168,7 +188,7 @@ fn main() -> Any<()> {
                 };
                 image::Luma([if parts.iter().any(inside) { 255 } else { 0 }])
             });
-            let cut = compared.cut(&chosen, *drawn == "own").ok_or("nothing chosen")?;
+            let cut = compared.cut(&compared.widened(&chosen, *drawn == "own"), *drawn == "own").ok_or("nothing chosen")?;
             println!("{name} is number {}", p.add_accessory(key, name, *on == "on", &cut)?);
         }
         ["motion", key, motion, hair] => {
