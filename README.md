@@ -44,7 +44,7 @@ my-wallpapers/            the folder to choose in the program
   second-wallpaper/
     ...
 ```
-- The scene is 1920x1080.
+- The scene is 1920x1080. On an ultrawide screen Wallpaper Engine would cut off its top and bottom. The script of the layer "Characters" (`characters_position.js`) shows it smaller there, so all of its height can be seen, and the clock, the media display, the heart, the audio bars and the mouse trail use the whole width. Only a character whose picture reaches a side of the scene is still cut off at the top and bottom, otherwise its end would be seen. Older wallpapers get this for the character whenever something is saved, and for the other parts when it is saved on the page **Display**.
 - `project.json` has a combo property called `charactername`. The program fills it, and adds the ones for the versions and poses. Wallpapers of version 1.14 or older have a property `character` instead and are converted with the next change that is saved.
 - Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
 

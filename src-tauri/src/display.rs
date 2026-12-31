@@ -289,6 +289,118 @@ const BARS_SHADER: Edits = &[
     ),
 ];
 
+/// Until version 2.3.2 the parts only knew the scene. An ultrawide screen shows more at both sides, how much is
+/// decided by `characters_position.js`; without it everything stays where it was.
+const WIDE: [(&str, Edits); 5] = [
+    ("Date/Time", WIDE_CLOCK),
+    ("Media Display", WIDE_MEDIA),
+    ("Heart", WIDE_HEART),
+    (BARS, WIDE_BARS),
+    ("Mouse Trail", WIDE_TRAIL),
+];
+const WIDE_CLOCK: Edits = &[
+    (
+        r#"/** So that something `half` * 2 large does not leave the screen. */
+"#,
+        r#"/** What the screen shows. An ultrawide one shows more at both sides, see the script of "Characters". */
+function visible() {
+	const scene = engine.canvasSize, x = shared.screenWidth || scene.x;
+	return { x, y: scene.y, left: (scene.x - x) / 2 };
+}
+
+/** So that something `half` * 2 large does not leave the screen. */
+"#,
+    ),
+    (
+        r#"	const area = engine.canvasSize;
+	return new Vec3(middleAt("#,
+        r#"	const area = visible();
+	return new Vec3(area.left + middleAt("#,
+    ),
+];
+const WIDE_HEART: Edits = &[
+    (
+        r#"/** So that something `half` * 2 large does not leave the screen. */
+"#,
+        r#"/** What the screen shows. An ultrawide one shows more at both sides, see the script of "Characters". */
+function visible() {
+	const scene = engine.canvasSize, x = shared.screenWidth || scene.x;
+	return { x, y: scene.y, left: (scene.x - x) / 2 };
+}
+
+/** So that something `half` * 2 large does not leave the screen. */
+"#,
+    ),
+    (
+        r#"	const area = engine.canvasSize, w = 78 * size,"#,
+        r#"	const area = visible(), w = 78 * size,"#,
+    ),
+    (
+        r#"	return new Vec3(onScreen(x,"#,
+        r#"	return new Vec3(area.left + onScreen(x,"#,
+    ),
+    (
+        r#"engine.screenResolution.x / engine.canvasSize.x;"#,
+        r#"engine.screenResolution.x / visible().x;"#,
+    ),
+];
+const WIDE_MEDIA: Edits = &[
+    (
+        r#"/** So that something `half` * 2 large does not leave the screen. */
+"#,
+        r#"/** What the screen shows. An ultrawide one shows more at both sides, see the script of "Characters". */
+function visible() {
+	const scene = engine.canvasSize, x = shared.screenWidth || scene.x;
+	return { x, y: scene.y, left: (scene.x - x) / 2 };
+}
+
+/** So that something `half` * 2 large does not leave the screen. */
+"#,
+    ),
+    (
+        r#"	const s = SCALE * size, area = engine.canvasSize;
+	return new Vec3(middleAt("#,
+        r#"	const s = SCALE * size, area = visible();
+	return new Vec3(area.left + middleAt("#,
+    ),
+];
+const WIDE_BARS: Edits = &[
+    (
+        r#"	const screen = engine.canvasSize;
+"#,
+        r#"	// An ultrawide screen shows more at both sides, see the script of "Characters"
+	const scene = engine.canvasSize;
+	const screen = { x: shared.screenWidth || scene.x, y: scene.y };
+	const left = (scene.x - screen.x) / 2;
+"#,
+    ),
+    (
+        r#"	value.x = side === RIGHT ? screen.x - REACH / 2 : side === LEFT ? REACH / 2 : screen.x / 2;
+"#,
+        r#"	value.x = left + (side === RIGHT ? screen.x - REACH / 2 : side === LEFT ? REACH / 2 : screen.x / 2);
+"#,
+    ),
+];
+const WIDE_TRAIL: Edits = &[
+    (
+        r#"	// Pixels of the scene, from the top like in the effect
+	const now = new Vec2(cursor.x, 1080 - cursor.y);
+"#,
+        r#"	// An ultrawide screen shows more at both sides, see the script of "Characters". The layer covers all of it
+	const wide = (shared.screenWidth || 1920) / 1920;
+	thisLayer.scale = new Vec3(wide, wide, 1);
+	// Pixels of the layer, from the top like in the effect
+	const now = new Vec2(960 + (cursor.x - 960) / wide, 540 - (cursor.y - 540) / wide);
+"#,
+    ),
+    (
+        r#"	draw.radius = show.radius = 30 * size;
+"#,
+        r#"	draw.radius = show.radius = 30 * size / wide;
+"#,
+    ),
+];
+
 /// All or nothing: a text that someone changed by hand stays as it is.
 fn edited(text: &str, edits: &[(&str, &str)]) -> Option<String> {
     let mut text = text.replace("\r\n", "\n");
@@ -539,6 +651,16 @@ impl Wallpaper {
         Some(shader)
     }
 
+    /// Lets the parts use the whole width of an ultrawide screen.
+    fn wide_places(&mut self) {
+        for (layer, edits) in WIDE {
+            let Some(origin) = self.part(layer).map(|l| &mut l["origin"]) else { continue };
+            if let Some(new) = origin["script"].as_str().and_then(|script| edited(script, edits)) {
+                origin["script"] = new.into();
+            }
+        }
+    }
+
     /// How the media display gets its color, if its script knows about it.
     fn media_color_settings(&mut self) {
         let knows = |l: &mut Value| l["origin"]["script"].as_str().is_some_and(|s| s.contains(MEDIA_COLOR_MODE));
@@ -707,6 +829,7 @@ impl Project {
         }
         w.opacity_settings(&opacities);
         w.place_settings();
+        w.wide_places();
         w.beat_setting();
         w.media_color_settings();
         w.reaction_settings();
@@ -858,6 +981,33 @@ mod tests {
         p.save_display(&Changes::default()).unwrap();
         assert_eq!(p.load().unwrap().part(BARS).unwrap()["size"], "440.00000 1080.00000");
         assert_eq!(shader(&p), "// mine u_opacity");
+    }
+
+    #[test]
+    fn parts_use_the_whole_width_of_an_ultrawide_screen() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        let new = p.load().unwrap().scene;
+        // As version 2.3.2 wrote it
+        let mut w = p.load().unwrap();
+        for (layer, edits) in WIDE {
+            let origin = &mut w.part(layer).unwrap()["origin"];
+            let old = edited(origin["script"].as_str().unwrap(), &swapped(edits)).unwrap();
+            assert!(!old.contains("screenWidth"));
+            origin["script"] = old.into();
+        }
+        p.save(&mut w).unwrap();
+        for _ in 0..2 {
+            p.save_display(&Changes::default()).unwrap();
+            assert_eq!(p.load().unwrap().scene, new);
+        }
+        let mut w = p.load().unwrap();
+        w.part("Heart").unwrap()["origin"]["script"] = "// mine\nconst area = engine.canvasSize;".into();
+        p.save(&mut w).unwrap();
+        p.save_display(&Changes::default()).unwrap();
+        assert_eq!(p.load().unwrap().part("Heart").unwrap()["origin"]["script"], "// mine\nconst area = engine.canvasSize;");
     }
 
     #[test]
