@@ -548,6 +548,7 @@ impl Wallpaper {
             return Err(Problem::new("notThisWallpaper", folder.display()));
         }
         w.unpack();
+        w.rename_heart();
         Ok(w)
     }
     pub(crate) fn objects(&self) -> &Vec<Value> {

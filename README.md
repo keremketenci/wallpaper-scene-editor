@@ -46,6 +46,7 @@ my-wallpapers/            the folder to choose in the program
 ```
 - The scene is 1920x1080. On an ultrawide screen Wallpaper Engine would cut off its top and bottom. The script of the layer "Characters" (`characters_position.js`) shows it smaller there, so all of its height can be seen, and the clock, the media display, the heart, the audio bars and the mouse trail use the whole width. Only a character whose picture reaches a side of the scene is still cut off at the top and bottom, otherwise its end would be seen. Older wallpapers get this for the character whenever something is saved, and for the other parts when it is saved on the page **Display**.
 - `project.json` has a combo property called `charactername`. The program fills it, and adds the ones for the versions and poses. Wallpapers of version 1.14 or older have a property `character` instead and are converted with the next change that is saved.
+- The property that shows the heart is called `heart`. Until version 2.4.0 it was `audioresponsiveheart`, and its category **Audio Responsive Heart**. The next change that is saved renames both. Whoever switched the heart on or off in Wallpaper Engine has to do it once again.
 - Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
 
 Wallpapers from the Workshop that are not set up like this cannot be opened yet. Video, web and application wallpapers do not work.

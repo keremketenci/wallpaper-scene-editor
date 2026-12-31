@@ -368,7 +368,7 @@
     "settings": {
       "datetime": "Show",
       "mediadisplay": "Show",
-      "audioresponsiveheart": "Show",
+      "heart": "Show",
       "audiobars": "Show",
       "mousetrail": "Show",
       "style": "Look",

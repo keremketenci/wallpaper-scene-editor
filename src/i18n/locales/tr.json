@@ -368,7 +368,7 @@
     "settings": {
       "datetime": "Göster",
       "mediadisplay": "Göster",
-      "audioresponsiveheart": "Göster",
+      "heart": "Göster",
       "audiobars": "Göster",
       "mousetrail": "Göster",
       "style": "Görünüm",

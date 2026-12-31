@@ -87,7 +87,7 @@
 				"type" : "slider",
 				"value" : 0.3
 			},
-			"audioresponsiveheart" : {
+			"heart" : {
 				"index" : 32,
 				"order" : 142,
 				"text" : "Show heart",
@@ -274,7 +274,7 @@
 				"index" : 31,
 				"open" : false,
 				"order" : 141,
-				"text" : "Audio Responsive Heart",
+				"text" : "Heart",
 				"type" : "group",
 				"value" : ""
 			},
@@ -302,7 +302,7 @@
 				"value" : ""
 			},
 			"heartcolor" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"index" : 33,
 				"order" : 143,
 				"text" : "Color",
@@ -310,7 +310,7 @@
 				"value" : "0.9294117647058824 0.1607843137254902 0.32941176470588235"
 			},
 			"heartlayer" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"index" : 35,
 				"options" : [
 					{
@@ -328,7 +328,7 @@
 				"value" : "2"
 			},
 			"heartsize" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"fraction" : true,
 				"index" : 34,
 				"max" : 8,
@@ -523,7 +523,7 @@
 				"value" : 1
 			},
 			"heartopacity" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"fraction" : true,
 				"index" : 0,
 				"max" : 1,
@@ -642,7 +642,7 @@
 				"value" : 7.6
 			},
 			"heartposx" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"fraction" : true,
 				"index" : 0,
 				"max" : 100,
@@ -655,7 +655,7 @@
 				"value" : 16.55
 			},
 			"heartposy" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"fraction" : true,
 				"index" : 0,
 				"max" : 100,
@@ -668,7 +668,7 @@
 				"value" : 44.7
 			},
 			"heartbeat" : {
-				"condition" : "audioresponsiveheart.value",
+				"condition" : "heart.value",
 				"index" : 0,
 				"order" : 149,
 				"text" : "Audio responsive",

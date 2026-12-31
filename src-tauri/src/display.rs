@@ -23,19 +23,23 @@ const SETTINGS: [&str; 38] = [
     "datetimeseconds", "datetimelayer",
     "mediadisplay", "mediadisplaystyle", "mediadisplaydirection", "mediadisplaysize", "mediadisplayopacity",
     "mediadisplaycolormode", "mediadisplaycolor", "mediadisplaylayer",
-    "audioresponsiveheart", "heartcolor", "heartsize", "heartopacity", "heartlayer", HEART_BEAT,
+    HEART_SWITCH, "heartcolor", "heartsize", "heartopacity", "heartlayer", HEART_BEAT,
     "audiobars", "audiobarside", "audiobarlayer", "audiobarcolor", "audiobaropacity", "audiobarcount",
     "audiobarspacing",
     "mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength",
     "mousereaction", "mousereactionstrength", "mousereactionspeed",
 ];
+/// The switch of the heart, and what it and its category were called until version 2.4.0, when it always beat with
+/// the music.
+const HEART_SWITCH: &str = "heart";
+const OLD_HEART: [&str; 2] = ["audioresponsiveheart", "Audio Responsive Heart"];
 /// Whether the heart beats with the music.
 const HEART_BEAT: &str = "heartbeat";
 /// An opacity, the setting it comes after and the switch of its part.
 const OPACITIES: [(&str, &str, &str); 4] = [
     ("datetimeopacity", "datetimesize", "datetime"),
     ("mediadisplayopacity", "mediadisplaysize", "mediadisplay"),
-    ("heartopacity", "heartsize", "audioresponsiveheart"),
+    ("heartopacity", "heartsize", HEART_SWITCH),
     ("audiobaropacity", "audiobarcolor", "audiobars"),
 ];
 /// The layers that can be moved: name of the part, of the layer and the start of its settings.
@@ -536,7 +540,37 @@ fn place_of(name: &str, part: &str, properties: &Map<String, Value>, [x, y]: [f6
     [value(x, w, 1920.0), value(y, h, 1080.0)]
 }
 
+/// Also in conditions and in scripts that were changed by hand.
+fn replace_everywhere(all: &mut Value, old: &str, new: &str) {
+    match all {
+        Value::String(text) if text.contains(old) => *text = text.replace(old, new),
+        Value::Array(all) => all.iter_mut().for_each(|v| replace_everywhere(v, old, new)),
+        Value::Object(all) => all.values_mut().for_each(|v| replace_everywhere(v, old, new)),
+        _ => {}
+    }
+}
+
 impl Wallpaper {
+    /// The heart of a wallpaper from version 2.4.0 or older gets its new name, at the same place and with its value.
+    pub(crate) fn rename_heart(&mut self) {
+        let [old, old_text] = OLD_HEART;
+        let Some(properties) = self.project["general"]["properties"].as_object_mut() else { return };
+        if !properties.contains_key(old) || properties.contains_key(HEART_SWITCH) {
+            return;
+        }
+        *properties = std::mem::take(properties)
+            .into_iter()
+            .map(|(name, p)| (if name == old { HEART_SWITCH.to_owned() } else { name }, p))
+            .collect();
+        for p in properties.values_mut() {
+            if p["type"] == "group" && p["text"] == old_text {
+                p["text"] = "Heart".into();
+            }
+            replace_everywhere(p, old, HEART_SWITCH);
+        }
+        replace_everywhere(&mut self.scene, old, HEART_SWITCH);
+    }
+
     pub(crate) fn renew_order(&mut self) {
         for layer in self.objects_mut() {
             let Some(script) = layer["origin"]["script"].as_str().filter(|s| s.contains(ORDER[0])) else { continue };
@@ -955,6 +989,51 @@ mod tests {
             old[name]["order"] = new[name]["order"].clone();
             assert_eq!(old[name], new[name]);
         }
+    }
+
+    #[test]
+    fn the_heart_of_an_older_wallpaper_gets_its_new_name() {
+        let top = tempfile::tempdir().unwrap();
+        let root = top.path().join("one");
+        Project::create(&root, "One", Start::CharacterStage).unwrap();
+        let p = Project::open(&root).unwrap();
+        p.save_display(&Changes { settings: json!({ "heart": true }).as_object().unwrap().clone(), ..Default::default() }).unwrap();
+        let new = p.load().unwrap();
+        assert_eq!(new.project["general"]["properties"]["groupheart"]["text"], "Heart");
+
+        // As version 2.4.0 wrote it
+        let files = ["project.json", "scene.json"].map(|file| p.wallpaper().join(file));
+        let [name, text] = OLD_HEART;
+        for path in &files {
+            let old = fs::read_to_string(path).unwrap();
+            let old = old
+                .replace("\"heart\" : {", &format!("\"{name}\" : {{"))
+                .replace("heart.value", &format!("{name}.value"))
+                .replace("\"user\" : \"heart\"", &format!("\"user\" : \"{name}\""))
+                .replace("\"text\" : \"Heart\"", &format!("\"text\" : \"{text}\""));
+            assert!(old.contains(name));
+            fs::write(path, old).unwrap();
+        }
+        let before = files.each_ref().map(|path| fs::read(path).unwrap());
+        assert_eq!(p.display().unwrap().settings["heart"].value, json!(true));
+        assert_eq!(files.each_ref().map(|path| fs::read(path).unwrap()), before, "looking changes nothing");
+
+        p.save_display(&Changes::default()).unwrap();
+        for path in &files {
+            let now = fs::read_to_string(path).unwrap();
+            assert!(!now.contains(name) && !now.contains(text));
+        }
+        let now = p.load().unwrap();
+        assert_eq!((&now.scene, &now.project), (&new.scene, &new.project));
+        let names = |w: &Wallpaper| w.project["general"]["properties"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&now), names(&new));
+
+        // A setting of the user with the new name stays
+        let mut own = now;
+        own.project["general"]["properties"][name] = json!({ "text": "Mine", "type": "bool", "value": true });
+        let same = own.project.clone();
+        own.rename_heart();
+        assert_eq!(own.project, same);
     }
 
     #[test]

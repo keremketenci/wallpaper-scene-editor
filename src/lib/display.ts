@@ -27,7 +27,7 @@ export const PARTS: Record<Part, string[]> = {
     "mediadisplay", "mediadisplaystyle", "mediadisplaysize", "mediadisplayopacity", "mediadisplaycolormode",
     "mediadisplaycolor", "mediadisplaydirection", "mediadisplaylayer",
   ],
-  heart: ["audioresponsiveheart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "heartbeat"],
+  heart: ["heart", "heartsize", "heartopacity", "heartcolor", "heartlayer", "heartbeat"],
   bars: ["audiobars", "audiobarside", "audiobaropacity", "audiobarcolor", "audiobarcount", "audiobarspacing", "audiobarlayer"],
   trail: ["mousetrail", "mousetrailcolor", "mousetrailsize", "mousetraillength"],
   reaction: ["mousereaction", "mousereactionstrength", "mousereactionspeed"],
