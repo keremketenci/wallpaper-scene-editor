@@ -196,7 +196,7 @@
     "version": "Versiyonun adı",
     "versionHint": "Soldaki listede görünen ad. Buna örneğin \"White bikini\" adını verirsen \"Original\" aynı pozun yeni bir görseli için boşa çıkar. Wallpaper Engine'deki ayarları aynı kalır.",
     "name": "\"Change automatically\"deki adı",
-    "nameHint": "Wallpaper Engine'deki listelerde karakter, poz ve versiyon ayrı ayrı görünür. Bu uzun ad ise her resmin tek tek dışarıda bırakılabildiği \"Change automatically\" ayarının altında yazar.",
+    "nameHint": "Wallpaper Engine'deki listelerde karakter, versiyon ve poz ayrı ayrı görünür. Bu uzun ad ise her resmin tek tek dışarıda bırakılabildiği \"Change automatically\" ayarının altında yazar.",
     "position": "Konum ve boyut",
     "save": "Değişiklikleri kaydet",
     "saved": "Kaydedildi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",

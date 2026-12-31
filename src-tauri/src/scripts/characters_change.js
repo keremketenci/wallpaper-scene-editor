@@ -1,12 +1,12 @@
 'use strict';
-// Shows the picture that is chosen with "Remove character", "Character", "Pose" and "Version", or with the
+// Shows the picture that is chosen with "Remove character", "Character", "Version" and "Pose", or with the
 // category "Change Automatically" another one after some time or at every start. Written by Wallpaper Scene
 // Editor. The other scripts read from "shared" which one is shown.
 // The layers of each version, by its number: the picture, then what it holds. Only those of the version
 // that is shown are loaded: all of them together need far too much video memory. Wallpaper Engine publishes
 // the files that are named below.
 const LAYERS = %s;
-// The setting with the poses of each character; for each pose the setting with its versions, and their numbers
+// The setting with the versions of each character; for each version the setting with its poses, and their numbers
 const CHOICES = %choices;
 const FADE = 0.6;
 let loaded = [], others = []; // others: below this layer all the time
@@ -53,10 +53,10 @@ function atStart(list, random) {
 // What is remembered may be gone after a change in the program: then the first one
 function chosenBy(settings) {
 	if (settings.removecharacter === true) return 'none';
-	const [poseSetting, poses] = CHOICES[settings.charactername] || Object.values(CHOICES)[0];
-	const [versionSetting, versions] = poses[settings[poseSetting]] || Object.values(poses)[0];
-	const id = String(settings[versionSetting]);
-	return versions.includes(id) ? id : versions[0];
+	const [versionSetting, versions] = CHOICES[settings.charactername] || Object.values(CHOICES)[0];
+	const [poseSetting, poses] = versions[settings[versionSetting]] || Object.values(versions)[0];
+	const id = String(settings[poseSetting]);
+	return poses.includes(id) ? id : poses[0];
 }
 function wanted(settings) {
 	const list = Object.keys(LAYERS).filter((id) => settings['characterchange' + id] !== false);

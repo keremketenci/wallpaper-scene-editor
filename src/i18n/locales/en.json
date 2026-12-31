@@ -196,7 +196,7 @@
     "version": "Name of the version",
     "versionHint": "The name in the list on the left. Give this one another name, for example \"White bikini\", and \"Original\" is free for a new picture of the same pose. The settings in Wallpaper Engine stay.",
     "name": "Name in \"Change automatically\"",
-    "nameHint": "The lists in Wallpaper Engine show the character, the pose and the version. This longer name is below \"Change automatically\", where every picture can be left out.",
+    "nameHint": "The lists in Wallpaper Engine show the character, the version and the pose. This longer name is below \"Change automatically\", where every picture can be left out.",
     "position": "Position and size",
     "save": "Save changes",
     "saved": "Saved. To see it in Wallpaper Engine, click another wallpaper and then this one again.",

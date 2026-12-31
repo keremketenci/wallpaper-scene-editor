@@ -166,7 +166,7 @@ mod tests {
             assert!(p.has_asset(&(v.asset() + part)), "{part}");
         }
         let properties = &w.project["general"]["properties"];
-        assert_eq!((&properties["charactersize1"]["value"], &properties["version_alice__standing"]["options"][0]["label"]), (&1.5.into(), &"White bikini".into()));
+        assert_eq!((&properties["charactersize1"]["value"], &properties["version_alice"]["options"][0]["label"]), (&1.5.into(), &"White bikini".into()));
         assert_eq!(p.photos().unwrap()[0].key.as_deref(), Some(key.as_str()));
         assert_eq!(p.photo(&p.photos().unwrap()[0].name).unwrap(), (shot(&key), 640));
 

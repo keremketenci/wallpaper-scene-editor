@@ -1004,11 +1004,11 @@ pub(crate) mod tests {
         let condition = |w: &Wallpaper, name: &str| w.project["general"]["properties"][name]["condition"].clone();
         assert_eq!(
             condition(&w, SWITCH),
-            "!removecharacter.value && (charactername.value == 'alice' && pose_alice.value == 'standing' || characterchange.value != 'off')",
+            "!removecharacter.value && (charactername.value == 'alice' && pose_alice__original.value == '1' || characterchange.value != 'off')",
         );
         assert_eq!(
             condition(&w, "motionhairstrength"),
-            "!removecharacter.value && (charactername.value == 'alice' && pose_alice.value == 'standing' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
+            "!removecharacter.value && (charactername.value == 'alice' && pose_alice__original.value == '1' || characterchange.value != 'off') && charactermotion.value && motionfinetune.value == 'motionhair'",
         );
         // A wallpaper from before there was a rhythm: it gets its place in between
         let orders = |w: &Wallpaper| -> Vec<i64> {
@@ -1057,7 +1057,7 @@ pub(crate) mod tests {
         let w = p.load().unwrap();
         assert_eq!(
             condition(&w, SWITCH),
-            "!removecharacter.value && (charactername.value == 'alice' && pose_alice.value == 'standing' && version_alice__standing.value == '1' || charactername.value == 'alice' && pose_alice.value == 'standing' && version_alice__standing.value == '3' || characterchange.value != 'off')",
+            "!removecharacter.value && (charactername.value == 'alice' && version_alice.value == 'original' && pose_alice__original.value == '1' || charactername.value == 'alice' && version_alice.value == 'red-dress' || characterchange.value != 'off')",
         );
         assert!(add("Lying", "Original", &plain(100, 200, 30), [0, 0, 100, 200]).motion().unwrap().is_none());
 

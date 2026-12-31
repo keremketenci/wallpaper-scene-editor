@@ -1676,8 +1676,8 @@ mod tests {
         let both = [
             "98 groupbackground", "99 backgroundcolor", "100 groupcharacter", "101 removecharacter",
             "102 characterchange", "103 characterchangerandom", "104 characterchange1", "105 characterchange2",
-            "106 charactername", "107 pose_alice", "107 pose_bob", "108 version_alice__standing",
-            "108 version_bob__standing", "109 characterposx1", "109 characterposx2", "110 characterposy1",
+            "106 charactername", "107 version_alice", "107 version_bob", "108 pose_alice__original",
+            "108 pose_bob__original", "109 characterposx1", "109 characterposx2", "110 characterposy1",
             "110 characterposy2", "111 charactersize1", "111 charactersize2", "112 headingaccessories",
             "113 cigarette", "113 cigaretteshow1", "113 cigaretteshow2", "114 cigaretteposx1", "114 cigaretteposx2",
             "115 cigaretteposy1", "115 cigaretteposy2", "116 cigarettesize1", "116 cigarettesize2",

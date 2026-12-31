@@ -1,5 +1,5 @@
-//! Which picture is shown in Wallpaper Engine: "Remove character", "Character", "Pose" and "Version". Every
-//! character has its own list of poses and every pose its own list of versions, only the chosen one's are shown.
+//! Which picture is shown in Wallpaper Engine: "Remove character", "Character", "Version" and "Pose". Every
+//! character has its own list of versions and every version its own list of poses, only the chosen one's are shown.
 //! `characters_change.js` puts them together and shows the layer.
 
 use std::path::Path;
@@ -26,32 +26,46 @@ fn parts(v: &Version) -> [&str; 3] {
 }
 
 /// Folder names have single dashes, a setting must not have any.
-fn pose_setting(v: &Version) -> String {
-    format!("{POSE}{}", parts(v)[0].replace('-', "_"))
+fn setting_name(parts: &[&str]) -> String {
+    parts.join("__").replace('-', "_")
 }
 
+/// The versions of a character, its values are the names of the folders.
 fn version_setting(v: &Version) -> String {
-    let [who, pose, _] = parts(v).map(|p| p.replace('-', "_"));
-    format!("{VERSION}{who}__{pose}")
+    format!("{VERSION}{}", setting_name(&parts(v)[..1]))
+}
+
+/// The poses that a character has in this version, its values are the numbers.
+fn pose_setting(v: &Version) -> String {
+    let [who, _, version] = parts(v);
+    format!("{POSE}{}", setting_name(&[who, version]))
+}
+
+/// Up to version 2.2.0 the pose came first: a list with the poses of a character, and one with the versions of
+/// each pose and their numbers.
+fn old_settings(v: &Version) -> [String; 2] {
+    let all = parts(v);
+    [format!("{POSE}{}", setting_name(&all[..1])), format!("{VERSION}{}", setting_name(&all[..2]))]
 }
 
 fn same_character(a: &Version, b: &Version) -> bool {
     parts(a)[0] == parts(b)[0]
 }
 
-fn same_pose(a: &Version, b: &Version) -> bool {
-    parts(a)[..2] == parts(b)[..2]
+/// The same character in the same version, in any pose.
+fn same_version(a: &Version, b: &Version) -> bool {
+    same_character(a, b) && parts(a)[2] == parts(b)[2]
 }
 
 /// The condition of a setting that belongs to the version with this number: it is the chosen one.
 pub(crate) fn when(versions: &[Version], id: &str) -> String {
     let Some(v) = versions.iter().find(|v| v.value() == id) else { return "false".into() };
     let mut all = vec![format!("{WHO}.value == '{}'", parts(v)[0])];
-    if versions.iter().any(|o| same_character(o, v) && !same_pose(o, v)) {
-        all.push(format!("{}.value == '{}'", pose_setting(v), parts(v)[1]));
+    if versions.iter().any(|o| same_character(o, v) && !same_version(o, v)) {
+        all.push(format!("{}.value == '{}'", version_setting(v), parts(v)[2]));
     }
-    if versions.iter().filter(|o| same_pose(o, v)).count() > 1 {
-        all.push(format!("{}.value == '{id}'", version_setting(v)));
+    if versions.iter().filter(|o| same_version(o, v)).count() > 1 {
+        all.push(format!("{}.value == '{id}'", pose_setting(v)));
     }
     all.join(" && ")
 }
@@ -90,7 +104,8 @@ impl Wallpaper {
 
     /// Whether this version, with its number, can be chosen.
     pub(crate) fn lists(&self, v: &Version) -> bool {
-        [&version_setting(v), OLD].iter().any(|name| {
+        let [_, before] = old_settings(v);
+        [&pose_setting(v), &before, OLD].iter().any(|name| {
             let options = self.project["general"]["properties"][*name]["options"].as_array();
             options.is_some_and(|all| all.iter().any(|o| o["value"] == v.value()))
         })
@@ -102,10 +117,16 @@ impl Wallpaper {
             return Some(v);
         }
         let who = versions.iter().find(|v| *self.choice(WHO) == parts(v)[0]).or(versions.first())?;
-        let mut poses = versions.iter().filter(|v| same_character(v, who));
-        let pose = poses.find(|v| *self.choice(&pose_setting(v)) == parts(v)[1]).unwrap_or(who);
-        let mut all = versions.iter().filter(|v| same_pose(v, pose));
-        Some(all.find(|v| *self.choice(&version_setting(v)) == v.value()).unwrap_or(pose))
+        let own = || versions.iter().filter(|v| same_character(v, who));
+        // The number still finds it after the version got another name
+        if let Some(version) = self.choice(&version_setting(who)).as_str() {
+            let number = self.choice(&format!("{POSE}{}", setting_name(&[parts(who)[0], version])));
+            let named = || own().find(|v| parts(v)[2] == version);
+            return Some(own().find(|v| *number == v.value()).or_else(named).unwrap_or(who));
+        }
+        let mut before = own().filter(|v| *self.choice(&old_settings(v)[0]) == parts(v)[1]).peekable();
+        let pose = before.peek().copied().unwrap_or(who);
+        Some(before.find(|v| *self.choice(&old_settings(v)[1]) == v.value()).unwrap_or(pose))
     }
 
     /// The numbers of the versions that appear when their character is picked, one for each character.
@@ -139,7 +160,7 @@ impl Wallpaper {
     pub(crate) fn make_default(&mut self, versions: &[Version], v: &Version, start: bool) {
         // An older wallpaper has one list for all
         self.choices(versions);
-        let mut values = vec![(pose_setting(v), json!(parts(v)[1])), (version_setting(v), json!(v.value()))];
+        let mut values = vec![(version_setting(v), json!(parts(v)[2])), (pose_setting(v), json!(v.value()))];
         if start {
             values.extend([(WHO.to_owned(), json!(parts(v)[0])), (REMOVE.to_owned(), json!(false))]);
         }
@@ -148,16 +169,16 @@ impl Wallpaper {
         }
     }
 
-    /// For the script: the setting with the poses of every character, and for each pose the setting with its
-    /// versions and their numbers.
+    /// For the script: the setting with the versions of every character, and for each version the setting with its
+    /// poses and their numbers.
     pub(crate) fn choice_table(versions: &[Version]) -> Value {
         let mut table = Map::new();
         for v in versions {
-            let [who, pose, _] = parts(v);
-            let entry = table.entry(who).or_insert_with(|| json!([pose_setting(v), {}]));
-            let list = &mut entry[1][pose];
+            let [who, _, version] = parts(v);
+            let entry = table.entry(who).or_insert_with(|| json!([version_setting(v), {}]));
+            let list = &mut entry[1][version];
             if list.is_null() {
-                *list = json!([version_setting(v), []]);
+                *list = json!([pose_setting(v), []]);
             }
             list[1].as_array_mut().expect("made above").push(v.value().into());
         }
@@ -170,14 +191,9 @@ impl Wallpaper {
         let chosen = self.chosen(versions).cloned();
         let old = self.choice(OLD).as_str().map(str::to_owned);
         let removed = old.as_deref() == Some("none") || *self.choice(REMOVE) == true;
-        let kept = |w: &Self, same: &[&Version], setting: &str, value: fn(&Version) -> String| {
-            let now = chosen.as_ref().and_then(|c| same.iter().find(|v| v.key == c.key));
-            let before = same.iter().find(|v| *w.choice(setting) == value(v));
-            now.or(before).or(same.first()).map_or_else(String::new, |v| value(v))
-        };
         let option = |label: &str, value: String| json!({ "label": label, "value": value });
         let who = |v: &Version| parts(v)[0].to_owned();
-        let pose = |v: &Version| parts(v)[1].to_owned();
+        let version = |v: &Version| parts(v)[2].to_owned();
 
         let characters = first_of(versions.iter(), same_character);
         let options = characters.iter().map(|v| option(&v.info.character, who(v))).collect();
@@ -185,24 +201,24 @@ impl Wallpaper {
         let mut lists = vec![(REMOVE.to_owned(), 0, json!({ "index": 0, "text": "Remove character", "type": "bool", "value": removed }))];
         lists.push((WHO.to_owned(), 1, combo("Character", options, &value)));
         for first in &characters {
-            let name = pose_setting(first);
-            let poses = first_of(versions.iter().filter(|v| same_character(v, first)), same_pose);
-            let options = poses.iter().map(|v| option(&v.info.pose, pose(v))).collect();
-            // The chosen version may not be the first one of its pose
-            let now = chosen.as_ref().filter(|c| same_character(c, first)).map(pose);
-            let value = now.unwrap_or_else(|| kept(self, &poses, &name, |v| parts(v)[1].to_owned()));
-            let mut list = combo("Pose", options, &value);
+            let own: Vec<Version> = versions.iter().filter(|v| same_character(v, first)).cloned().collect();
+            let now = self.chosen(&own).unwrap_or(first);
+            let names = first_of(own.iter(), same_version);
+            let options = names.iter().map(|v| option(&v.info.version, version(v))).collect();
+            let mut list = combo("Version", options, &version(now));
             let here = format!("{WHO}.value == '{}'", who(first));
             list["condition"] = here.clone().into();
-            lists.push((name, 2, list));
-            for of in &poses {
-                let name = version_setting(of);
-                let all: Vec<&Version> = versions.iter().filter(|v| same_pose(v, of)).collect();
-                let options = all.iter().map(|v| option(&v.info.version, v.value())).collect();
-                let mut list = combo("Version", options, &kept(self, &all, &name, Version::value));
-                list["condition"] = match poses.len() {
+            lists.push((version_setting(first), 2, list));
+            for of in &names {
+                let name = pose_setting(of);
+                let all: Vec<&Version> = own.iter().filter(|v| same_version(v, of)).collect();
+                let options = all.iter().map(|v| option(&v.info.pose, v.value())).collect();
+                let before = all.iter().find(|v| *self.choice(&name) == v.value());
+                let value = if same_version(now, of) { now } else { before.unwrap_or(of) };
+                let mut list = combo("Pose", options, &value.value());
+                list["condition"] = match names.len() {
                     1 => here.clone(),
-                    _ => format!("{here} && {}.value == '{}'", pose_setting(of), pose(of)),
+                    _ => format!("{here} && {}.value == '{}'", version_setting(of), version(of)),
                 }
                 .into();
                 lists.push((name, 3, list));
@@ -234,6 +250,25 @@ impl Wallpaper {
                     text = text.replace(&format!("{OLD}.value != '{id}'"), &format!("!({new})"));
                 }
                 setting["condition"] = text.into();
+            }
+        }
+        // Conditions with the lists from when the pose came first
+        let one_of = |same: &dyn Fn(&Version) -> bool| -> String {
+            let all: Vec<_> = versions.iter().filter(|v| same(v)).map(|v| format!("({})", when(versions, &v.value()))).collect();
+            format!("({})", all.join(" || "))
+        };
+        for v in versions {
+            let [poses, numbers] = old_settings(v);
+            let old = [
+                (poses, parts(v)[1].to_owned(), one_of(&|o| parts(o)[..2] == parts(v)[..2])),
+                (numbers, v.value(), one_of(&|o| o.key == v.key)),
+            ];
+            for (name, value, new) in &old {
+                for setting in properties.values_mut() {
+                    let Some(text) = setting["condition"].as_str().filter(|c| c.contains(name.as_str())) else { continue };
+                    let text = text.replace(&format!("{name}.value == '{value}'"), new);
+                    setting["condition"] = text.replace(&format!("{name}.value != '{value}'"), &format!("!{new}")).into();
+                }
             }
         }
         properties.retain(|name, _| ![POSE, VERSION].iter().any(|start| name.starts_with(start)));
@@ -321,24 +356,27 @@ mod tests {
         add("Lara Croft", "Standing", "Red dress");
         add("Bob", "Standing", "Original");
         assert_eq!(list(WHO), ("Bob=bob,Lara Croft=lara-croft".into(), "lara-croft".into()));
-        assert_eq!(list("pose_lara_croft"), ("Standing=standing,On her knees=on-her-knees".into(), "standing".into()));
-        assert_eq!(list("version_lara_croft__standing"), ("Original=1,Red dress=3".into(), "1".into()));
+        assert_eq!(list("version_lara_croft"), ("Original=original,Red dress=red-dress".into(), "original".into()));
+        assert_eq!(list("pose_lara_croft__original"), ("Standing=1,On her knees=2".into(), "1".into()));
+        assert_eq!(list("pose_lara_croft__red_dress"), ("Standing=3".into(), "3".into()));
         assert_eq!(shown(), ["lara-croft/standing_original"]);
         let here = "!removecharacter.value && charactername.value == 'lara-croft'";
-        assert_eq!(settings()["pose_lara_croft"]["condition"], here);
-        assert_eq!(settings()["version_lara_croft__on_her_knees"]["condition"], format!("{here} && pose_lara_croft.value == 'on-her-knees'"));
-        assert_eq!(settings()["characterposx2"]["condition"], format!("{here} && pose_lara_croft.value == 'on-her-knees'"));
-        assert_eq!(settings()["characterposx3"]["condition"], format!("{here} && pose_lara_croft.value == 'standing' && version_lara_croft__standing.value == '3'"));
+        assert_eq!(settings()["version_lara_croft"]["condition"], here);
+        assert_eq!(settings()["pose_lara_croft__red_dress"]["condition"], format!("{here} && version_lara_croft.value == 'red-dress'"));
+        assert_eq!(settings()["characterposx2"]["condition"], format!("{here} && version_lara_croft.value == 'original' && pose_lara_croft__original.value == '2'"));
+        assert_eq!(settings()["characterposx3"]["condition"], format!("{here} && version_lara_croft.value == 'red-dress'"));
+        let places = ["charactername", "version_lara_croft", "pose_lara_croft__original", "characterposx1"].map(|name| order(&settings()[name]));
+        assert!(places.is_sorted_by(|a, b| a < b), "{places:?}");
 
         // What was chosen in the editor stays with every change
         let mut w = p.load().unwrap();
-        w.project["general"]["properties"]["version_lara_croft__standing"]["value"] = "3".into();
+        w.project["general"]["properties"]["version_lara_croft"]["value"] = "red-dress".into();
         w.project["general"]["properties"][REMOVE]["value"] = true.into();
         p.save(&mut w).unwrap();
         assert!(shown().is_empty());
         w.project["general"]["properties"][REMOVE]["value"] = false.into();
         p.save(&mut w).unwrap();
-        assert_eq!((shown(), list("version_lara_croft__standing").1), (vec!["lara-croft/standing_red-dress".to_owned()], "3".into()));
+        assert_eq!((shown(), list("version_lara_croft").1), (vec!["lara-croft/standing_red-dress".to_owned()], "red-dress".into()));
         let now = settings();
 
         // The default character, and the version each one starts with
@@ -350,13 +388,71 @@ mod tests {
         assert_eq!(defaults(), ("3".into(), vec!["4".to_owned(), "3".to_owned()]));
         p.make_default("lara-croft/on-her-knees/original", false).unwrap();
         assert_eq!(defaults(), ("2".into(), vec!["4".to_owned(), "2".to_owned()]));
-        assert_eq!(list("version_lara_croft__standing").1, "3");
+        assert_eq!((list("version_lara_croft").1, list("pose_lara_croft__original").1), ("original".into(), "2".into()));
         p.make_default("bob/standing/original", true).unwrap();
         assert_eq!((defaults(), shown()), (("4".into(), vec!["4".to_owned(), "2".to_owned()]), vec!["bob/standing_original".to_owned()]));
         p.make_default("lara-croft/standing/original", false).unwrap();
         assert_eq!((defaults(), shown()), (("4".into(), vec!["4".to_owned(), "1".to_owned()]), vec!["bob/standing_original".to_owned()]));
         p.make_default("lara-croft/standing/red-dress", true).unwrap();
         assert_eq!(settings(), now);
+
+        // Up to version 2.2.0 the pose came first
+        let sorted = |all: &Value| {
+            let mut names: Vec<_> = all.as_object().unwrap().iter().map(|(name, s)| (order(s), name.clone())).collect();
+            names.sort();
+            names
+        };
+        for (pose, standing, character, first) in [
+            ("standing", "3", "lara-croft", "3"), ("standing", "1", "lara-croft", "1"),
+            ("on-her-knees", "3", "lara-croft", "2"), ("on-her-knees", "1", "bob", "4"),
+        ] {
+            let mut w = p.load().unwrap();
+            let properties = w.project["general"]["properties"].as_object_mut().unwrap();
+            properties.retain(|name, _| !name.starts_with(POSE) && !name.starts_with(VERSION));
+            properties[WHO]["value"] = character.into();
+            let at = order(&properties[WHO]);
+            for (name, below, value) in [
+                ("pose_bob", 1, "standing"), ("pose_lara_croft", 1, pose), ("version_bob__standing", 2, "4"),
+                ("version_lara_croft__standing", 2, standing), ("version_lara_croft__on_her_knees", 2, "2"),
+            ] {
+                properties.insert(name.into(), json!({ "index": 0, "options": [{ "label": "", "value": value }], "order": at + below, "type": "combo", "value": value }));
+            }
+            // Written in the editor
+            properties["mousetrailcolor"]["condition"] = "mousetrail.value && pose_lara_croft.value != 'standing' && version_lara_croft__standing.value == '3'".into();
+            write(&p.wallpaper().join("project.json"), &w.project).unwrap();
+            let mut w = p.load().unwrap();
+            let versions = p.versions().unwrap();
+            let lara = if pose == "standing" { standing } else { "2" };
+            let expected = (Some(first.to_owned()), vec!["4".to_owned(), lara.to_owned()]);
+            assert_eq!((w.shown_at_start(&versions), w.defaults(&versions)), expected);
+            p.save(&mut w).unwrap();
+            let w = p.load().unwrap();
+            assert_eq!((w.shown_at_start(&versions), w.defaults(&versions)), expected);
+            let new = settings();
+            assert_eq!(sorted(&new), sorted(&now));
+            for name in now.as_object().unwrap().keys().filter(|name| *name != "mousetrailcolor") {
+                assert_eq!(new[name]["condition"], now[name]["condition"], "{name}");
+            }
+            let who = "charactername.value == 'lara-croft' && version_lara_croft.value";
+            let original = format!("{who} == 'original' && pose_lara_croft__original.value");
+            let red = format!("({who} == 'red-dress')");
+            assert_eq!(
+                new["mousetrailcolor"]["condition"],
+                format!("!removecharacter.value && mousetrail.value && !(({original} == '1') || {red}) && ({red})"),
+            );
+        }
+        let mut w = p.load().unwrap();
+        w.project["general"]["properties"]["mousetrailcolor"]["condition"] = now["mousetrailcolor"]["condition"].clone();
+        write(&p.wallpaper().join("project.json"), &w.project).unwrap();
+        p.make_default("lara-croft/standing/original", false).unwrap();
+        p.make_default("lara-croft/standing/red-dress", true).unwrap();
+        assert_eq!(settings(), now);
+
+        // With another name it is still the default
+        p.rename("lara-croft/standing/red-dress", "Blue dress", None).unwrap();
+        assert_eq!((list("version_lara_croft").1, shown()), ("blue-dress".into(), vec!["lara-croft/standing_blue-dress".to_owned()]));
+        p.rename("lara-croft/standing/blue-dress", "Red dress", None).unwrap();
+        assert_eq!(settings()["version_lara_croft"], now["version_lara_croft"]);
 
         // The one list of older versions, bound to the layers
         let versions = p.versions().unwrap();
@@ -381,12 +477,8 @@ mod tests {
             new["mousetrailcolor"]["condition"] = now["mousetrailcolor"]["condition"].clone();
             assert_eq!(new[REMOVE]["value"], removed);
             if !removed {
-                let sorted = |all: &Value| {
-                    let mut names: Vec<_> = all.as_object().unwrap().iter().map(|(name, s)| (order(s), name.clone())).collect();
-                    names.sort();
-                    names.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
-                };
-                assert_eq!(sorted(&new), sorted(&now));
+                let names = |all: &Value| sorted(all).into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+                assert_eq!(names(&new), names(&now));
                 for (name, setting) in new.as_object_mut().unwrap() {
                     setting["order"] = now[name]["order"].clone();
                 }

@@ -176,6 +176,6 @@ mod tests {
         // One alone has none, but it can still be removed
         p.remove(&bob.key).unwrap();
         let mut w = p.load().unwrap();
-        assert!(ours(&w).is_empty() && script(&mut w).unwrap().contains("[\"version_alice__standing\",[\"1\"]]"));
+        assert!(ours(&w).is_empty() && script(&mut w).unwrap().contains("[\"pose_alice__original\",[\"1\"]]"));
     }
 }

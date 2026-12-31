@@ -45,7 +45,7 @@ my-wallpapers/            the folder to choose in the program
     ...
 ```
 - The scene is 1920x1080.
-- `project.json` has a combo property called `charactername`. The program fills it, and adds the ones for the poses and versions. Wallpapers of version 1.14 or older have a property `character` instead and are converted with the next change that is saved.
+- `project.json` has a combo property called `charactername`. The program fills it, and adds the ones for the versions and poses. Wallpapers of version 1.14 or older have a property `character` instead and are converted with the next change that is saved.
 - Smoke is optional. It needs a layer with the scripts of this program and is skipped without one.
 
 Wallpapers from the Workshop that are not set up like this cannot be opened yet. Video, web and application wallpapers do not work.
@@ -111,7 +111,7 @@ The switch sets whether the cigarette is on by default; in Wallpaper Engine it c
 ## Changing existing characters
 On the page **Characters**, click a character on the left to see its poses. Nothing changes in the wallpaper until you save; **Undo** or Ctrl+Z takes back one change after the other. It is the same on **Add a picture**, **Motion**, **Display** and **Photo**.
 - **Move or resize**: drag the character or use the mouse wheel. The arrow keys move it by one pixel of the screen, with Shift by ten, so it can go to the side without changing its height. The orange line is the middle of the screen, the blue one the middle of the character. Close to each other they snap together and turn green. **Squares** makes the grid finer or coarser.
-- **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. The old name is free for another picture of the same pose then. **Name in "Change automatically"** follows too, unless you typed your own.
+- **Rename**: **Name of the version** is the one in the list on the left, such as `Original`. Its folder, its motion and its photos follow, and its settings in Wallpaper Engine stay. If you had picked that version there yourself, pick it once again. The old name is free for another picture of the same pose then. **Name in "Change automatically"** follows too, unless you typed your own.
 - **Edit the picture**: clean up by hand or cut it out again. The picture from before is kept, for the last 30 edits.
 - **Accessories**: what can be taken off, see below.
 - **Cigarette**: among the accessories. Add, move or remove it, or have it off by default, see above.
@@ -134,7 +134,7 @@ The switch in the list sets whether an accessory is on by default. **Move** lets
 Do not change a wallpaper here and in the Wallpaper Engine editor at the same time. The one that saves last would undo the other's changes.
 
 ### In Wallpaper Engine
-Every picture has its own settings there, shown while it is chosen. **Character**, **Pose** and **Version** are three lists: the second one has only the poses of the chosen character, the third one only the versions of that pose. Below them are:
+Every picture has its own settings there, shown while it is chosen. **Character**, **Version** and **Pose** are three lists: the second one has only the versions of the chosen character, the third one only the poses that exist in that version. Below them are:
 - **Position X**, **Position Y** and **Size**. When the size changes, the top of the picture stays where it is, so a smaller character shows its feet.
 - **Accessories**, all below one line with this name:
   - A switch for each one the character has, and a color for those that can have another one.
@@ -265,7 +265,7 @@ cargo clippy --all-targets
 | `src-tauri/src/copying.rs` | Copies the body, the eyes, the hair, an accessory or the cigarette to other versions, and takes that back |
 | `src-tauri/src/find.rs` | Finds the body, the eyes and the hair on a picture |
 | `src-tauri/src/models.rs` | The neural networks for that: download, check, load |
-| `src-tauri/src/choose.rs` | "Remove character", "Character", "Pose" and "Version", and moving older wallpapers to them |
+| `src-tauri/src/choose.rs` | "Remove character", "Character", "Version" and "Pose", and moving older wallpapers to them |
 | `src-tauri/src/change.rs` | "Change automatically" in Wallpaper Engine |
 | `src-tauri/src/accessories/things.rs` | Splits what differs between two pictures into things: a necklace, a strap, a top |
 | `src-tauri/src/accessories/redo.rs` | Opens an accessory again to paint more or less of it, and puts the new one in its place |
@@ -306,7 +306,7 @@ cargo clippy --all-targets
 - All character layers are below one layer called `Characters`. Its scripts apply the position and size chosen in Wallpaper Engine.
 - Cigarettes that are layers have their own switch `cigaretteshow<number>`. Its value in `project.json` is what is shown at first; `on` of the item in `info.json` follows it for photos and small pictures. Older versions of the program gave every version without a cigarette a layer for one, switched off. Those stay (`spare` in `project.rs`) until `no_cigarette` in `info.json` says that there is none. Pictures that were drawn with one share the switch `cigarette`. Wallpaper Engine shows only the one that fits, and `cigarettesmoke` only while it is on.
 - Wallpaper Engine has no categories inside of categories: one reaches to the next property of the type `group`. So the accessories and the cigarette follow the settings of the character in the category **Character**, below a property of the type `text`. `gather` in `accessories/effect.rs` puts them there once, also those of older versions that had categories of their own; what is moved in the editor afterwards stays.
-- The lists are made by `choose.rs`: `charactername`, one `pose_<character>` for each character and one `version_<character>__<pose>` for each pose. The value of the last one is the number of the version, which all other settings end with. `when` gives the condition for the settings of one version.
+- The lists are made by `choose.rs`: `charactername`, one `version_<character>` for each character and one `pose_<character>__<version>` for each version. The value of the last one is the number of the picture, which all other settings end with. `when` gives the condition for the settings of one picture. Two lists cannot limit each other: Wallpaper Engine only shows or hides whole lists, and scripts cannot change a setting. Up to version 2.2.0 the pose came before the version; those wallpapers are converted with the next change that is saved, with the same defaults.
 - Only the shown character is loaded. Wallpaper Engine loads all layers of `scene.json` at the start, also hidden ones, and keeps them: 17 pictures needed about 490 MB of video memory instead of 110. So the layers of the characters are in `characters_change.js`, which creates and destroys them. `loading.rs` puts them among the other layers when `scene.json` is read and back into the script when it is written, so the rest of the program does not notice. Wallpaper Engine only publishes files it finds by name, so the script also has a line `engine.registerAsset('...')` for each model. The textures of the effects are named in `materials/character_textures.json`, and the effects themselves are on the layer `Character Effects`, which is never shown: Wallpaper Engine does not find either of them from a script. **Export .mpkg** in its window (right click, **Send to Mobile Device**) packs a wallpaper without publishing it, so what gets into it can be checked. A picture that was shown once stays in memory until the wallpaper is closed, a script cannot change that. In the editor of Wallpaper Engine the characters are not in the list of layers.
 - `characters_change.js` puts the lists together, loads the layers and writes the number of the shown version to `shared.character`, or `none`. Every script that needs it reads it from there: the character may also have changed by itself, and scripts cannot change a setting.
 - What differs between two pictures is often one large part, because clothes touch each other. `things.rs` splits it by color; a line around something belongs to the thing that is reached with fewer changes of the color. Each thing includes its edge (`with_rims`), because exactly what was chosen is cut out: nothing may be added that was not green before. Up to version 2.2.0 it was cut out a few pixels larger; `exact` in `made` is missing for those, and `Compared::widened` does it for them, so they stay as they are. The window makes no result of its own while something is painted: it asks for the real one again and again, so `Compared::cut` only looks at what is around the chosen part.

@@ -891,7 +891,7 @@ mod tests {
         let mut found: Vec<_> = all.as_object().unwrap().iter().filter(|(name, _)| name.starts_with("accessory")).collect();
         found.sort_by_key(|(_, s)| s["order"].as_i64());
         let short: Vec<_> = found.iter().map(|(name, s)| (name.as_str(), s["text"].as_str().unwrap(), s["condition"].as_str().unwrap())).collect();
-        let (here, one) = ("!removecharacter.value && charactername.value == 'alice' && version_alice__standing.value == '1'".to_owned(), format!("accessory{n}_1"));
+        let (here, one) = ("!removecharacter.value && charactername.value == 'alice' && version_alice.value == 'original'".to_owned(), format!("accessory{n}_1"));
         assert_eq!(short, [
             (one.as_str(), "Bracelets", here.as_str()),
             (&format!("{one}color"), "Bracelets color", &format!("{here} && {one}.value")),
@@ -976,7 +976,7 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[1]["visible"], serde_json::json!({ "user": names[1], "value": false }));
         let properties = file(&p, "project.json")["general"]["properties"].clone();
-        assert_eq!(properties[&names[0]]["condition"], "!removecharacter.value && charactername.value == 'alice' && version_alice__standing.value == '1'");
+        assert_eq!(properties[&names[0]]["condition"], "!removecharacter.value && charactername.value == 'alice' && version_alice.value == 'original'");
         assert_eq!(double(&p), before);
 
         // What was set in Wallpaper Engine stays, unless the program changes just that
