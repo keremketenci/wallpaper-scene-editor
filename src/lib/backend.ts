@@ -68,6 +68,8 @@ export interface Accessory {
   paint?: { own: Color; color: Color };
   /** What it was cut out of. Only the backend reads it. */
   made?: unknown;
+  /** Those with a higher number lie over the others, with the same one it is the one that was added later. */
+  layer?: number;
 }
 
 /** An accessory that is painted again. */

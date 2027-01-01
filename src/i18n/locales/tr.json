@@ -550,7 +550,9 @@
   },
   "accessories": {
     "title": "Aksesuarlar",
-    "hint": "Göz bandı, bandana ya da ben gibi çıkarılabilen şeyler. Düğme varsayılan olarak açık olup olmayacağını belirler. Wallpaper Engine'de her birinin \"Character\" kategorisindeki \"Accessories\" başlığının altında kendi düğmesi olur ve yalnızca bu karakterde görünür.",
+    "hint": "Göz bandı, bandana ya da ben gibi çıkarılabilen şeyler. Düğme varsayılan olarak açık olup olmayacağını belirler. Wallpaper Engine'de her birinin \"Character\" kategorisindeki \"Accessories\" başlığının altında kendi düğmesi olur ve yalnızca bu karakterde görünür. Listede üstte olan aksesuar, altındakilerin üstüne çizilir; sırayı oklarla değiştirebilirsin.",
+    "forward": "Yukarıdakinin üstüne al",
+    "backward": "Aşağıdakinin altına al",
     "add": "Aksesuar ekle",
     "added": "Eklendi. Wallpaper Engine'de görmek için başka bir wallpaper'a tıkla, sonra buna geri dön.",
     "wear": "\"{{name}}\" takılı",

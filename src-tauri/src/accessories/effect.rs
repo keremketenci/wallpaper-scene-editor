@@ -135,9 +135,10 @@ impl Project {
                 self.keep(&v, id, painted)?;
             }
             let mut all = v.info.accessories.clone();
+            let layer = all.iter().map(|a| a.layer).max().unwrap_or(0);
             all.push(Accessory {
                 id, name: name.to_owned(), on, area: cut.area, moved: [0.0; 2], scale: 1.0, drawn: cut.without.is_some(),
-                fixed: false, paint: None, made: painted.map(|p| p.made.clone()),
+                fixed: false, paint: None, made: painted.map(|p| p.made.clone()), layer,
             });
             self.set_accessories(key, all)
         };

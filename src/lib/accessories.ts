@@ -32,6 +32,25 @@ export function placeOf({ area: [left, top, w, h], moved, scale }: Accessory): [
   return [left + moved[0] - w * more, top + moved[1] - h * more, w * scale, h * scale];
 }
 
+/** What is put on, the one over all others last, like `in_order` in accessories.rs. */
+export const inOrder = (accessories: Accessory[]): Accessory[] =>
+  accessories.filter((a) => !a.fixed).sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+
+/** Puts an accessory over the next one, or below the one before it. The list itself keeps its order. */
+export function restacked(accessories: Accessory[], id: number, by: 1 | -1): Accessory[] {
+  const order = inOrder(accessories).map((a) => a.id);
+  const from = order.indexOf(id);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= order.length) return accessories;
+  [order[from], order[to]] = [order[to], order[from]];
+  const added = accessories.filter((a) => !a.fixed).every((a, i) => a.id === order[i]);
+  return accessories.map(({ layer: _, ...a }) => {
+    // Nothing to save if they lie as they were added
+    const layer = added ? 0 : Math.max(0, order.indexOf(a.id));
+    return layer ? { ...a, layer } : a;
+  });
+}
+
 const light = (c: ArrayLike<number>) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 
 /** Gives a part of a picture another color where `where` covers it, like `Paint::over` in accessories.rs. */
@@ -82,7 +101,7 @@ export function dressed({ bare, pictures, instead, painted }: Wardrobe, accessor
     context.drawImage(picture, ...placeOf(a));
     context.globalCompositeOperation = "source-over";
   };
-  for (const a of accessories.filter((a) => a.on && !a.fixed)) {
+  for (const a of inOrder(accessories).filter((a) => a.on)) {
     const picture = pictures.get(a.id);
     const where = painted.get(a.id);
     if (!picture) continue;

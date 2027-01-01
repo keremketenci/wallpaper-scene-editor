@@ -550,7 +550,9 @@
   },
   "accessories": {
     "title": "Accessories",
-    "hint": "Things that can be taken off, such as a blindfold, a headband or a mole. The switch sets whether it is on by default. In Wallpaper Engine each one has its own switch under \"Accessories\" in the category \"Character\", shown for this character only.",
+    "hint": "Things that can be taken off, such as a blindfold, a headband or a mole. The switch sets whether it is on by default. In Wallpaper Engine each one has its own switch under \"Accessories\" in the category \"Character\", shown for this character only. An accessory lies over those below it in this list; the arrows change that.",
+    "forward": "Over the one above",
+    "backward": "Under the one below",
     "add": "Add an accessory",
     "added": "Added. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
     "wear": "Wear \"{{name}}\"",

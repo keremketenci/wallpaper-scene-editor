@@ -53,6 +53,15 @@ pub struct Accessory {
     /// What it was cut out of, to do that again. Missing if it was added by an older version of this program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made: Option<Made>,
+    /// Those with a higher number lie over the others, with the same one it is the one that was added later. The
+    /// list itself keeps its order: what the picture was drawn with has to be taken off in it.
+    #[serde(default, skip_serializing_if = "is_lowest")]
+    pub layer: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_lowest(layer: &u32) -> bool {
+    *layer == 0
 }
 
 fn one() -> f64 {
@@ -224,11 +233,12 @@ impl Version {
         }
         Ok(picture)
     }
-    /// In the order in which they are put on. What only changes a color comes last: it may be drawn on
-    /// something that is put on, too.
+    /// In the order in which they are put on, the one over all others last. What only changes a color comes after
+    /// them: it may be drawn on something that is put on, too.
     pub(crate) fn in_order(&self) -> impl Iterator<Item = &Accessory> {
-        let all = &self.info.accessories;
-        all.iter().filter(|a| !a.fixed).chain(all.iter().filter(|a| a.fixed))
+        let mut all: Vec<_> = self.info.accessories.iter().collect();
+        all.sort_by_key(|a| (a.fixed, a.layer));
+        all.into_iter()
     }
     /// With the accessories for which `wears` is true.
     pub fn wearing(&self, picture: RgbaImage, wears: impl Fn(&Accessory) -> bool) -> Result<RgbaImage> {
@@ -1183,6 +1193,42 @@ mod tests {
         list[0].on = false;
         p.set_accessories(&key, list).unwrap();
         assert!(far(&p.version(&key).unwrap().worn().unwrap(), &figure(false)) < 40);
+    }
+
+    #[test]
+    fn any_accessory_can_lie_over_the_others() {
+        let top = tempfile::tempdir().unwrap();
+        let (p, key) = project(top.path());
+        let colored = |color: [u8; 4]| {
+            let mut cut = cut();
+            let half = cut.with.0.width() / 2;
+            cut.with.0.enumerate_pixels_mut().filter(|(x, _, _)| *x < half).for_each(|(_, _, c)| *c = Rgba(color));
+            cut
+        };
+        for (name, color) in [("Skirt", [250, 0, 0, 255]), ("Mole", [0, 250, 0, 255])] {
+            p.add_accessory(&key, name, true, &colored(color)).unwrap();
+        }
+        let names = || effects(&p).iter().map(|e| e["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        let seen = || {
+            let v = p.version(&key).unwrap();
+            let [left, top, w, h] = v.info.accessories[0].area;
+            let c = v.worn().unwrap()[(left + w / 2, top + h / 2)];
+            if c[0] > c[1] { "Skirt" } else { "Mole" }
+        };
+        assert_eq!((names(), seen()), (vec!["Skirt".into(), "Mole".into()], "Mole"));
+
+        let (before, ids) = (switches(&p), effects(&p));
+        let mut list = p.version(&key).unwrap().info.accessories;
+        list[0].layer = 1;
+        p.set_accessories(&key, list).unwrap();
+        assert_eq!((names(), seen()), (vec!["Mole".into(), "Skirt".into()], "Skirt"));
+        // Only that: the settings stay where they are, and the effects keep their numbers
+        assert_eq!(switches(&p), before);
+        assert_eq!([effects(&p)[1]["id"].clone(), effects(&p)[0]["id"].clone()], [ids[0]["id"].clone(), ids[1]["id"].clone()]);
+
+        // A new one lies over all of them
+        p.add_accessory(&key, "Belt", true, &cut()).unwrap();
+        assert_eq!(names(), ["Mole", "Skirt", "Belt"]);
     }
 
     /// Whatever is painted later: the number, the place and the switch stay.
