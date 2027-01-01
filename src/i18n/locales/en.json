@@ -74,12 +74,13 @@
     "create": "Create",
     "size": "Resolution",
     "sizeHint": "Every size is sharp on every screen and looks the same. It only decides which resolution filter of the Workshop finds the wallpaper.",
+    "settings": "Settings",
+    "settingsOf": "Settings of \"{{name}}\"",
     "resize": "Change resolution",
-    "resizeText": "Name, characters and settings stay the same.",
-    "change": "Change this wallpaper",
+    "save": "Save",
     "resized": "\"{{name}}\" is now {{size}}. To see it in Wallpaper Engine, click another wallpaper and then this one again.",
-    "copyText": "To publish it for more than one resolution: this one stays as it is, and a second one with the same name and content gets its own folder. Later changes are not carried over to it.",
-    "makeCopy": "Make a copy instead",
+    "copyText": "To publish it for more than one resolution. The copy has the same name and content and gets its own folder. Later changes are not carried over to it.",
+    "makeCopy": "Keep this one and make a copy",
     "copied": "\"{{name}}\" is now also there in {{size}}, in the folder \"{{folder}}\"."
   },
   "welcome": {

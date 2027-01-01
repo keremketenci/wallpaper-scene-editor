@@ -79,9 +79,9 @@ It appears in Wallpaper Engine under **Installed**. If it does not, restart Wall
 
 **Resolution** is the size of the scene: 1920x1080, 2560x1440 or 3840x2160. All of them look the same and are sharp on every screen. It only decides which resolution filter of the Workshop finds the wallpaper. The list shows it next to the name.
 
-**Change resolution** below a wallpaper changes it afterwards. Everything else stays as it is, also its page on the Workshop: that gets the new resolution with the next update.
+The gear next to a wallpaper opens its settings. **Change resolution** changes it afterwards. Everything else stays as it is, also its page on the Workshop: that gets the new resolution with the next update.
 
-**Make a copy instead** leaves it alone and makes a second wallpaper with the same name, characters and settings, so both can be published. Its folder gets `-2k`, `-4k` or `-1k` at the end. It is on its own afterwards: later changes are not carried over. Removed characters and backups are not copied.
+**Keep this one and make a copy** leaves it alone and makes a second wallpaper with the same name, characters and settings, so both can be published. Its folder gets `-2k`, `-4k` or `-1k` at the end. It is on its own afterwards: later changes are not carried over. Removed characters and backups are not copied.
 
 ## Adding a picture
 1. Drop the picture onto the window, on any page, or put it into the `inbox` folder.

@@ -74,12 +74,13 @@
     "create": "Oluştur",
     "size": "Çözünürlük",
     "sizeHint": "Her boyut her ekranda net durur ve aynı görünür. Bu yalnızca wallpaper'ın Workshop'ta hangi çözünürlük filtresinde çıkacağını belirler.",
+    "settings": "Ayarlar",
+    "settingsOf": "\"{{name}}\" ayarları",
     "resize": "Çözünürlüğü değiştir",
-    "resizeText": "Ad, karakterler ve ayarlar aynı kalır.",
-    "change": "Bu wallpaper'ı değiştir",
+    "save": "Kaydet",
     "resized": "\"{{name}}\" artık {{size}}. Wallpaper Engine'de görmek için başka bir wallpaper'a, sonra yeniden buna tıkla.",
-    "copyText": "Birden fazla çözünürlükte yayınlamak için: bu wallpaper olduğu gibi kalır, adı ve içeriği aynı olan ikincisi kendi klasöründe oluşturulur. Sonradan yapılan değişiklikler ona aktarılmaz.",
-    "makeCopy": "Bunun yerine kopya oluştur",
+    "copyText": "Birden fazla çözünürlükte yayınlamak için. Kopyanın adı ve içeriği aynıdır, kendi klasöründe durur. Sonradan yapılan değişiklikler ona aktarılmaz.",
+    "makeCopy": "Bu kalsın, kopyasını oluştur",
     "copied": "\"{{name}}\" artık {{size}} olarak da var, \"{{folder}}\" klasöründe."
   },
   "welcome": {
