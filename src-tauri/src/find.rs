@@ -824,29 +824,11 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
         let turn = i as f64 / 12.0 * std::f64::consts::TAU;
         [mouth[0] + reach * turn.cos(), mouth[1] + reach * 0.85 * turn.sin()]
     };
-    // A strand in front of an eye comes from above and is thin, unlike an iris of the same color
-    let in_front = {
-        let mut inside = GrayImage::new(w, h);
-        let mut above = GrayImage::new(w, h);
-        for eye in eyes {
-            let wide = length(minus(eye.corners[1], eye.corners[0]));
-            let up = minus(eye.top, eye.bottom).map(|n| n / length(minus(eye.top, eye.bottom)).max(1.0));
-            let [lid, lower] = eye.lids(1.0);
-            let shape = lid.iter().copied().chain(lower.into_iter().rev());
-            mask::fill(&mut inside, &shape.map(|p| p.map(|n| n / 2.0)).collect::<Vec<_>>());
-            let over = lid.iter().map(|p| [0, 1].map(|i| p[i] + up[i] * wide * 0.25)).chain(lid.iter().rev().copied());
-            mask::fill(&mut above, &over.map(|p| p.map(|n| n / 2.0)).collect::<Vec<_>>());
-        }
-        let bright = GrayImage::from_fn(w, h, |x, y| {
-            let p = small.get_pixel(x, y).0;
-            Luma([if p[..3].iter().map(|n| u32::from(*n)).sum::<u32>() / 3 > 70 { 255 } else { 0 }])
-        });
-        let strands = mask::both(&select(&hair, 7.0), &bright);
-        let thick = eyes.first().map_or(1, |e| odd(length(minus(e.corners[1], e.corners[0])) * 0.045));
-        let thick = mask::grow(&mask::shrink(&mask::both(&strands, &inside), thick), thick + 2);
-        let thin = mask::both(&strands, &mask::invert(&mask::both(&thick, &inside)));
-        mask::both(&mask::spread(&mask::both(&thin, &above), &mask::both(&thin, &mask::either(&inside, &above))), &inside)
-    };
+    let bright = GrayImage::from_fn(w, h, |x, y| {
+        let p = small.get_pixel(x, y).0;
+        Luma([if p[..3].iter().map(|n| u32::from(*n)).sum::<u32>() / 3 > 70 { 255 } else { 0 }])
+    });
+    let in_front = in_front(&mask::both(&select(&hair, 7.0), &bright), eyes);
     let without_face = |found: &mut GrayImage| {
         for eye in eyes {
             let whole = minus(eye.bottom, eye.top);
@@ -946,6 +928,32 @@ fn hair_of(picture: &RgbaImage, marks: &[Mark], eyes: &[Eye], joints: &[Mark], f
     found = mask::either(&found, &line);
     without_face(&mut found);
     (mask::white(&found) as f64 > size * size / 4.0 * 0.12).then_some(found)
+}
+
+/// The strands in front of the eyes, from everything with the color of the hair in half the size of the picture.
+/// They are thin and come down from the hair further above. An iris, the white of an eye and light spots on the
+/// lid may have the same color, but there is skin above them.
+fn in_front(colored: &GrayImage, eyes: &[Eye]) -> GrayImage {
+    let (w, h) = colored.dimensions();
+    let [mut inside, mut above, mut higher] = [0; 3].map(|_| GrayImage::new(w, h));
+    for eye in eyes {
+        let wide = length(minus(eye.corners[1], eye.corners[0]));
+        let up = minus(eye.top, eye.bottom).map(|n| n / length(minus(eye.top, eye.bottom)).max(1.0));
+        let [lid, lower] = eye.lids(1.0);
+        let shape = lid.iter().copied().chain(lower.into_iter().rev());
+        mask::fill(&mut inside, &shape.map(|p| p.map(|n| n / 2.0)).collect::<Vec<_>>());
+        // Between two distances from the upper lid
+        let over = |from: f64, to: f64| {
+            let line = |far: f64| lid.iter().map(move |p| [0, 1].map(|i| (p[i] + up[i] * wide * far) / 2.0));
+            line(to).chain(line(from).rev()).collect::<Vec<_>>()
+        };
+        mask::fill(&mut above, &over(0.0, 0.4));
+        mask::fill(&mut higher, &over(0.25, 0.4));
+    }
+    let thick = eyes.first().map_or(1, |e| (length(minus(e.corners[1], e.corners[0])) * 0.045) as u32).max(1) * 2 + 1;
+    let thick = mask::grow(&mask::shrink(&mask::both(colored, &inside), thick), thick + 2);
+    let thin = mask::both(colored, &mask::invert(&mask::both(&thick, &inside)));
+    mask::both(&mask::spread(&mask::both(&thin, &higher), &mask::both(&thin, &mask::either(&inside, &above))), &inside)
 }
 
 /// How far the hair reaches from a point, without single strands.
@@ -1130,6 +1138,22 @@ mod tests {
         for (x, y, is) in [(120, 50, true), (120, 85, true), (85, 80, true), (40, 60, false), (120, 120, false), (200, 60, false), (120, 20, false)] {
             assert_eq!(things.get_pixel(x, y).0[0] > 0, is, "{x} {y}");
         }
+    }
+
+    #[test]
+    fn an_eye_with_the_color_of_the_hair_is_not_hair() {
+        let eye = Eye { corners: [[100.0, 200.0], [300.0, 200.0]], top: [200.0, 160.0], bottom: [200.0, 240.0], lashes: None };
+        // In half the size: the eye between its lashes, with a pupil and lines that leave only thin parts of it
+        let eyeball = |x: u32, y: u32| (60..140).contains(&x) && (88..112).contains(&y) && x % 6 != 0 && y % 6 != 0 || (60..140).contains(&x) && y == 90;
+        // A light spot on the lid that touches it, and hair far above with skin below it
+        let spot = |x: u32, y: u32| (96..104).contains(&x) && (74..90).contains(&y);
+        let bangs = |_: u32, y: u32| y < 50;
+        let strand = |x: u32, y: u32| (118..121).contains(&x) && y < 105;
+        let found = |is: &dyn Fn(u32, u32) -> bool| in_front(&GrayImage::from_fn(200, 200, |x, y| Luma([if is(x, y) { 255 } else { 0 }])), &[eye.clone()]);
+        assert_eq!(mask::white(&found(&|x, y| eyeball(x, y) || spot(x, y) || bangs(x, y))), 0);
+        // A strand that hangs down from the hair stays
+        let strands = found(&|x, y| strand(x, y) || spot(x, y) || bangs(x, y));
+        assert!(strands.get_pixel(119, 100).0[0] > 0 && strands.get_pixel(100, 86).0[0] == 0);
     }
 
     #[test]
